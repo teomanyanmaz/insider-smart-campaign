@@ -1,0 +1,1 @@
+The goal of the first session was to set the ground rules for Claude, and to make the pre-plan decisions that could affect the project. 
