@@ -4,14 +4,14 @@ A smart mailing system where SMS/mailing is automated after the user brief and a
 
 ## Layout
 ```
-insider-smart-campaign/
-├── ai-sessions/                       # Raw session logs
-├── docs/                              # Brief info about the case
+insider-campaign/
+├── ai-sessions/     # Exported session logs
+├── docs/BRIEF.md    # Case brief in Turkish, gitignored
+├── CLAUDE.md
+├── DECISIONS.md     # Technical decisions, alternatives, reasons
+├── README.md        # Setup, architecture summary, limitations
+└── STATUS.md        # Progress, next steps, known issues
 ```
-
-- `docs/BRIEF.md`: the case information in Turkish. Hidden in git.
-- `DECISIONS.md`: Technical decisions.
-- `STATUS.md`: Session info, save state, known issues.
 
 ## Tech stack
 - Backend: Go.
@@ -20,16 +20,26 @@ insider-smart-campaign/
 
 ## Hard Rules
 - LLM output is never run as SQL. Segment rules are to be checked against an allowlist and be compiled to parameterized queries. The model can be wrong or manipulated.
+- LLM output is structured JSON and is validated in the backend before use.
 - The campaign input entered by the user is untrusted input.
+- Unsupported brief criteria are shown to the user and block approval, never silently dropped.
+- Nothing is sent without human approval. The audience is fixed at approval.
 - Consent is filtered by code and not the LLM. Since a user can withdraw consent after approval, consent should be checked again at send time.
-- SMS can have at most 160 characters, email subject at most 80.
-- At most 100 messages per second per channel, shared across all workers.
-- A user should never get the same message twice, repeated approvals or multiple workers are not an excuse to do so.
+- SMS can have at most 160 characters, email subject at most 80. Check in code after variables like `{{first_name}}` are filled in, per recipient.
+- At most 100 messages per second per channel, shared across all workers. Retries count toward the limit.
+- A user should never get the same message twice, even with repeated approvals, multiple workers or a connection lost after the provider accepted. Retries reuse the same idempotency key.
+- Retries respect `Retry-After`, in both seconds and HTTP date formats.
 - Project should be able to work without any `.env` or API key.
+- `make test` needs only Docker: no API key or local Go/Node.
 
 ## Working Rules
 - If something is unclear, ask before doing or guessing anything.
 - If a change is bigger than 2 files, plan first.
+- Core flow first. No bonus features (login, scheduling, A/B, per-user language, CI) until the core works end to end.
 - Never change test to make them pass without asking.
+- UI, code and docs are in English. Generated content follows the brief's language.
+- Record important decisions in DECISIONS.md with alternatives and reasons, in short explanations. No approval needed first, but always tell the user what was added or changed so they can check it matches what was meant.
+- Never edit CLAUDE.md, README.md or STATUS.md without approval. When a change makes them outdated, propose the exact update and apply it only once approved.
+- Remove API keys and personal information from session exports before committing.
 - Do not use unnecessary words when responding.
 - Keep responses short, especially after code changes.
