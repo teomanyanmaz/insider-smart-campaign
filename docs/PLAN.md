@@ -14,7 +14,7 @@ Core flow: brief → segment → streamed content → edit and approve → queue
 | `worker` ×2 | Sends messages; two by default so sharing is always exercised |
 | `mock-provider` | Fake SMS/email service |
 
-Ports bind to `127.0.0.1` only, because there is no login. All Go services are built from one module.
+Ports bind to `127.0.0.1` only, because there is no login. The API also rejects requests that change data when they come from another website, using Go's `http.CrossOriginProtection`. All Go services are built from one module.
 
 ## Folders
 ```
@@ -48,6 +48,7 @@ Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed 
 **Segment**
 - Claude returns `{conditions: [{field, op, value}], channels: [...], unsupported: [...]}`. Conditions are combined with AND; `in` covers lists. An OR across fields is reported as unsupported.
 - Fields: city, abandoned cart within N days, purchased / not purchased within N days, order count, total spent, all users.
+- The field list has one owner: `internal/segment` defines fields, operators, limits and cities. Validation and the Claude prompt use it directly, and the rule editor loads it from the API.
 - "Abandoned cart" means the last cart add is within N days with no order after it.
 - Unknown fields, operators or value types are rejected. An empty rule is rejected, so a bad output can't target everyone by accident.
 - The UI shows the rule in plain words, matched users, and recipients per channel after consent. Our code writes that description from the validated rule, not Claude.
@@ -56,10 +57,13 @@ Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed 
 - Applies to `all users` and to any rule matching more than 50% of users (configurable). Otherwise a rule like "order count ≥ 0" would reach everyone without the check.
 - The marketer types the recipient count to confirm. The backend enforces it, and any change to the campaign clears it.
 
-**Dates are locked**
+**Date windows are locked, purchases are not**
 - `as_of` is saved when the brief is submitted. "Last 7 days" always means the 7 days before `as_of`, however long approval takes.
-- Only users, carts and orders up to `as_of` count, so nobody drops out while the draft waits. Consent is the exception and always uses the current value.
-- Trade-off: someone who buys after `as_of` stays in the audience. The UI shows "Data as of …", warns after 24 hours, and offers "Refresh dates", which recalculates the audience for review.
+- Users and carts count only up to `as_of`, so nobody drops out because time passed.
+- Purchases are checked until approval, but a purchase after `as_of` can only remove someone, never add them. So "abandoned cart", "not purchased" and upper limits on orders or spending see new purchases. "Purchased" and lower limits stop at `as_of`.
+- Consent always uses the current value.
+- The UI shows "Data as of …", warns after 24 hours, and offers "Refresh dates", which moves the window and recalculates the audience for review.
+- Trade-off: someone who buys between approval and sending still gets the message, because the audience is fixed at approval.
 
 **Channels**
 - Claude lists only channels the brief names. SMS named → SMS. Both named → both. None named → our code defaults to email.
@@ -93,7 +97,7 @@ Principle: Claude's output is always untrusted, even when the brief looks harmle
 Tests use a mock LLM that returns malicious output on purpose, so they check our defences and not the model's behaviour. The eval set includes injection briefs. Remaining risk, to be listed in the README: misleading but valid text can only be caught by the marketer.
 
 **Approval (one transaction)**
-1. Lock the campaign and check that the version and audience match what the marketer saw. With dates locked, this only differs after an edit, a consent change or a user data change. If it does, return 409 and refresh.
+1. Lock the campaign and check that the version and audience match what the marketer saw. This differs after an edit, a new purchase, a consent change or a user data change. If it does, return 409 and refresh.
 2. Validate the stored rule and content again. Block on unresolved unsupported criteria, unknown variables, new links, empty audience, missing broad-audience confirmation, or any over-limit message. For over-limit, show the count and the longest example.
 3. Insert all messages and mark the campaign approved.
 
@@ -137,8 +141,9 @@ Each step is a thin slice through database, backend and UI. It ends with somethi
 - Vue app served by the API, with basic layout and navigation
 
 **2. Audience, no AI yet** (25 Dec). *See: build a rule by hand and get live recipient counts.*
+- Groundwork: cross-origin protection, 405 for wrong methods instead of the web page, and a separate test database for each Go test package, because they run in parallel
 - Migrations and seed
-- Rule validation and SQL compiler, with locked dates and the consent filter
+- Rule validation and SQL compiler, with one field list, locked date windows, the purchase check and the consent filter
 - Rule editor page with counts per channel
 
 **3. Brief to segment** (26 Dec). *See: type the example brief and get its rule and audience.*
@@ -149,33 +154,34 @@ Each step is a thin slice through database, backend and UI. It ends with somethi
 - Streaming, content validation and link checks
 - Preview and edit page, with length and SMS part warnings
 
-**5. Approval** (27 Dec). *See: approve a campaign and its queued messages.*
+**5. Claude and evals** (27 Dec). *See: an eval report.*
+- Claude client behind the same interface, tested against a fake API server
+- Eval set and `make eval`
+
+**6. Approval** (27 Dec). *See: approve a campaign and its queued messages.*
 - Approval transaction, repeated-approval safety, over-limit blocking
 - Approval page with broad-audience confirmation
 
-**6. Sending and basic dashboard** (27 Dec). *See: the full flow working from brief to sent.*
+**7. Sending and basic dashboard** (28 Dec). *See: the full flow working from brief to sent.*
 - Mock provider without faults, two workers with claims, leases, idempotency keys, consent recheck and the shared rate limit
 - Live dashboard with status counts and send rate
 
-**7. Reliability** (28 Dec). *See: the dashboard handling faults, and consent withdrawn mid-campaign.*
+**8. Reliability** (29 Dec). *See: the dashboard handling faults, and consent withdrawn mid-campaign.*
 - Provider faults, retries, 429 channel pause, `unknown` status
 - Crash and multi-worker tests, metrics
 - Dashboard failures, retries, paused channels, consent list
-
-**8. Claude and evals** (29 Dec). *See: an eval report.*
-- Claude client behind the same interface, tested against a fake API server
-- Eval set and `make eval`
 
 **9. Finish** (29 Dec). *See: a fresh clone running with one command.*
 - Browser test of the full flow, UI polish
 - README with limitations, final docs check, session exports
 
-30 December is buffer. If time runs short, step 9's UI polish goes first, never step 7. From step 6 on, the core flow always works end to end.
+30 December is buffer. If time runs short, step 9's UI polish goes first, never step 8. From step 7 on, the core flow always works end to end.
 
 ## Verification
 `make test` runs everything in Docker with no API key:
 - **Segment:** invalid and malicious rules rejected; compiled queries return the expected users
-- **Dates:** a draft approved days later keeps the same audience
+- **Dates:** a draft approved days later keeps the same audience, except people who bought in the meantime, and a later purchase never adds anyone
+- **Requests:** changes sent from another website are rejected, and wrong methods return 405
 - **Broad audience:** `all users` and near-everyone rules can't be approved without confirmation, also when calling the API directly
 - **Channels:** none named → email; SMS named → SMS; both named → both
 - **Injection:** malicious mock output (SQL, scripts, extra JSON fields, new links, consent bypass) is blocked or shown as plain text

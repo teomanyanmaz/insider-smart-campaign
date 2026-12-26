@@ -15,10 +15,10 @@ Step 1 done: skeleton runs and tests pass.
 2. Audience, no AI yet
 3. Brief to segment
 4. Content
-5. Approval
-6. Sending and basic dashboard
-7. Reliability
-8. Claude and evals
+5. Claude and evals
+6. Approval
+7. Sending and basic dashboard
+8. Reliability
 9. Finish
 
 ## Open decisions

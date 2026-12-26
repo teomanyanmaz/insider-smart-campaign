@@ -26,7 +26,7 @@ Focus requested by the user: "$ARGUMENTS". If this is empty, check every risk be
 6. **Consent:** can a message reach someone without consent for that channel? Is consent checked when building the audience and again right before every send, including retries?
 7. **Rate limit:** can any send attempt, including retries, skip the shared limit or ignore `Retry-After`? Does it hold with several workers?
 8. **Length limits:** are SMS (160) and subject (80) checked for every recipient after variables are filled in?
-9. **Locked dates:** do all audience queries use the saved date instead of the current time?
+9. **Date windows:** do all audience queries start from the saved date instead of the current time? Do purchases after that date only remove people, up to approval?
 10. **Broad audiences:** does the backend require the extra confirmation, also when the API is called directly?
 11. **Unsupported criteria:** do they always block approval until resolved?
 12. **Default channel:** is email used when the brief names no channel?
