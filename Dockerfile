@@ -18,6 +18,7 @@ RUN go mod download
 FROM go-deps AS go-build
 COPY cmd/ cmd/
 COPY internal/ internal/
+COPY migrations/ migrations/
 RUN CGO_ENABLED=0 go build -o /out/ ./cmd/...
 
 FROM go-deps AS go-test
@@ -25,6 +26,7 @@ FROM go-deps AS go-test
 RUN go tool staticcheck -version
 COPY cmd/ cmd/
 COPY internal/ internal/
+COPY migrations/ migrations/
 CMD ["sh", "-c", "test -z \"$(gofmt -l .)\" || { gofmt -l .; exit 1; }; go vet ./... && go tool staticcheck ./... && go test -race -count=1 ./..."]
 
 FROM alpine:3 AS app

@@ -36,14 +36,14 @@ compose.yml   compose.test.yml   Dockerfile   Makefile   .env.example   .gitattr
 Libraries: `pgx`, `goose`, `anthropic-sdk-go`, Prometheus client, and the standard library for HTTP.
 
 ## Data
-- `users`: name, unique email, unique phone, city, consent per channel
+- `users`: name, unique email, unique phone, city, consent per channel. Email, phone and first name can be missing
 - `cart_events`, `orders`: shopping history
 - `campaigns`: brief, channels, rule (JSON), `as_of` date, content, unsupported criteria, status, `version`
 - `messages`: one row per recipient and channel; this is also the queue. Holds rendered text, status, attempts, next attempt time and lease. `UNIQUE (campaign_id, user_id, channel)`
 - `channel_limits`: next free send slot and `paused_until` per channel
 - `mock_provider` schema: accepted idempotency keys, used only by the mock provider
 
-Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed consent, Turkish characters and a few very long names.
+Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed consent, Turkish characters, a few very long names, and some users without a phone, email or first name.
 
 ## How each part works
 
@@ -63,7 +63,7 @@ Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed 
 - `as_of` is saved when the brief is submitted. "Last 7 days" always means the 7 days before `as_of`, however long approval takes.
 - Users and carts count only up to `as_of`, so nobody drops out because time passed.
 - Purchases are checked until approval, but a purchase after `as_of` can only remove someone, never add them. So "abandoned cart", "not purchased" and upper limits on orders or spending see new purchases. "Purchased" and lower limits stop at `as_of`.
-- Consent always uses the current value.
+- Consent always uses the current value. A recipient needs both consent and an address for the channel.
 - The UI shows "Data as of …", warns after 24 hours, and offers "Refresh dates", which moves the window and recalculates the audience for review.
 - Trade-off: someone who buys between approval and sending still gets the message, because the audience is fixed at approval.
 
@@ -178,6 +178,55 @@ Each step is a thin slice through database, backend and UI. It ends with somethi
 - README with limitations, final docs check, session exports
 
 30 December is buffer. If time runs short, step 9's UI polish goes first, never step 8. From step 7 on, the core flow always works end to end.
+
+## Step 2 details
+Approved on 2026-12-26. Built in four parts, each reviewed and committed separately.
+
+**1. Groundwork**
+- `http.CrossOriginProtection` wraps all routes and answers 403 in JSON.
+- Known paths answer wrong methods with 405 and an `Allow` header. Unknown `/api/` paths stay 404.
+- `internal/testdb` creates one migrated database per Go test package.
+
+**2. Migrations and seed**
+
+| Table | Columns |
+|---|---|
+| `users` | `id`, `first_name` (can be empty), `last_name`, `email` (unique, optional), `phone` (unique, optional), `city`, `sms_consent`, `email_consent`, `created_at` |
+| `cart_events` | `id`, `user_id`, `added_at` |
+| `orders` | `id`, `user_id`, `total_price` (TL, two decimals), `ordered_at` |
+
+- About 3% of users have no phone, 2% no email and 1% no first name. Consent is independent of that, so some allow a channel they can't be reached on.
+- Open: what `{{first_name}}` becomes when the name is empty, a fallback word or blocked approval. Decide in step 4.
+- Both history tables are indexed on user and time.
+- `cmd/migrate` runs goose, then the seed. The API starts after it finishes.
+- `internal/seed` generates the users from a fixed random seed. `internal/store` inserts them in one transaction, only if `users` is empty.
+- Tests: same output every run, 5,000 unique users, every consent combination, Turkish characters, long names, missing phones, emails and first names, and a second run adds nothing.
+
+**3. Segment rules**
+
+| Field | Operators | Value | Purchase after `as_of` |
+|---|---|---|---|
+| `city` | `in` | list of cities, from all 81 provinces | no effect |
+| `abandoned_cart` | `within_days` | 1–365 | removes |
+| `purchased` | `within_days` | 1–365 | ignored |
+| `not_purchased` | `within_days` | 1–365 | removes |
+| `order_count` | `gt`, `gte`, `lt`, `lte` | whole number | `gt`/`gte` ignore, `lt`/`lte` remove |
+| `total_spent` | `gt`, `gte`, `lt`, `lte` | whole TL | `gt`/`gte` ignore, `lt`/`lte` remove |
+| `all_users` | `is` | `true`, only on its own | no effect |
+
+- Order count and total spent cover the user's whole history up to the limits above, with no date window.
+- Rejected: empty rules, unknown fields, operators or JSON keys, wrong types, out-of-range values, and the same field and operator twice.
+- `internal/segment` compiles the rule to parameterized SQL. `internal/store` adds consent and a present phone or email, and runs it in a read-only transaction with a time limit.
+- `GET /api/segment/fields` returns fields, operators, limits and cities.
+- `POST /api/segment/preview` takes `{conditions}` and returns the rule in plain words, `as_of`, total users, matched users, and SMS and email recipients. A malformed body returns 400. An invalid rule returns 422 with the problem for each condition.
+- Open: where a preview gets its `as_of` before campaigns exist. Decide when building this part.
+- Tests: invalid and malicious rules, date boundaries, activity after `as_of`, the same draft checked days later, and counts on the full seed compared with a separate calculation in Go.
+
+**4. Rule editor**
+- `/audience` page and menu link. The start page stays on System status.
+- Counts refresh shortly after each edit, and older responses are ignored.
+- Tests: building the example rule, loading, empty, invalid and error states, and late responses.
+- Final check: build the İstanbul example in the browser and compare the counts with hand-written SQL.
 
 ## Verification
 `make test` runs everything in Docker with no API key:

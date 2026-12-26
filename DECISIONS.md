@@ -9,6 +9,16 @@ Vue was the expected frontend choice even though the mail gives other options, s
 - I did not see any part about the approval waiting a long time, so suggested locking the dates to the first prompting date.
 - Worker leases being 30s could be problematic for rate limit issues so suggested rate limited messages should not be claimed until rate limit issues ends.
 
+## Product
+How the app behaves, decided while planning.
+
+- **Email is the default channel, but both drafts are written.** If the brief names no channel, only email is selected. The example brief names none, so writing only email would hide the SMS half of the app. Claude never guesses a channel.
+- **Broad audiences need extra confirmation.** This covers "all users" and any rule matching more than half of the users, because a rule like "order count at least 0" reaches everyone too. The marketer types the recipient count, which is harder to click past than a checkbox.
+- **Unsupported criteria block approval.** They are shown to the marketer. Dropping them silently would send to more people than the brief asked for.
+- **Consent is not part of the segment rule.** Code adds it to every audience query and checks it again before each send. If it were a rule field, a wrong or manipulated Claude answer could remove it.
+- **The audience is fixed at approval.** What the marketer approved is what gets sent. The trade-off is that someone who buys between approval and sending still gets the message.
+- **"Abandoned cart" means nothing was ordered after the last cart add.** We store cart adds and orders without products, so we can't tell whether the order was for the same item.
+
 ## Architecture
 Design choices, written before implementation.
 
@@ -24,3 +34,16 @@ Design choices, written before implementation.
 - **Over-limit messages block approval.** The whole audience is checked with real names filled in. Skipping people or removing their name would change the campaign without the marketer noticing.
 - **Uncertain sends end as `unknown`, not `failed`.** If the connection drops, the provider may have accepted the message. Retries use the same idempotency key, so avoiding duplicates depends on the provider supporting it.
 - **LLM output is always untrusted.** It gets the same checks as human edits, and is checked again at approval. Trusting it after one check would leave a gap if stored data changes. Misleading but valid text can still only be caught by the marketer.
+
+## Audience and test data
+Made while building step 2.
+
+- **Other websites can't change data.** There is no login, so any page open in the same browser could otherwise call the API. We use Go's built-in cross-origin check. CSRF tokens would also work, but need state and extra code in the UI.
+- **Each Go test package has its own database.** Packages are tested in parallel and would change each other's rows. Running them one by one also works, but gets slower with every package.
+- **Migrations and seed run in their own service before the API starts.** Running them inside the API would mix two jobs, and several copies could run them at once. Migrations only go forward, because local data can be reset by deleting the volume.
+- **All 81 provinces are allowed.** A shorter list is easier to show, but would report real cities as unsupported.
+- **Rules support `gt`, `gte`, `lt` and `lte`.** With only "at least" and "at most", "more than 1,000 TL" would include someone at exactly 1,000.
+- **Order count and total spent cover the whole history.** Something like "3 orders in the last 90 days" is reported as unsupported. A window on these fields would make rules harder to check, and the brief doesn't ask for it.
+- **Prices are stored in TL with two decimals (`total_price`).** Whole kuruş is just as exact, but easier to misread by a factor of 100. Floating point is not exact.
+- **Some users have no phone, email or first name.** Real customer lists look like this. Consent alone is not enough to reach someone, so recipients need consent and an address. A missing address is stored as `NULL`, so it can't be mistaken for a real one. What an empty first name does to a message is decided in step 4.
+- **The seed is the same on every machine.** Fixed random numbers make audiences comparable, and dates count back from the seeding time, so "last 30 days" works right away. The very long names are all in Ankara, so they can be tested without blocking every other campaign.
