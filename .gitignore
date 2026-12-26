@@ -2,3 +2,4 @@
 docs/BRIEF.md
 node_modules/
 web/dist/
+.vscode/
