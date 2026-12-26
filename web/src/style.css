@@ -5,6 +5,8 @@
   --page: #f5f6f9;
   --card: #fff;
   --accent: #1f5eff;
+  --danger: #9b1c1c;
+  --control: #868fa0;
   color: var(--text);
   background: var(--page);
   font-family: system-ui, sans-serif;
@@ -25,11 +27,44 @@ a { color: var(--accent); }
   border-bottom: 1px solid var(--line);
 }
 .brand { font-weight: 650; }
+.topbar nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
 .topbar a { color: var(--muted); text-decoration: none; }
 .topbar a.router-link-active { color: var(--accent); font-weight: 600; }
 
 main { max-width: 60rem; margin: 0 auto; padding: 2rem 1.5rem; }
 h1 { margin: 0 0 1rem; font-size: 1.5rem; }
+
+label { font-size: 0.875rem; }
+.input {
+  display: block;
+  max-width: 100%;
+  padding: 0.4375rem 0.625rem;
+  font: inherit;
+  color: inherit;
+  background: var(--card);
+  border: 1px solid var(--control);
+  border-radius: 0.375rem;
+}
+.input[aria-invalid='true'] { border-color: var(--danger); }
+.button {
+  padding: 0.4375rem 0.875rem;
+  font: inherit;
+  color: inherit;
+  background: var(--card);
+  border: 1px solid var(--control);
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+.button:disabled { color: var(--muted); border-color: var(--line); cursor: not-allowed; }
+.problem { color: var(--danger); }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 0.5rem; }
 .status-list { max-width: 28rem; margin: 0; }

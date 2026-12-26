@@ -4,7 +4,7 @@ A tool for creating SMS and email campaigns with AI. You describe who you want t
 
 No real messages are sent. The users and the SMS/email service are fake.
 
-> **In development:** right now the app only shows a system status page. The campaign features are being added step by step.
+> **In development:** right now you can build an audience by hand on the **Audience** page and see how many fake users it reaches. Writing, approving and sending campaigns are being added step by step.
 
 ## Start the project
 

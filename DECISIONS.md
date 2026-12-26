@@ -50,3 +50,6 @@ Made while building step 2.
 - **Prices are stored in TL with two decimals (`total_price`).** Whole kuruş is just as exact, but easier to misread by a factor of 100. Floating point is not exact.
 - **Some users have no phone, email or first name.** Real customer lists look like this. Consent alone is not enough to reach someone, so recipients need consent and an address. A missing address is stored as `NULL`, so it can't be mistaken for a real one. What an empty first name does to a message is decided in step 4.
 - **The seed is the same on every machine.** Fixed random numbers make audiences comparable, and dates count back from the seeding time, so "last 30 days" works right away. The very long names are all in Ankara, so they can be tested without blocking every other campaign.
+- **Counting pauses while a condition is unfinished.** Counting only the finished conditions would show a larger audience than the rule on screen. The page says which condition to finish.
+- **Old counts stay visible, dimmed, while new ones load.** Clearing them would make the page jump on every edit. They are labelled "Updating…", and removed if the new count fails.
+- **"All users" is blocked while other conditions exist, not swapped in.** Removing the other conditions automatically would be quicker, but could widen the audience without the marketer noticing.

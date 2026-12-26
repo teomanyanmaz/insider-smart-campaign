@@ -11,6 +11,7 @@ insider-campaign/
 ├── docs/BRIEF.md    # Case brief in Turkish, gitignored
 ├── docs/PLAN.md     # Approved design and build order
 ├── internal/        # Go packages
+├── migrations/      # Database migrations
 ├── web/             # Vue app
 ├── CLAUDE.md
 ├── DECISIONS.md     # Technical decisions, alternatives, reasons
