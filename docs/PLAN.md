@@ -27,6 +27,8 @@ internal/
   dispatch/   claim, consent check, rate limit, retry
   provider/   HTTP client, Retry-After parsing
   store/      PostgreSQL queries
+  seed/       deterministic fake users
+  testdb/     a separate test database per Go package
   httpapi/    routes, SSE, health, metrics
 migrations/   evals/   web/ (Vue, TypeScript, Vite)
 compose.yml   compose.test.yml   Dockerfile   Makefile   .env.example   .gitattributes

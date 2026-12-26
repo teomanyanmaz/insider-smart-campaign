@@ -19,13 +19,33 @@ type Pinger interface {
 // New returns the handler for the API and the Vue app found in web.
 func New(db Pinger, web fs.FS) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", handleHealth)
-	mux.HandleFunc("GET /readyz", handleReady(db))
+	mux.Handle("/healthz", getOnly(http.HandlerFunc(handleHealth)))
+	mux.Handle("/readyz", getOnly(handleReady(db)))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		writeError(w, http.StatusNotFound, "not found")
 	})
-	mux.Handle("/", serveApp(web))
-	return securityHeaders(mux)
+	mux.Handle("/", getOnly(serveApp(web)))
+
+	// There is no login, so another website open in the same browser could
+	// otherwise change data here.
+	protection := http.NewCrossOriginProtection()
+	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusForbidden, "cross-origin request rejected")
+	}))
+	return securityHeaders(protection.Handler(mux))
+}
+
+// getOnly answers other methods with 405. Method patterns such as
+// "GET /healthz" can't do this, because "/" would catch the other methods.
+func getOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // serveApp serves static files. Paths without a file extension fall back to
@@ -52,6 +72,10 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)
 	})
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
