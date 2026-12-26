@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { fetchHealth, type Health, type State } from '../health'
+import { fetchHealth, type Health, type State } from '../api/health'
 
 const REFRESH_MS = 5000
 const labels: Record<State, string> = {

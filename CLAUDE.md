@@ -5,7 +5,7 @@ A smart mailing system where SMS/mailing is automated after the user brief and a
 ## Layout
 ```
 insider-campaign/
-├── .claude/         # Subagents, hooks and the /risk-audit command
+├── .claude/         # Subagents, hooks, coding rules and the /risk-audit command
 ├── ai-sessions/     # Exported session logs
 ├── cmd/             # Go programs
 ├── docs/BRIEF.md    # Case brief in Turkish, gitignored
@@ -50,6 +50,7 @@ insider-campaign/
 - If a change is bigger than 2 files, plan first.
 - Before starting a build step, read docs/PLAN.md for the design and STATUS.md for progress. If the plan needs to change, ask first, then update docs/PLAN.md.
 - Core flow first. No bonus features (login, scheduling, A/B, per-user language, CI) until the core works end to end.
+- Change Go and Vue files with the Read, Edit and Write tools, not shell commands, so the rules in `.claude/rules/` load.
 - After a Go or Vue change is complete and its tests pass, run the `code-reviewer` subagent on the diff before presenting the change to the user. Run it once per finished change, not after each small edit, and skip it for changes that only touch docs. Check each finding, fix the real ones, rerun the tests, then tell the user what was found, fixed or rejected and why. When starting it, say which build step we are on and what isn't built yet.
 - `/risk-audit` is started only by the user. Remind them to run it after steps 5, 6 and 7, and before delivery.
 - Never change test to make them pass without asking.

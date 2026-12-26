@@ -10,18 +10,22 @@ RUN npm run build
 FROM web AS web-test
 CMD ["npm", "run", "check"]
 
-FROM golang:1.27 AS go
+FROM golang:1.27 AS go-deps
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+
+FROM go-deps AS go-build
 COPY cmd/ cmd/
 COPY internal/ internal/
-
-FROM go AS go-build
 RUN CGO_ENABLED=0 go build -o /out/ ./cmd/...
 
-FROM go AS go-test
-CMD ["sh", "-c", "test -z \"$(gofmt -l .)\" || { gofmt -l .; exit 1; }; go vet ./... && go test -race -count=1 ./..."]
+FROM go-deps AS go-test
+# Builds staticcheck once, so it is cached until go.mod changes.
+RUN go tool staticcheck -version
+COPY cmd/ cmd/
+COPY internal/ internal/
+CMD ["sh", "-c", "test -z \"$(gofmt -l .)\" || { gofmt -l .; exit 1; }; go vet ./... && go tool staticcheck ./... && go test -race -count=1 ./..."]
 
 FROM alpine:3 AS app
 RUN adduser -D app
