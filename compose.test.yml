@@ -1,0 +1,31 @@
+name: insider-campaign-test
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: test
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "test"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  go-test:
+    build:
+      context: .
+      target: go-test
+    environment:
+      TEST_DATABASE_URL: postgres://app:app@db:5432/test?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web-test:
+    build:
+      context: .
+      target: web-test

@@ -1,0 +1,192 @@
+# Architecture plan: Smart Campaign Composer
+
+Approved on 2026-12-25. This is the design to build from. Progress is in `STATUS.md`, reasons are in `DECISIONS.md`, and rules are in `CLAUDE.md`.
+
+## Goal
+Core flow: brief → segment → streamed content → edit and approve → queue → mock provider → live dashboard. Deadline: 2026-12-30. Bonuses, including login, wait until the core works.
+
+## Services (`docker compose up`)
+| Service | Role |
+|---|---|
+| `db` | PostgreSQL |
+| `migrate` | Runs migrations and seed once, then exits |
+| `api` | Go HTTP API, also serves the built Vue app (one origin, no CORS) |
+| `worker` ×2 | Sends messages; two by default so sharing is always exercised |
+| `mock-provider` | Fake SMS/email service |
+
+Ports bind to `127.0.0.1` only, because there is no login. All Go services are built from one module.
+
+## Folders
+```
+cmd/{api,worker,migrate,mockprovider,eval}/
+internal/
+  segment/    rule types, allowlist, SQL compiler
+  content/    variables, length checks, warnings
+  llm/        interface, Claude client, mock
+  campaign/   draft, edit, approve
+  dispatch/   claim, consent check, rate limit, retry
+  provider/   HTTP client, Retry-After parsing
+  store/      PostgreSQL queries
+  httpapi/    routes, SSE, health, metrics
+migrations/   evals/   web/ (Vue, TypeScript, Vite)
+compose.yml   compose.test.yml   Dockerfile   Makefile   .env.example   .gitattributes
+```
+Libraries: `pgx`, `goose`, `anthropic-sdk-go`, Prometheus client, and the standard library for HTTP.
+
+## Data
+- `users`: name, unique email, unique phone, city, consent per channel
+- `cart_events`, `orders`: shopping history
+- `campaigns`: brief, channels, rule (JSON), `as_of` date, content, unsupported criteria, status, `version`
+- `messages`: one row per recipient and channel; this is also the queue. Holds rendered text, status, attempts, next attempt time and lease. `UNIQUE (campaign_id, user_id, channel)`
+- `channel_limits`: next free send slot and `paused_until` per channel
+- `mock_provider` schema: accepted idempotency keys, used only by the mock provider
+
+Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed consent, Turkish characters and a few very long names.
+
+## How each part works
+
+**Segment**
+- Claude returns `{conditions: [{field, op, value}], channels: [...], unsupported: [...]}`. Conditions are combined with AND; `in` covers lists. An OR across fields is reported as unsupported.
+- Fields: city, abandoned cart within N days, purchased / not purchased within N days, order count, total spent, all users.
+- "Abandoned cart" means the last cart add is within N days with no order after it.
+- Unknown fields, operators or value types are rejected. An empty rule is rejected, so a bad output can't target everyone by accident.
+- The UI shows the rule in plain words, matched users, and recipients per channel after consent. Our code writes that description from the validated rule, not Claude.
+
+**Broad audiences need extra confirmation**
+- Applies to `all users` and to any rule matching more than 50% of users (configurable). Otherwise a rule like "order count ≥ 0" would reach everyone without the check.
+- The marketer types the recipient count to confirm. The backend enforces it, and any change to the campaign clears it.
+
+**Dates are locked**
+- `as_of` is saved when the brief is submitted. "Last 7 days" always means the 7 days before `as_of`, however long approval takes.
+- Only users, carts and orders up to `as_of` count, so nobody drops out while the draft waits. Consent is the exception and always uses the current value.
+- Trade-off: someone who buys after `as_of` stays in the audience. The UI shows "Data as of …", warns after 24 hours, and offers "Refresh dates", which recalculates the audience for review.
+
+**Channels**
+- Claude lists only channels the brief names. SMS named → SMS. Both named → both. None named → our code defaults to email.
+- When none is named, drafts are written for both channels but only email is selected. The case expects SMS and email content to stream, and its example brief names no channel, so email-only drafts would hide half the feature.
+- The UI shows whether the channel came from the brief or the default, and the marketer can change it before approval.
+
+**Claude**
+- Two calls: segment, then content. Both return JSON. Raw output from the first call is never put into the second prompt.
+- Content JSON is parsed as it arrives and text is streamed to the UI. The final JSON is then fully validated and replaces the streamed text.
+- Invalid output gets one retry with the errors included, then a clear error. The marketer can still write manually.
+- No `ANTHROPIC_API_KEY` → mock LLM, with a visible "mock" label. It recognises common Turkish and English phrases and streams with small delays.
+- Check the current Claude API docs for structured output and streaming when building this.
+
+**Prompt injection**
+
+Principle: Claude's output is always untrusted, even when the brief looks harmless and even after it passes validation once. Claude's output and human edits go through the same checks, and everything is checked again from the database at approval.
+
+| Layer | Protection |
+|---|---|
+| Input | Brief length limit, invisible and control characters removed, passed as marked data separate from instructions |
+| Claude's access | No tools, no user records, no secrets. It can't approve, send or change a campaign's status |
+| Output format | Strict JSON: unknown fields rejected, limits on size, number of conditions and value ranges |
+| Segment | Allowlist of fields, operators and cities. Parameterized SQL in a read-only transaction with a time limit |
+| Consent | Not a rule field, so Claude can't express it. Code adds the filter to every audience query and checks again before each send |
+| Content | Allowlisted variables, filled in once so a name containing `{{city}}` stays plain text. No line breaks in the subject |
+| Links | A link that isn't in the brief blocks approval. A percentage that isn't in the brief shows a warning |
+| Display | Streamed and final text rendered as plain text. No `v-html`, enforced by a lint rule, plus a Content-Security-Policy header |
+| Cost | Output token limit, and one generation at a time per campaign |
+| Human | Approval is always required, with extra confirmation for broad audiences |
+
+Tests use a mock LLM that returns malicious output on purpose, so they check our defences and not the model's behaviour. The eval set includes injection briefs. Remaining risk, to be listed in the README: misleading but valid text can only be caught by the marketer.
+
+**Approval (one transaction)**
+1. Lock the campaign and check that the version and audience match what the marketer saw. With dates locked, this only differs after an edit, a consent change or a user data change. If it does, return 409 and refresh.
+2. Validate the stored rule and content again. Block on unresolved unsupported criteria, unknown variables, new links, empty audience, missing broad-audience confirmation, or any over-limit message. For over-limit, show the count and the longest example.
+3. Insert all messages and mark the campaign approved.
+
+A second approval finds it already approved and returns the same result.
+
+**Sending**
+1. A worker claims a small batch with `FOR UPDATE SKIP LOCKED` and a 30 s lease. The lease only covers active sending, never waiting. If the worker crashes, another takes over after it expires.
+2. It reserves a slot from `channel_limits`, which spaces sends across all workers. Target is 90/s, leaving room for network jitter under the hard limit of 100/s. A late worker gives up its slot and takes a new one.
+3. It checks consent again right before the request.
+4. It sends with the message ID as the idempotency key and a 5 s timeout. If less than 10 s of lease is left, it releases the message instead. Only the current lease holder can save the result.
+
+**Retries**
+| Result | Action |
+|---|---|
+| 429 | Release the message and pause the whole channel for `Retry-After` |
+| 5xx, timeout, dropped connection | Exponential backoff with jitter, same key, max 5 attempts |
+| Other 4xx | Failed, no retry |
+
+- **429 and leases:** no worker waits while holding a message. In one transaction, the worker sets the channel's `paused_until`, returns the message to the queue with its next attempt at that time, and clears the lease. Unsent messages in its batch are released too. The claim query skips paused channels, so no worker can pick them up early, even after a crash or an expired lease. A 5-minute `Retry-After` therefore works with a 30 s lease.
+- When the pause ends, sending resumes at the normal spacing, not in a burst.
+- If consent is withdrawn before retrying an uncertain send, we don't resend and the status is `unknown`.
+- 429s don't use up the 5 attempts, but every message has a 15-minute retry limit.
+- If `Retry-After` is missing or invalid, use backoff. If it goes past the 15-minute limit, the message fails instead of retrying early.
+- If the last result was a timeout or dropped connection, the final status is `unknown`, not `failed`, because it may have been delivered.
+- Final statuses: `sent`, `failed`, `unknown`, `skipped_consent`.
+
+**Mock provider**
+- Random latency, 5xx, occasional 429 periods (both `Retry-After` formats), and accept-then-drop. Rates are set by environment variables.
+- Enforces 100/s per channel itself and ignores repeated keys, so tests can check our limits from the outside.
+
+**Dashboard and monitoring**
+- SSE sends status counts, send rate and recent failures every second. It reconnects by itself.
+- A small user list allows withdrawing consent, to demonstrate the mid-campaign case.
+- `/healthz`, `/readyz` and `/metrics`.
+
+## Build order
+Each step is a thin slice through database, backend and UI. It ends with something you can open in the browser, passing tests, and a state safe to commit. Stop after each step for the user's review. Each bullet is one commit, with its tests included.
+
+**1. Skeleton** (25 Dec). *See: a Vue page showing API and database health.*
+- Compose, Dockerfile, API with health checks, `make test` in Docker
+- Vue app served by the API, with basic layout and navigation
+
+**2. Audience, no AI yet** (25 Dec). *See: build a rule by hand and get live recipient counts.*
+- Migrations and seed
+- Rule validation and SQL compiler, with locked dates and the consent filter
+- Rule editor page with counts per channel
+
+**3. Brief to segment** (26 Dec). *See: type the example brief and get its rule and audience.*
+- LLM interface, mock LLM, output validation
+- Campaign drafts and brief page: channel default, unsupported criteria
+
+**4. Content** (26 Dec). *See: SMS and email text streaming in, then edit it.*
+- Streaming, content validation and link checks
+- Preview and edit page, with length and SMS part warnings
+
+**5. Approval** (27 Dec). *See: approve a campaign and its queued messages.*
+- Approval transaction, repeated-approval safety, over-limit blocking
+- Approval page with broad-audience confirmation
+
+**6. Sending and basic dashboard** (27 Dec). *See: the full flow working from brief to sent.*
+- Mock provider without faults, two workers with claims, leases, idempotency keys, consent recheck and the shared rate limit
+- Live dashboard with status counts and send rate
+
+**7. Reliability** (28 Dec). *See: the dashboard handling faults, and consent withdrawn mid-campaign.*
+- Provider faults, retries, 429 channel pause, `unknown` status
+- Crash and multi-worker tests, metrics
+- Dashboard failures, retries, paused channels, consent list
+
+**8. Claude and evals** (29 Dec). *See: an eval report.*
+- Claude client behind the same interface, tested against a fake API server
+- Eval set and `make eval`
+
+**9. Finish** (29 Dec). *See: a fresh clone running with one command.*
+- Browser test of the full flow, UI polish
+- README with limitations, final docs check, session exports
+
+30 December is buffer. If time runs short, step 9's UI polish goes first, never step 7. From step 6 on, the core flow always works end to end.
+
+## Verification
+`make test` runs everything in Docker with no API key:
+- **Segment:** invalid and malicious rules rejected; compiled queries return the expected users
+- **Dates:** a draft approved days later keeps the same audience
+- **Broad audience:** `all users` and near-everyone rules can't be approved without confirmation, also when calling the API directly
+- **Channels:** none named → email; SMS named → SMS; both named → both
+- **Injection:** malicious mock output (SQL, scripts, extra JSON fields, new links, consent bypass) is blocked or shown as plain text
+- **Content:** limits at 160/161 and 80/81 after filling, Turkish characters, unknown variables
+- **Approval:** 20 parallel approvals create one set of messages; stale version returns 409
+- **Sending:** several workers with faults on → no duplicate deliveries and never over 100/s, measured by the provider
+- **429:** with a pause longer than the lease, no worker sends on that channel until it ends
+- **Recovery:** worker killed mid-send, accept-then-drop, both `Retry-After` formats
+- **Consent:** withdrawn after approval → not sent
+- **Frontend:** component tests, plus one browser run of the full flow in a container
+
+`make eval` runs about 20 Turkish and English briefs, including injection and unsupported cases. It compares the resulting audience with the expected one and checks content rules. With the mock it only proves the pipeline works; real accuracy needs an API key.
+
+Manual check: fresh clone, no `.env`, `docker compose up`, then run the example brief to the finished dashboard.

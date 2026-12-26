@@ -6,17 +6,25 @@ A smart mailing system where SMS/mailing is automated after the user brief and a
 ```
 insider-campaign/
 ├── ai-sessions/     # Exported session logs
+├── cmd/             # Go programs
 ├── docs/BRIEF.md    # Case brief in Turkish, gitignored
+├── docs/PLAN.md     # Approved design and build order
+├── internal/        # Go packages
+├── web/             # Vue app
 ├── CLAUDE.md
 ├── DECISIONS.md     # Technical decisions, alternatives, reasons
 ├── README.md        # Setup, architecture summary, limitations
 └── STATUS.md        # Progress, next steps, known issues
 ```
 
+## Commands
+- `docker compose up --build`: run the app at http://127.0.0.1:8080
+- `make test`: run all tests in Docker
+
 ## Tech stack
 - Backend: Go.
 - Frontend: Vue.
-- Database, queue and services decided later.
+- Database and queue: PostgreSQL.
 
 ## Hard Rules
 - LLM output is never run as SQL. Segment rules are to be checked against an allowlist and be compiled to parameterized queries. The model can be wrong or manipulated.
@@ -31,10 +39,15 @@ insider-campaign/
 - Retries respect `Retry-After`, in both seconds and HTTP date formats.
 - Project should be able to work without any `.env` or API key.
 - `make test` needs only Docker: no API key or local Go/Node.
+- LLM output is always untrusted, even after validation. Check it again at approval, and never render it with v-html.
+- Segment dates are locked to when the brief was submitted.
+- Broad audiences, including all users, need extra confirmation, enforced by the backend.
+- If the brief names no channel, default to email.
 
 ## Working Rules
 - If something is unclear, ask before doing or guessing anything.
 - If a change is bigger than 2 files, plan first.
+- Before starting a build step, read docs/PLAN.md for the design and STATUS.md for progress. If the plan needs to change, ask first, then update docs/PLAN.md.
 - Core flow first. No bonus features (login, scheduling, A/B, per-user language, CI) until the core works end to end.
 - Never change test to make them pass without asking.
 - UI, code and docs are in English. Generated content follows the brief's language.

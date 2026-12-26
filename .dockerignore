@@ -1,0 +1,8 @@
+.git
+.env
+.claude
+ai-sessions
+docs
+*.md
+web/node_modules
+web/dist

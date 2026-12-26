@@ -1,26 +1,31 @@
 # Status
 
-Last updated: 2026-12-24. Deadline: 2026-12-30.
+Last updated: 2026-12-26. Deadline: 2026-12-30.
 
 ## Current state
-Planning. No application code yet.
+Step 1 done: skeleton runs and tests pass.
 
 ## Done
 - Case brief read, open questions answered.
 - CLAUDE.md rules written.
-- First 12 decisions recorded in DECISIONS.md.
+- Tech stack reasons added to DECISIONS.md. Architecture planned.
+- Step 1: Skeleton.
 
 ## Next
-1. Add the reasons for choosing Go and Vue to DECISIONS.md.
-2. Plan the architecture: database, queue, rate limiter, streaming, folder structure.
-3. Plan the build order for the core flow, including tests and the eval set.
-4. Start building once the plan is approved.
+2. Audience, no AI yet
+3. Brief to segment
+4. Content
+5. Approval
+6. Sending and basic dashboard
+7. Reliability
+8. Claude and evals
+9. Finish
 
 ## Open decisions
-- Database, queue and services.
 - Whether to test with the real Claude API.
 - Whether to add login or other bonuses, after the core works.
 
 ## Known issues
-- README.md is empty. It needs setup steps, an architecture summary and limitations before delivery.
+- README.md has setup steps. It still needs an architecture summary and limitations before delivery.
 - No session exports in `ai-sessions/` yet.
+- The earlier product decisions are not yet written up in DECISIONS.md.

@@ -1,0 +1,37 @@
+name: insider-campaign
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app # Local only: the database port is not published.
+      POSTGRES_DB: campaigns
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "campaigns"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build:
+      context: .
+      target: app
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/campaigns?sslmode=disable
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080" # Not public: there is no login.
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  db-data:
