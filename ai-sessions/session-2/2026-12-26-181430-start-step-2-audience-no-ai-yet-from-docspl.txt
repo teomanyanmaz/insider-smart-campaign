@@ -1,0 +1,2046 @@
+
+> Start step 2, "Audience, no AI yet", from docs/PLAN.md. Step 1 (skeleton) is
+  done and pushed.
+
+  First read docs/PLAN.md and STATUS.md. The design is approved, so don't
+  reopen it. If something is unclear or doesn't work, ask me.
+
+  Build these in order:
+  1. Groundwork: reject data-changing requests from other websites, return 405
+  for wrong methods (POST /healthz currently returns the web page with 200),
+  and give each Go test package its own database.
+  2. Migrations and seed: 5,000 deterministic fake users, as described in the
+  plan.
+  3. Segment rules: validation and the SQL compiler. internal/segment owns the
+  field list. Date windows start from as_of. A purchase after as_of can only
+  remove someone, never add them. Consent is added by code and is never a rule
+  field.
+  4. Rule editor page: build a rule by hand and see live recipient counts per
+  channel.
+
+  Before coding, give me a short plan for the step, covering tables, API
+  endpoints and tests, and wait for my OK.
+
+  For each part: write the tests with it, run the full test suite in Docker,
+  run the code-reviewer subagent, and fix real findings. Then stop so I can
+  review and commit. Don't commit or push yourself.
+
+  Don't build anything from later steps: no LLM, campaigns, approval or
+  sending.
+
+  Docker Desktop may need to be started. If make isn't installed, use the
+  docker compose test commands in README.md.
+
+  Step 2 is done when I can build "Istanbul, abandoned cart in the last 30
+  days" in the browser and see correct counts for SMS and email, with all tests
+  passing.
+
+● I'll read the plan, the status and the existing code first.
+
+  Read 1 file, ran 3 shell commands (ctrl+o to expand)
+
+● Docker is running and make isn't installed, so I'll use the compose commands
+  from the README. I haven't changed anything yet.
+
+  Step 2 plan
+
+  1. Groundwork
+
+  - Cross-origin: http.CrossOriginProtection wraps all routes. Rejected requests
+    get a 403 with a JSON error.
+  - Wrong methods: every known path returns 405 with an Allow header, including
+    the web app paths. Unknown /api/ paths stay 404.
+  - Test databases: a new internal/testdb package creates one database per test
+    package. In part 2 it also starts running the migrations.
+  - Existing test: TestReadyWithRealDatabase switches to this helper. Its
+    assertions stay the same.
+
+  2. Migrations and seed
+
+  ┌─────────────┬────────────────────────────────────────────────────────────┐
+  │    Table    │                          Columns                           │
+  ├─────────────┼────────────────────────────────────────────────────────────┤
+  │ users       │ id, first_name, last_name, email (unique), phone (unique), │
+  │             │  city, sms_consent, email_consent, created_at              │
+  ├─────────────┼────────────────────────────────────────────────────────────┤
+  │ cart_events │ id, user_id, added_at                                      │
+  ├─────────────┼────────────────────────────────────────────────────────────┤
+  │ orders      │ id, user_id, total_kurus, ordered_at                       │
+  └─────────────┴────────────────────────────────────────────────────────────┘
+
+  - Both history tables are indexed on user and time.
+  - cmd/migrate runs goose, then the seed. The API waits for it to finish.
+  - internal/seed generates the users from a fixed random seed, and
+    internal/store inserts them in one transaction, only if users is empty.
+  - Emails use example.com.
+
+  Tests: same output every run, 5,000 unique users, every consent combination,
+  Turkish characters, long names, and a second run adds nothing.
+
+  3. Segment rules
+
+  ┌────────────────┬─────────────┬───────────────────┬──────────────────────┐
+  │     Field      │  Operators  │       Value       │ Purchase after as_of │
+  ├────────────────┼─────────────┼───────────────────┼──────────────────────┤
+  │ city           │ in          │ list of cities    │ no effect            │
+  ├────────────────┼─────────────┼───────────────────┼──────────────────────┤
+  │ abandoned_cart │ within_days │ 1–365             │ removes              │
+  ├────────────────┼─────────────┼───────────────────┼──────────────────────┤
+  │ purchased      │ within_days │ 1–365             │ ignored              │
+  ├────────────────┼─────────────┼───────────────────┼──────────────────────┤
+  │ not_purchased  │ within_days │ 1–365             │ removes              │
+  ├────────────────┼─────────────┼───────────────────┼──────────────────────┤
+  │ order_count    │ gte, lte    │ whole number      │ gte ignores, lte     │
+  │                │             │                   │ removes              │
+  ├────────────────┼─────────────┼───────────────────┼──────────────────────┤
+  │ total_spent    │ gte, lte    │ whole TL          │ gte ignores, lte     │
+  │                │             │                   │ removes              │
+  ├────────────────┼─────────────┼───────────────────┼──────────────────────┤
+  │ all_users      │ is          │ true, only on its │ no effect            │
+  │                │             │  own              │                      │
+  └────────────────┴─────────────┴───────────────────┴──────────────────────┘
+
+  - Rejected: empty rules, unknown fields, operators or JSON keys, wrong types,
+    out-of-range values, and the same field and operator twice.
+  - Queries: internal/segment compiles the rule to parameterized SQL.
+    internal/store adds consent and runs it in a read-only transaction with a
+    time limit.
+
+  ┌───────────────────────┬─────────────────────────────────────────────────┐
+  │       Endpoint        │                     Returns                     │
+  ├───────────────────────┼─────────────────────────────────────────────────┤
+  │ GET                   │ Fields, operators, limits and cities            │
+  │ /api/segment/fields   │                                                 │
+  ├───────────────────────┼─────────────────────────────────────────────────┤
+  │ POST                  │ Takes {conditions}. Returns the rule in plain   │
+  │ /api/segment/preview  │ words, as_of, total users, matched users, and   │
+  │                       │ SMS and email recipients                        │
+  └───────────────────────┴─────────────────────────────────────────────────┘
+
+  A malformed body returns 400. An invalid rule returns 422 with the problem for
+  each condition.
+
+  Tests:
+  - Invalid and malicious rules, including SQL in values and consent used as a
+    field.
+  - Date boundaries, purchases, carts and users after as_of, and the same draft
+    checked days later.
+  - Compiled counts on the full seed, compared with a separate calculation in
+    plain Go.
+
+  4. Rule editor
+
+  - A new /audience page and menu link. The start page stays on System status,
+    so the README setup check still works.
+  - Counts refresh shortly after each edit, and older responses are ignored.
+  - Tests: building the example rule, loading, empty, invalid and error states,
+    and late responses.
+  - Final check: I build your Istanbul example in the browser and compare the
+    counts with hand-written SQL.
+
+  Please confirm
+
+  The plan doesn't settle these, so this is what I'd do:
+  1. Cities: allow all 81 provinces, with most users in the big cities. A
+     shorter list would mark real cities as unsupported.
+  2. Comparisons: only "at least" and "at most". "More than 1,000 TL" becomes
+     "at least 1,000 TL", which also includes someone at exactly 1,000.
+  3. Order count and total spent: cover the user's whole history up to the
+     limits above, with no date window.
+  4. as_of: there are no campaigns yet, so each preview uses the current
+     database time. The browser can't set it.
+  5. docs/PLAN.md: add internal/seed and internal/testdb to the folder list.
+
+  I'll stop after each part for your review and commit. README, STATUS and
+  CLAUDE.md updates come as proposals at the end.
+
+  Is this plan OK, including the five points above, so I can start part 1
+  (groundwork)?
+
+> 1. allow them like you said
+  2. why would more than 1000 also include the number, cant we also use gt and
+  lt?
+  3. agree
+  4. we can check when we get there
+  5. add it.
+     change the total_kurus name to total_price
+
+● Agreed. I'll add gt and lt, so "more than 1,000" excludes exactly 1,000.
+  total_price will hold TL with two decimals instead of whole kuruş. We'll look
+  at as_of again in part 3.
+
+  Starting part 1.
+
+  Searched for 1 pattern, read 3 files (ctrl+o to expand)
+  ⎿  Loaded .claude\rules\go.md
+
+● Update(docs\PLAN.md)
+  ⎿  Added 2 lines
+      27    dispatch/   claim, consent check, rate limit, retry
+      28    provider/   HTTP client, Retry-After parsing
+      29    store/      PostgreSQL queries
+      30 +  seed/       deterministic fake users                         
+      31 +  testdb/     a separate test database per Go package          
+      32    httpapi/    routes, SSE, health, metrics
+      33  migrations/   evals/   web/ (Vue, TypeScript, Vite)
+      34  compose.yml   compose.test.yml   Dockerfile   Makefile   .env.e
+          xample   .gitattributes
+
+● Update(internal\httpapi\server.go)
+  ⎿  Added 25 lines, removed 5 lines
+      19  // New returns the handler for the API and the Vue app found in
+           web.
+      20  func New(db Pinger, web fs.FS) http.Handler {
+      21    mux := http.NewServeMux()
+      22 -  mux.HandleFunc("GET /healthz", handleHealth)                 
+      23 -  mux.HandleFunc("GET /readyz", handleReady(db))               
+      22 +  mux.Handle("/healthz", getOnly(http.HandlerFunc(handleHealth)
+         +))                                                             
+      23 +  mux.Handle("/readyz", getOnly(handleReady(db)))              
+      24    mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.R
+          equest) {
+      25 -    writeJSON(w, http.StatusNotFound, map[string]string{"error"
+         -: "not found"})                                                
+      25 +    writeError(w, http.StatusNotFound, "not found")            
+      26    })
+      27 -  mux.Handle("/", serveApp(web))                               
+      28 -  return securityHeaders(mux)                                  
+      27 +  mux.Handle("/", getOnly(serveApp(web)))                      
+      28 +                                                               
+      29 +  // There is no login, so another website open in the same bro
+         +wser could                                                     
+      30 +  // otherwise change data here.                               
+      31 +  protection := http.NewCrossOriginProtection()                
+      32 +  protection.SetDenyHandler(http.HandlerFunc(func(w http.Respon
+         +seWriter, _ *http.Request) {                                   
+      33 +    writeError(w, http.StatusForbidden, "cross-origin request r
+         +ejected")                                                      
+      34 +  }))                                                          
+      35 +  return securityHeaders(protection.Handler(mux))              
+      36  }
+      37 
+      38 +// getOnly answers other methods with 405. Method patterns such
+         + as                                                            
+      39 +// "GET /healthz" can't do this, because "/" would catch the ot
+         +her methods.                                                   
+      40 +func getOnly(next http.Handler) http.Handler {                 
+      41 +  return http.HandlerFunc(func(w http.ResponseWriter, r *http.R
+         +equest) {                                                      
+      42 +    if r.Method != http.MethodGet && r.Method != http.MethodHea
+         +d {                                                            
+      43 +      w.Header().Set("Allow", "GET, HEAD")                     
+      44 +      writeError(w, http.StatusMethodNotAllowed, "method not al
+         +lowed")                                                        
+      45 +      return                                                   
+      46 +    }                                                          
+      47 +    next.ServeHTTP(w, r)                                       
+      48 +  })                                                           
+      49 +}                                                              
+      50 +                                                               
+      51  // serveApp serves static files. Paths without a file extension
+           fall back to
+      52  // index.html so that Vue Router URLs survive a page reload.
+      53  func serveApp(web fs.FS) http.Handler {
+
+● Update(internal\httpapi\server.go)
+  ⎿  Added 4 lines
+      74    })
+      75  }
+      76 
+      77 +func writeError(w http.ResponseWriter, status int, message stri
+         +ng) {                                                          
+      78 +  writeJSON(w, status, map[string]string{"error": message})    
+      79 +}                                                              
+      80 +                                                               
+      81  func writeJSON(w http.ResponseWriter, status int, body any) {
+      82    w.Header().Set("Content-Type", "application/json")
+      83    w.WriteHeader(status)
+
+● Write(internal\testdb\testdb.go)
+  ⎿  Wrote 69 lines to internal\testdb\testdb.go
+       1 // Package testdb gives each Go test package its own database. G
+         o tests packages
+       2 // in parallel, so a shared one would let them change each other
+         's rows.
+       3 package testdb
+       4
+       5 import (
+       6   "context"
+       7   "crypto/rand"
+       8   "fmt"
+     … +61 lines (ctrl+o to expand)
+
+● Write(internal\testdb\testdb_test.go)
+  ⎿  Wrote 46 lines to internal\testdb\testdb_test.go
+      1 package testdb
+      2
+      3 import (
+      4   "os"
+      5   "strings"
+      6   "testing"
+      7
+      8   "github.com/jackc/pgx/v5/pgxpool"
+      9 )
+     … +37 lines (ctrl+o to expand)
+
+● Update(internal\httpapi\server_test.go)
+  ⎿  Added 69 lines, removed 9 lines
+       67  }
+       68 
+       69  func TestReadyWithRealDatabase(t *testing.T) {
+       70 -  url := os.Getenv("TEST_DATABASE_URL")                       
+       71 -  if url == "" {                                              
+       72 -    t.Skip("TEST_DATABASE_URL is not set; make test sets it") 
+       70 +  if rec := get(t, testdb.Pool(t), "/readyz"); rec.Code != htt
+          +p.StatusOK {                                                  
+       71 +    t.Errorf("status = %d, body = %s", rec.Code, rec.Body)    
+       72    }
+       74 -  pool, err := pgxpool.New(t.Context(), url)                  
+       75 -  if err != nil {                                             
+       76 -    t.Fatal(err)                                              
+       73 +}                                                             
+       74 +                                                              
+       75 +func TestWrongMethods(t *testing.T) {                         
+       76 +  tests := []struct {                                         
+       77 +    method, target string                                     
+       78 +    status         int                                        
+       79 +  }{                                                          
+       80 +    {http.MethodPost, "/healthz", 405},                       
+       81 +    {http.MethodPost, "/readyz", 405},                        
+       82 +    {http.MethodPost, "/", 405},                              
+       83 +    {http.MethodDelete, "/campaigns/1", 405},                 
+       84 +    {http.MethodPut, "/assets/app.js", 405},                  
+       85 +    {http.MethodPost, "/api/nope", 404},                      
+       86 +    {http.MethodHead, "/healthz", 200},                       
+       87 +    {http.MethodHead, "/", 200},                              
+       88    }
+       78 -  defer pool.Close()                                          
+       79 -  if rec := get(t, pool, "/readyz"); rec.Code != http.StatusOK
+          - {                                                            
+       80 -    t.Errorf("status = %d, body = %s", rec.Code, rec.Body)    
+       89 +  for _, tt := range tests {                                  
+       90 +    t.Run(tt.method+" "+tt.target, func(t *testing.T) {       
+       91 +      rec := send(t, fakeDB{}, httptest.NewRequest(tt.method, 
+          +tt.target, nil))                                              
+       92 +      if rec.Code != tt.status {                              
+       93 +        t.Errorf("status = %d, want %d", rec.Code, tt.status) 
+       94 +      }                                                       
+       95 +      if tt.status != 405 {                                   
+       96 +        return                                                
+       97 +      }                                                       
+       98 +      if allow := rec.Header().Get("Allow"); allow != "GET, HE
+          +AD" {                                                         
+       99 +        t.Errorf("Allow = %q", allow)                         
+      100 +      }                                                       
+      101 +      if !strings.Contains(rec.Body.String(), `"error":"method
+          + not allowed"`) {                                             
+      102 +        t.Errorf("body = %q", rec.Body)                       
+      103 +      }                                                       
+      104 +    })                                                        
+      105    }
+      106  }
+      107 +                                                              
+      108 +// Accepted requests reach the router, which answers 404 for t
+          +his path.                                                     
+      109 +func TestCrossOriginRequests(t *testing.T) {                  
+      110 +  const host = "127.0.0.1:8080"                               
+      111 +  tests := []struct {                                         
+      112 +    name    string                                            
+      113 +    method  string                                            
+      114 +    headers map[string]string                                 
+      115 +    status  int                                               
+      116 +  }{                                                          
+      117 +    {"other website", http.MethodPost, map[string]string{"Sec-
+          +Fetch-Site": "cross-site"}, 403},                             
+      118 +    {"other port on this machine", http.MethodPost, map[string
+          +]string{"Sec-Fetch-Site": "same-site"}, 403},                 
+      119 +    {"delete from other website", http.MethodDelete, map[strin
+          +g]string{"Sec-Fetch-Site": "cross-site"}, 403},               
+      120 +    {"old browser, other website", http.MethodPost, map[string
+          +]string{"Origin": "https://evil.example"}, 403},              
+      121 +    {"old browser, hidden origin", http.MethodPost, map[string
+          +]string{"Origin": "null"}, 403},                              
+      122 +    {"our app", http.MethodPost, map[string]string{"Sec-Fetch-
+          +Site": "same-origin"}, 404},                                  
+      123 +    {"old browser, our app", http.MethodPost, map[string]strin
+          +g{"Origin": "http://" + host}, 404},                          
+      124 +    {"command line", http.MethodPost, nil, 404},              
+      125 +    {"reading from other website", http.MethodGet, map[string]
+          +string{"Sec-Fetch-Site": "cross-site"}, 404},                 
+      126 +  }                                                           
+      127 +  for _, tt := range tests {                                  
+      128 +    t.Run(tt.name, func(t *testing.T) {                       
+      129 +      req := httptest.NewRequest(tt.method, "http://"+host+"/a
+          +pi/nope", nil)                                                
+      130 +      for name, value := range tt.headers {                   
+      131 +        req.Header.Set(name, value)                           
+      132 +      }                                                       
+      133 +      rec := send(t, fakeDB{}, req)                           
+      134 +      if rec.Code != tt.status {                              
+      135 +        t.Errorf("status = %d, want %d", rec.Code, tt.status) 
+      136 +      }                                                       
+      137 +      if tt.status == 403 && !strings.Contains(rec.Body.String
+          +(), `"error":"cross-origin request rejected"`) {              
+      138 +        t.Errorf("body = %q", rec.Body)                       
+      139 +      }                                                       
+      140 +    })                                                        
+      141 +  }                                                           
+      142 +}                                                             
+
+● Update(internal\httpapi\server_test.go)
+  ⎿  Added 6 lines, removed 1 line
+      19 
+      20  func get(t *testing.T, db Pinger, target string) *httptest.Resp
+          onseRecorder {
+      21    t.Helper()
+      22 +  return send(t, db, httptest.NewRequest(http.MethodGet, target
+         +, nil))                                                        
+      23 +}                                                              
+      24 +                                                               
+      25 +func send(t *testing.T, db Pinger, req *http.Request) *httptest
+         +.ResponseRecorder {                                            
+      26 +  t.Helper()                                                   
+      27    web := fstest.MapFS{
+      28      "index.html":    {Data: []byte("<title>app</title>")},
+      29      "assets/app.js": {Data: []byte("console.log(1)")},
+      30    }
+      31    rec := httptest.NewRecorder()
+      27 -  New(db, web).ServeHTTP(rec, httptest.NewRequest(http.MethodGe
+         -t, target, nil))                                               
+      32 +  New(db, web).ServeHTTP(rec, req)                             
+      33    return rec
+      34  }
+      35 
+
+● Update(internal\httpapi\server_test.go)
+  ⎿  Added 1 line, removed 2 lines
+       5    "errors"
+       6    "net/http"
+       7    "net/http/httptest"
+       8 -  "os"                                                         
+       8    "strings"
+       9    "testing"
+      10    "testing/fstest"
+      11 
+      13 -  "github.com/jackc/pgx/v5/pgxpool"                            
+      12 +  "insider-campaign/internal/testdb"                           
+      13  )
+      14 
+      15  type fakeDB struct{ err error }
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Everything passes with no skipped tests, and I'm now running the code review
+  alongside a check against the real app in a separate temporary Compose
+  project. After that I'll run the web and Go tests in parallel. · summary
+
+● code-reviewer(Review step 2 groundwork diff)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The running app behaves as planned: POST /healthz returns 405 with Allow: GET,
+  HEAD, and cross-site POSTs return 403. I removed the temporary copy.
+
+  The code review is still running. I'll send its findings and the part 1
+  summary when it finishes.
+
+› Message from code-reviewer
+  No issues found.
+
+  This was a read-only review. I did not run the tests.
+
+  Checked:
+  - **Cross-origin protection**
+  (`d:\tom\insider-project\insider-campaign\internal\httpapi\server.go`): it
+  wraps every route. GET, HEAD and OPTIONS are allowed. The 403 is JSON and
+  still carries the security headers. Requests with no browser headers, the app
+  itself and the Vite dev proxy still work.
+  - **405 handling:** `/healthz`, `/readyz`, app routes and assets return 405
+  with `Allow: GET, HEAD`. HEAD still works, and unknown `/api/` paths stay 404
+  for every method.
+  - **Go/Vue match:** the `/readyz` response is unchanged and still fits
+  `d:\tom\insider-project\insider-campaign\web\src\api\health.ts`.
+  - **`d:\tom\insider-project\insider-campaign\internal\testdb\testdb.go`:**
+  there is one database per test process, and the name is random and safely
+  quoted. The setup connection has a timeout and is closed, and each pool closes
+  when its test ends. Never dropping the databases is fine, because
+  `compose.test.yml` keeps the data in tmpfs and `make test` removes the
+  containers.
+  - **Tests:** none were weakened. `TestReadyWithRealDatabase` keeps the same
+  assertion and the same skip condition, and the `TestRoutes` cases are
+  unchanged. The new tests cover wrong methods, HEAD, cross-origin with both
+  `Sec-Fetch-Site` and `Origin`, and database sharing and separation.
+  - **Project risks:** this change does not touch LLM output, sending, consent
+  or rate limiting.
+  - **Docs:** the `docs/PLAN.md` folder list matches the approved change.
+
+● Part 1 (groundwork) is done and ready for you to review and commit. All tests
+  pass in Docker with none skipped, and the code review found no issues.
+
+  What changed
+  - Other websites: requests that change data are rejected with 403 when they
+    come from another website or another port on this machine. Command-line
+    tools still work. (server.go (internal/httpapi/server.go))
+  - Wrong methods: POST /healthz now returns 405 instead of the web page, and so
+    do the other known paths. Unknown /api/ paths stay 404.
+  - Test databases: each Go test package creates its own database. (testdb.go
+    (internal/testdb/testdb.go))
+  - Tests: I added tests for all three in server_test.go
+    (internal/httpapi/server_test.go) and testdb_test.go
+    (internal/testdb/testdb_test.go). TestReadyWithRealDatabase uses the new
+    helper with the same assertion.
+  - Plan: seed/ and testdb/ are in the folder list in docs/PLAN.md.
+
+  I also checked the 405 and 403 responses against the running app.
+
+  Suggested commit message: add cross-origin protection, 405 responses and
+  per-package test databases
+
+  Next is part 2, migrations and seed, with total_price stored in TL with two
+  decimals. Tell me when you've committed and I'll start.
+
+● Agent "Review step 2 groundwork diff" finished · 33s
+
+> okay add the phase 2 plan to docs too first.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Part 1 is committed. I'll add the approved step 2 plan to docs/PLAN.md with
+  your changes, then start part 2.
+
+● Update(docs\PLAN.md)
+  ⎿  Added 47 lines
+      179 
+      180  30 December is buffer. If time runs short, step 9's UI polish
+           goes first, never step 8. From step 7 on, the core flow always
+            works end to end.
+      181 
+      182 +## Step 2 details                                             
+      183 +Approved on 2026-12-26. Built in four parts, each reviewed and
+          + committed separately.                                        
+      184 +                                                              
+      185 +**1. Groundwork**                                             
+      186 +- `http.CrossOriginProtection` wraps all routes and answers 40
+          +3 in JSON.                                                    
+      187 +- Known paths answer wrong methods with 405 and an `Allow` hea
+          +der. Unknown `/api/` paths stay 404.                          
+      188 +- `internal/testdb` creates one migrated database per Go test 
+          +package.                                                      
+      189 +                                                              
+      190 +**2. Migrations and seed**                                    
+      191 +                                                              
+      192 +| Table | Columns |                                           
+      193 +|---|---|                                                     
+      194 +| `users` | `id`, `first_name`, `last_name`, `email` (unique),
+          + `phone` (unique), `city`, `sms_consent`, `email_consent`, `cr
+          +eated_at` |                                                   
+      195 +| `cart_events` | `id`, `user_id`, `added_at` |               
+      196 +| `orders` | `id`, `user_id`, `total_price` (TL, two decimals)
+          +, `ordered_at` |                                              
+      197 +                                                              
+      198 +- Both history tables are indexed on user and time.           
+      199 +- `cmd/migrate` runs goose, then the seed. The API starts afte
+          +r it finishes.                                                
+      200 +- `internal/seed` generates the users from a fixed random seed
+          +. `internal/store` inserts them in one transaction, only if `u
+          +sers` is empty.                                               
+      201 +- Tests: same output every run, 5,000 unique users, every cons
+          +ent combination, Turkish characters, long names, and a second 
+          +run adds nothing.                                             
+      202 +                                                              
+      203 +**3. Segment rules**                                          
+      204 +                                                              
+      205 +| Field | Operators | Value | Purchase after `as_of` |        
+      206 +|---|---|---|---|                                             
+      207 +| `city` | `in` | list of cities, from all 81 provinces | no e
+          +ffect |                                                       
+      208 +| `abandoned_cart` | `within_days` | 1–365 | removes |        
+      209 +| `purchased` | `within_days` | 1–365 | ignored |             
+      210 +| `not_purchased` | `within_days` | 1–365 | removes |         
+      211 +| `order_count` | `gt`, `gte`, `lt`, `lte` | whole number | `g
+          +t`/`gte` ignore, `lt`/`lte` remove |                          
+      212 +| `total_spent` | `gt`, `gte`, `lt`, `lte` | whole TL | `gt`/`
+          +gte` ignore, `lt`/`lte` remove |                              
+      213 +| `all_users` | `is` | `true`, only on its own | no effect |  
+      214 +                                                              
+      215 +- Order count and total spent cover the user's whole history u
+          +p to the limits above, with no date window.                   
+      216 +- Rejected: empty rules, unknown fields, operators or JSON key
+          +s, wrong types, out-of-range values, and the same field and op
+          +erator twice.                                                 
+      217 +- `internal/segment` compiles the rule to parameterized SQL. `
+          +internal/store` adds consent and runs it in a read-only transa
+          +ction with a time limit.                                      
+      218 +- `GET /api/segment/fields` returns fields, operators, limits 
+          +and cities.                                                   
+      219 +- `POST /api/segment/preview` takes `{conditions}` and returns
+          + the rule in plain words, `as_of`, total users, matched users,
+          + and SMS and email recipients. A malformed body returns 400. A
+          +n invalid rule returns 422 with the problem for each condition
+          +.                                                             
+      220 +- Open: where a preview gets its `as_of` before campaigns exis
+          +t. Decide when building this part.                            
+      221 +- Tests: invalid and malicious rules, date boundaries, activit
+          +y after `as_of`, the same draft checked days later, and counts
+          + on the full seed compared with a separate calculation in Go. 
+      222 +                                                              
+      223 +**4. Rule editor**                                            
+      224 +- `/audience` page and menu link. The start page stays on Syst
+          +em status.                                                    
+      225 +- Counts refresh shortly after each edit, and older responses 
+          +are ignored.                                                  
+      226 +- Tests: building the example rule, loading, empty, invalid an
+          +d error states, and late responses.                           
+      227 +- Final check: build the İstanbul example in the browser and c
+          +ompare the counts with hand-written SQL.                      
+      228 +                                                              
+      229  ## Verification
+      230  `make test` runs everything in Docker with no API key:
+      231  - **Segment:** invalid and malicious rules rejected; compiled
+           queries return the expected users
+  Read 2 files, ran 1 shell command (ctrl+o to expand)
+
+● Write(migrations\00001_users_and_history.sql)
+  ⎿  Wrote 29 lines to migrations\00001_users_and_history.sql
+       1 -- +goose Up
+       2 CREATE TABLE users (
+       3     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KE
+         Y,
+       4     first_name    text NOT NULL,
+       5     last_name     text NOT NULL,
+       6     email         text NOT NULL UNIQUE,
+       7     phone         text NOT NULL UNIQUE,
+       8     city          text NOT NULL,
+       9     sms_consent   boolean NOT NULL,
+     … +20 lines (ctrl+o to expand)
+
+● Write(migrations\migrations.go)
+  ⎿  Wrote 31 lines to migrations\migrations.go
+       1 // Package migrations holds the database schema and applies it.
+         Migrations only
+       2 // go forward: local data is reset by deleting the Docker volume
+         .
+       3 package migrations
+       4
+       5 import (
+       6   "context"
+       7   "embed"
+       8   "fmt"
+     … +23 lines (ctrl+o to expand)
+
+● Write(internal\segment\cities.go)
+  ⎿  Wrote 16 lines to internal\segment\cities.go
+       1 // Package segment owns the fields, limits and cities a segment
+         rule can use.
+       2 package segment
+       3
+       4 // Cities lists the 81 provinces of Turkey in Turkish alphabetic
+         al order. These
+       5 // are the only accepted spellings.
+       6 var Cities = []string{
+       7   "Adana", "Adıyaman", "Afyonkarahisar", "Ağrı", "Aksaray", "Ama
+         sya", "Ankara", "Antalya", "Ardahan", "Artvin",
+     … +9 lines (ctrl+o to expand)
+
+● Write(internal\seed\seed.go)
+  ⎿  Wrote 150 lines to internal\seed\seed.go
+      1 // Package seed generates the fake users the app works with. The
+        same call always
+      2 // gives the same users, so audiences can be compared between mac
+        hines.
+      3 package seed
+      4
+      5 import (
+      6   "fmt"
+      7   "math/rand/v2"
+      8   "strings"
+     … +142 lines (ctrl+o to expand)
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Update(internal\seed\seed.go)
+  ⎿  Added 1 line, removed 1 line
+      63    "Ümmügülsüm Müzeyyen Pakize Döndü Hanife",
+      64  }
+      65 
+      66 -// Provinces that are not listed share the rest equally.       
+      66 +// The remaining percent is spread evenly over all provinces.  
+      67  var cityPercent = []struct {
+      68    city    string
+      69    percent int
+
+● Update(internal\seed\seed.go)
+  ⎿  Added 7 lines, removed 7 lines
+      25 
+      26  // User is one fake customer with their shopping history.
+      27  type User struct {
+      28 -  ID                     int64                                 
+      29 -  FirstName, LastName    string                                
+      30 -  Email, Phone, City     string                                
+      31 -  SMSConsent, EmailOptIn bool                                  
+      32 -  CreatedAt              time.Time                             
+      33 -  CartAdds               []time.Time                           
+      34 -  Orders                 []Order                               
+      28 +  ID                       int64                               
+      29 +  FirstName, LastName      string                              
+      30 +  Email, Phone, City       string                              
+      31 +  SMSConsent, EmailConsent bool                                
+      32 +  CreatedAt                time.Time                           
+      33 +  CartAdds                 []time.Time                         
+      34 +  Orders                   []Order                             
+      35  }
+      36 
+      37  // Order is one purchase. TotalPrice is in hundredths of a TL, 
+          so sums are exact.
+
+● Update(internal\seed\seed.go)
+  ⎿  Added 7 lines, removed 7 lines
+       90 
+       91  func user(r *rand.Rand, now time.Time, i int) User {
+       92    u := User{
+       93 -    ID:         int64(i + 1),                                 
+       94 -    FirstName:  pick(r, firstNames),                          
+       95 -    LastName:   pick(r, lastNames),                           
+       96 -    City:       city(r),                                      
+       97 -    Phone:      fmt.Sprintf("+90500%07d", i+1),               
+       98 -    SMSConsent: r.IntN(100) < 70,                             
+       99 -    EmailOptIn: r.IntN(100) < 80,                             
+       93 +    ID:           int64(i + 1),                               
+       94 +    FirstName:    pick(r, firstNames),                        
+       95 +    LastName:     pick(r, lastNames),                         
+       96 +    City:         city(r),                                    
+       97 +    Phone:        fmt.Sprintf("+90500%07d", i+1),             
+       98 +    SMSConsent:   r.IntN(100) < 70,                           
+       99 +    EmailConsent: r.IntN(100) < 80,                           
+      100    }
+      101    if i%longNameEvery == longNameEvery-1 {
+      102      u.FirstName = longFirstNames[i/longNameEvery%len(longFirst
+           Names)]
+
+● Write(internal\seed\seed_test.go)
+  ⎿  Wrote 121 lines to internal\seed\seed_test.go
+      1 package seed
+      2
+      3 import (
+      4   "reflect"
+      5   "slices"
+      6   "strings"
+      7   "testing"
+      8   "time"
+      9   "unicode/utf8"
+     … +112 lines (ctrl+o to expand)
+
+● Write(internal\segment\cities_test.go)
+  ⎿  Wrote 13 lines to internal\segment\cities_test.go
+       1 package segment
+       2
+       3 import (
+       4   "slices"
+       5   "testing"
+       6 )
+       7
+       8 func TestCitiesAreThe81Provinces(t *testing.T) {
+       9   sorted := slices.Sorted(slices.Values(Cities))
+      10   if unique := slices.Compact(sorted); len(Cities) != 81 || len(
+     … +4 lines (ctrl+o to expand)
+
+● Write(internal\store\seed.go)
+  ⎿  Wrote 72 lines to internal\store\seed.go
+       1 // Package store holds the PostgreSQL queries.
+       2 package store
+       3
+       4 import (
+       5   "context"
+       6   "fmt"
+       7   "math/big"
+       8   "time"
+       9
+      10   "github.com/jackc/pgx/v5"
+     … +62 lines (ctrl+o to expand)
+
+● Write(internal\store\seed_test.go)
+  ⎿  Wrote 110 lines to internal\store\seed_test.go
+       1 package store
+       2
+       3 import (
+       4   "testing"
+       5   "time"
+       6
+       7   "github.com/jackc/pgx/v5/pgxpool"
+       8
+       9   "insider-campaign/internal/seed"
+      10   "insider-campaign/internal/testdb"
+     … +100 lines (ctrl+o to expand)
+
+● Write(cmd\migrate\main.go)
+  ⎿  Wrote 51 lines to cmd\migrate\main.go
+       1 // Command migrate prepares the database and adds the fake users
+         , then exits.
+       2 package main
+       3
+       4 import (
+       5   "context"
+       6   "errors"
+       7   "log/slog"
+       8   "os"
+       9   "os/signal"
+     … +42 lines (ctrl+o to expand)
+
+● Update(internal\testdb\testdb.go)
+  ⎿  Added 3 lines, removed 2 lines
+      47    return pool
+      48  }
+      49 
+      50 -// create makes an empty database and returns its name. It is n
+         -ever dropped,                                                  
+      51 -// because the test server keeps its data in memory and is remo
+         -ved after a run.                                               
+      50 +// create makes a migrated database without rows and returns it
+         +s name. It is                                                  
+      51 +// never dropped, because the test server keeps its data in mem
+         +ory and is                                                     
+      52 +// removed after a run.                                        
+      53  func create() (string, error) {
+      54    ctx, cancel := context.WithTimeout(context.Background(), crea
+          teTimeout)
+      55    defer cancel()
+
+  Read 1 file (ctrl+o to expand)
+
+● Update(internal\testdb\testdb.go)
+  ⎿  Added 10 lines, removed 6 lines
+      34    if err != nil {
+      35      t.Fatal(err)
+      36    }
+      37 -  config, err := pgxpool.ParseConfig(os.Getenv("TEST_DATABASE_U
+         -RL"))                                                          
+      37 +  pool, err := connect(t.Context(), name)                      
+      38    if err != nil {
+      39      t.Fatal(err)
+      40    }
+      41 -  config.ConnConfig.Database = name                            
+      42 -  pool, err := pgxpool.NewWithConfig(t.Context(), config)      
+      43 -  if err != nil {                                              
+      44 -    t.Fatal(err)                                               
+      45 -  }                                                            
+      41    t.Cleanup(pool.Close)
+      42    return pool
+      43  }
+      44 
+      45 +func connect(ctx context.Context, name string) (*pgxpool.Pool, 
+         +error) {                                                       
+      46 +  config, err := pgxpool.ParseConfig(os.Getenv("TEST_DATABASE_U
+         +RL"))                                                          
+      47 +  if err != nil {                                              
+      48 +    return nil, err                                            
+      49 +  }                                                            
+      50 +  config.ConnConfig.Database = name                            
+      51 +  return pgxpool.NewWithConfig(ctx, config)                    
+      52 +}                                                              
+      53 +                                                               
+      54  // create makes a migrated database without rows and returns it
+          s name. It is
+      55  // never dropped, because the test server keeps its data in mem
+          ory and is
+      56  // removed after a run.
+
+● Update(internal\testdb\testdb.go)
+  ⎿  Added 9 lines
+      70    if _, err := conn.Exec(ctx, "CREATE DATABASE "+pgx.Identifier
+          {name}.Sanitize()); err != nil {
+      71      return "", fmt.Errorf("create test database: %w", err)
+      72    }
+      73 +                                                               
+      74 +  pool, err := connect(ctx, name)                              
+      75 +  if err != nil {                                              
+      76 +    return "", fmt.Errorf("connect to test database: %w", err) 
+      77 +  }                                                            
+      78 +  defer pool.Close()                                           
+      79 +  if err := migrations.Up(ctx, pool); err != nil {             
+      80 +    return "", err                                             
+      81 +  }                                                            
+      82    return name, nil
+      83  }
+
+● Update(internal\testdb\testdb.go)
+  ⎿  Added 2 lines
+      15 
+      16    "github.com/jackc/pgx/v5"
+      17    "github.com/jackc/pgx/v5/pgxpool"
+      18 +                                                               
+      19 +  "insider-campaign/migrations"                                
+      20  )
+      21 
+      22  const createTimeout = 30 * time.Second
+
+● Write(migrations\migrations_test.go)
+  ⎿  Wrote 20 lines to migrations\migrations_test.go
+       1 package migrations_test
+       2
+       3 import (
+       4   "testing"
+       5
+       6   "insider-campaign/internal/testdb"
+       7   "insider-campaign/migrations"
+       8 )
+       9
+      10 // The migrate service runs on every start, so a second run must
+     … +11 lines (ctrl+o to expand)
+
+● Update(internal\store\seed_test.go)
+  ⎿  Added 1 line, removed 1 line
+      12 
+      13  type totals struct {
+      14    users, carts, orders int
+      15 -  spent                string                                  
+      15 +  spent                int64 // In hundredths of a TL.         
+      16  }
+      17 
+      18  func readTotals(t *testing.T, pool *pgxpool.Pool) totals {
+
+● Update(internal\store\seed_test.go)  ⎿  Added 1 line, removed 1 line
+      20    var got totals
+      21    err := pool.QueryRow(t.Context(), `
+      22      SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM
+          cart_events),
+      23 -           (SELECT count(*) FROM orders), (SELECT (coalesce(sum
+         -(total_price), 0) * 100)::bigint::text FROM orders)`,          
+      23 +           (SELECT count(*) FROM orders), (SELECT (coalesce(sum
+         +(total_price), 0) * 100)::bigint FROM orders)`,                
+      24    ).Scan(&got.users, &got.carts, &got.orders, &got.spent)
+      25    if err != nil {
+      26      t.Fatal(err)
+
+● Update(internal\store\seed_test.go)
+  ⎿  Removed 1 line
+      57    }
+      58 
+      59    var want totals
+      60 -  var spent int64                                              
+      60    users := seed.Users(time.Now())
+      61    for _, u := range users {
+      62      want.users++
+
+● Update(internal\store\seed_test.go)
+  ⎿  Added 2 lines, removed 5 lines
+      63      want.carts += len(u.CartAdds)
+      64      want.orders += len(u.Orders)
+      65      for _, o := range u.Orders {
+      66 -      spent += o.TotalPrice                                    
+      66 +      want.spent += o.TotalPrice                               
+      67      }
+      68    }
+      69    first := readTotals(t, pool)
+      70 -  if first.users != want.users || first.carts != want.carts || 
+         -first.orders != want.orders {                                  
+      70 +  if first != want {                                           
+      71      t.Errorf("stored %+v, want %+v", first, want)
+      72    }
+      73 -  if want := time.Duration(spent); first.spent != formatInt(int
+         -64(want)) {                                                    
+      74 -    t.Errorf("stored orders are worth %s, want %d", first.spent
+         -, spent)                                                       
+      75 -  }                                                            
+      73 
+      74    var name, city string
+      75    last := users[len(users)-1]
+
+● Update(compose.yml)
+  ⎿  Added 13 lines
+      15        timeout: 3s
+      16        retries: 30
+      17 
+      18 +  migrate: # Runs once on every start, then exits.             
+      19 +    build:                                                     
+      20 +      context: .                                               
+      21 +      target: app                                              
+      22 +    command: ["migrate"]                                       
+      23 +    environment:                                               
+      24 +      DATABASE_URL: postgres://app:app@db:5432/campaigns?sslmod
+         +e=disable                                                      
+      25 +    depends_on:                                                
+      26 +      db:                                                      
+      27 +        condition: service_healthy                             
+      28 +                                                               
+      29    api:
+      30      build:
+      31        context: .
+     ...
+      37      depends_on:
+      38        db:
+      39          condition: service_healthy
+      40 +      migrate:                                                 
+      41 +        condition: service_completed_successfully              
+      42      healthcheck:
+      43        test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/read
+          yz"]
+      44        interval: 5s
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● All tests pass, and the app seeds 5,000 users on first start and adds none on
+  the second. Now the code review.
+
+● code-reviewer(Review step 2 migrations and seed)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● The review of part 2 is running. I'll send its findings and the part 2 summary
+  when it finishes.
+
+› Message from code-reviewer
+  No issues found.
+
+  I reviewed `git diff HEAD` and read all the new files in full. I only read the
+  code and did not run the tests, so the passing suite and the 5,000-then-0
+  seeding result are your report.
+
+  **What I checked**
+  - **Seed dates:** every order, cart add and `created_at` falls before now and
+  not before the user was created. The range limits hold even for the youngest
+  users (24 hours).
+  - **Determinism:** the generator uses a fixed random seed, has no map
+  iteration, and dates only shift with `now`.
+  - **City data:** there are 81 distinct provinces with no decomposed Unicode
+  characters. The weighted percentages add up to 77, and the rest is spread over
+  all provinces.
+  - **Uniqueness:** emails and phones are built from the user ID, so they cannot
+  repeat.
+  - **Insert:** the column order matches the row order for all three tables,
+  including the two consent flags. Prices are stored as exact decimals, and the
+  ID counter is reset after the insert.
+  - **Transaction:** the empty check and all inserts share one transaction, so a
+  failed seed leaves nothing behind. If two migrate runs overlapped, the unique
+  constraints would make one fail rather than duplicate users.
+  - **Migrations:** running them again is safe, and closing the goose connection
+  does not close the caller's pool.
+  - **Compose and Docker:** the api waits for `migrate` to finish successfully,
+  and `migrations/` is copied into both the build and test stages.
+  - **Test databases:** each package's database is migrated once. The tests that
+  truncate tables run one after another in their own database.
+  - **Weakened tests:** no existing test was removed, skipped or loosened.
+  - **Project risks:** this part has no LLM output, sending, retries or audience
+  queries, so none of the four apply yet.
+
+  **For part 3, not a finding:**
+  `d:\tom\insider-project\insider-campaign\internal\store\seed_test.go` compares
+  row counts, total spend, and one user's name and city, but not the stored
+  consent flags or dates. The current mapping is correct. The planned part 3
+  test, which compares counts on the full seed with a separate Go calculation,
+  would cover this if it checks SMS and email recipients separately.
+
+● Part 2 (migrations and seed) is ready for you to review and commit. All tests
+  pass in Docker, and the code review found no issues.
+
+  What changed
+  - Plan: the step 2 plan is in docs/PLAN.md under "Step 2 details", including
+    gt/lt and total_price. The as_of question is marked open.
+  - Tables: users, cart_events and orders are created by
+    00001_users_and_history.sql (migrations/00001_users_and_history.sql).
+    total_price is in TL with two decimals.
+  - Seed: seed.go (internal/seed/seed.go) generates 5,000 users with example.com
+    emails and made-up phone numbers.
+  - Startup: a new migrate service in compose.yml runs the migrations and seed,
+    and the API waits for it.
+  - Cities: the 81 provinces are in cities.go (internal/segment/cities.go).
+  - Library: goose was added as planned, which also bumped a few indirect Go
+    modules.
+
+  I ran a temporary copy of the app: the first start added 5,000 users and the
+  second added none.
+
+  ┌───────┬─────────────┬───────────────┬─────────┬─────────────┐
+  │ Users │ SMS consent │ Email consent │ Neither │ In İstanbul │
+  ├───────┼─────────────┼───────────────┼─────────┼─────────────┤
+  │ 5,000 │ 3,497       │ 3,991         │ 322     │ 1,455       │
+  └───────┴─────────────┴───────────────┴─────────┴─────────────┘
+
+  The five users with very long names are all in Ankara. That lets you test the
+  over-limit check there later without it blocking your İstanbul example.
+
+  Suggested commit message: add database migrations and deterministic fake users
+
+  Before part 3: there are no campaigns yet, so where should a preview get its
+  as_of? I recommend the current database time on each preview, shown on the
+  page as "Data as of …". In step 3, campaigns would pass their saved date to
+  the same code. The browser can never set it.
+
+  Is the current database time OK for as_of, and have you committed part 2 so I
+  can start part 3?
+
+● Agent "Review step 2 migrations and seed" finished · 42s
+
+> <ide_opened_file>The user opened the file
+  d:\tom\insider-project\insider-campaign\internal\testdb\testdb.go in the IDE.
+  This may or may not be related to the current task.</ide_opened_file>
+
+> hmm seeding should add dates that are before seed time no? to be able to test
+  immediately, and did you add users with no consent, missing
+  phone, empty first name?
+
+● Yes on dates: every date is before the seeding time, so you can test right
+  away.
+  - Accounts are 1 day to 3 years old, leftover carts are up to 90 days old, and
+    orders fall anywhere after the account was created.
+  - A test checks that no date is in the future, and that at least 50 İstanbul
+    users have an abandoned cart from the last 30 days.
+
+  ┌───────────────────────────────┬────────────────────────────────────┐
+  │             Case              │            In the seed?            │
+  ├───────────────────────────────┼────────────────────────────────────┤
+  │ No consent for either channel │ Yes, 322 users                     │
+  ├───────────────────────────────┼────────────────────────────────────┤
+  │ Consent for only one channel  │ Yes, at least 100 for each channel │
+  ├───────────────────────────────┼────────────────────────────────────┤
+  │ Missing phone                 │ No, the column requires a value    │
+  ├───────────────────────────────┼────────────────────────────────────┤
+  │ Empty first name              │ No, every user has one             │
+  └───────────────────────────────┴────────────────────────────────────┘
+
+  I left the last two out because the plan only says "unique phone" and doesn't
+  mention missing data. Both happen in real customer lists, so I recommend
+  adding them to part 2:
+
+  - Missing phone or email: about 3% of users have no phone and 2% have no
+    email. Some of them still have consent for that channel. In part 3, a
+    recipient would then need both consent and an address, so these users never
+    enter the count for that channel.
+  - Empty first name: about 1% of users. Counts don't change, but Merhaba
+    {{first_name}}, would become Merhaba ,. In step 4 we'd need to choose
+    between a fallback word and blocking approval. I'd decide that then.
+
+  This changes the approved plan: phone and email become optional but stay
+  unique, and the audience rule becomes "consent and an address". I'd update
+  docs/PLAN.md to match.
+
+  Should I add the missing phones, missing emails and empty first names to part
+  2 this way?
+
+> <ide_opened_file>The user opened the file
+  d:\tom\insider-project\insider-campaign\internal\seed\seed.go in the IDE.
+  This may or may not be related to the current task.</ide_opened_file>
+
+> yes add them, and update plan, and update decisions too for the decisions we
+  made until now, so i can check them later
+
+  Read 2 files, ran 1 shell command (ctrl+o to expand)
+
+● Part 2 isn't committed yet, so I can change its migration directly. First I'm
+  checking that your running app hasn't already applied it.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Update(migrations\00001_users_and_history.sql)
+  ⎿  Added 4 lines, removed 3 lines
+       1  -- +goose Up
+       2  CREATE TABLE users (
+       3      id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY K
+          EY,
+       4 -    first_name    text NOT NULL,                               
+       4 +    first_name    text NOT NULL, -- Empty when unknown.        
+       5      last_name     text NOT NULL,
+       6 -    email         text NOT NULL UNIQUE,                        
+       7 -    phone         text NOT NULL UNIQUE,                        
+       6 +    -- NULL when unknown. An empty string would look like a rea
+         +l address.                                                     
+       7 +    email         text UNIQUE CHECK (email <> ''),             
+       8 +    phone         text UNIQUE CHECK (phone <> ''),             
+       9      city          text NOT NULL,
+      10      sms_consent   boolean NOT NULL,
+      11      email_consent boolean NOT NULL,
+
+● Update(internal\seed\seed.go)
+  ⎿  Added 3 lines, removed 1 line
+      23    longNameCity = "Ankara"
+      24  )
+      25 
+      26 -// User is one fake customer with their shopping history.      
+      26 +// User is one fake customer with their shopping history. First
+         +Name, Email and                                                
+      27 +// Phone are empty for a few users, as in a real customer list.
+         + Consent is                                                    
+      28 +// independent of that, so some users allow a channel they have
+         + no address for.                                               
+      29  type User struct {
+      30    ID                       int64
+      31    FirstName, LastName      string
+
+● Update(internal\seed\seed.go)
+  ⎿  Added 11 lines, removed 2 lines
+      100      SMSConsent:   r.IntN(100) < 70,
+      101      EmailConsent: r.IntN(100) < 80,
+      102    }
+      103 +  noFirstName, noPhone, noEmail := r.IntN(100) < 1, r.IntN(100
+          +) < 3, r.IntN(100) < 2                                        
+      104 +  if noFirstName {                                            
+      105 +    u.FirstName = ""                                          
+      106 +  }                                                           
+      107    if i%longNameEvery == longNameEvery-1 {
+      108      u.FirstName = longFirstNames[i/longNameEvery%len(longFirst
+           Names)]
+      109      u.City = longNameCity
+      110    }
+      107 -  u.Email = fmt.Sprintf("%s.%s.%d@example.com",               
+      108 -    strings.ToLower(toASCII.Replace(u.FirstName)), strings.ToL
+          -ower(toASCII.Replace(u.LastName)), u.ID)                      
+      111 +  if noPhone {                                                
+      112 +    u.Phone = ""                                              
+      113 +  }                                                           
+      114 +  if !noEmail {                                               
+      115 +    name := strings.TrimSpace(u.FirstName + " " + u.LastName) 
+      116 +    u.Email = fmt.Sprintf("%s.%d@example.com", strings.ToLower
+          +(toASCII.Replace(name)), u.ID)                                
+      117 +  }                                                           
+      118 
+      119    age := between(r, 24*time.Hour, maxAgeDays*24*time.Hour)
+      120    u.CreatedAt = now.Add(-age)
+
+● Update(internal\seed\seed_test.go)
+  ⎿  Added 14 lines, removed 5 lines
+      47      if u.ID != int64(i+1) {
+      48        t.Fatalf("user %d has ID %d", i, u.ID)
+      49      }
+      50 -    if emails[u.Email] || phones[u.Phone] {                    
+      51 -      t.Errorf("user %d repeats %s or %s", u.ID, u.Email, u.Pho
+         -ne)                                                            
+      50 +    if u.Phone != "" {                                         
+      51 +      if phones[u.Phone] || !strings.HasPrefix(u.Phone, "+90500
+         +") {                                                           
+      52 +        t.Errorf("user %d has a repeated or invalid phone %q", 
+         +u.ID, u.Phone)                                                 
+      53 +      }                                                        
+      54 +      phones[u.Phone] = true                                   
+      55      }
+      53 -    emails[u.Email], phones[u.Phone] = true, true              
+      54 -    if !strings.HasSuffix(u.Email, "@example.com") || len(u.Ema
+         -il) != utf8.RuneCountInString(u.Email) {                       
+      55 -      t.Errorf("email = %q, want an ASCII example.com address",
+         - u.Email)                                                      
+      56 +    if u.Email != "" {                                         
+      57 +      ascii := len(u.Email) == utf8.RuneCountInString(u.Email) 
+      58 +      if emails[u.Email] || !ascii || strings.HasPrefix(u.Email
+         +, ".") || !strings.HasSuffix(u.Email, "@example.com") {        
+      59 +        t.Errorf("user %d has a repeated or invalid email %q", 
+         +u.ID, u.Email)                                                 
+      60 +      }                                                        
+      61 +      emails[u.Email] = true                                   
+      62      }
+      63 +    if u.LastName == "" {                                      
+      64 +      t.Errorf("user %d has no last name", u.ID)               
+      65 +    }                                                          
+      66      if !slices.Contains(segment.Cities, u.City) {
+      67        t.Errorf("unknown city %q", u.City)
+      68      }
+
+● Update(internal\seed\seed_test.go)
+  ⎿  Added 10 lines, removed 1 line
+       96      default:
+       97        groups["consent: none"]++
+       98      }
+       99 -    if strings.ContainsAny(u.FirstName, "çğışöüÇĞİŞÖÜ") {     
+       99 +    if u.Phone == "" && u.SMSConsent {                        
+      100 +      groups["sms consent without a phone"]++                 
+      101 +    }                                                         
+      102 +    if u.Email == "" && u.EmailConsent {                      
+      103 +      groups["email consent without an email"]++              
+      104 +    }                                                         
+      105 +    if u.FirstName == "" {                                    
+      106 +      groups["empty first name"]++                            
+      107 +    }                                                         
+      108 +    if strings.ContainsAny(u.FirstName,"çğışöüÇĞİŞÖÜ") {      
+      109        groups["turkish characters"]++
+      110      }
+      111      if utf8.RuneCountInString(u.FirstName) >= 35 {
+
+● Update(internal\seed\seed_test.go)
+  ⎿  Added 1 line
+      123    }
+      124    for name, atLeast := range map[string]int{
+      125      "consent: both": 100, "consent: only sms": 100, "consent: 
+           only email": 100, "consent: none": 100,
+      126 +    "sms consent without a phone": 20, "email consent without 
+          +an email": 20, "empty first name": 20,                        
+      127      "turkish characters": 500, "long name": 5, "no history": 1
+           00, "İstanbul with an abandoned cart": 50,
+      128    } {
+      129      if groups[name] < atLeast {
+
+● Update(internal\store\seed.go)
+  ⎿  Added 1 line, removed 1 line
+      40  func insertSeed(ctx context.Context, tx pgx.Tx, users []seed.Us
+          er) error {
+      41    var userRows, cartRows, orderRows [][]any
+      42    for _, u := range users {
+      43 -    userRows = append(userRows, []any{u.ID, u.FirstName, u.Last
+         -Name, u.Email, u.Phone, u.City,                                
+      43 +    userRows = append(userRows, []any{u.ID, u.FirstName, u.Last
+         +Name, orNull(u.Email), orNull(u.Phone), u.City,                
+      44        u.SMSConsent, u.EmailConsent, u.CreatedAt})
+      45      for _, at := range u.CartAdds {
+      46        cartRows = append(cartRows, []any{u.ID, at})
+
+● Update(internal\store\seed.go)
+  ⎿  Added 7 lines
+      37    return added, nil
+      38  }
+      39 
+      40 +func orNull(s string) *string {                                
+      41 +  if s == "" {                                                 
+      42 +    return nil                                                 
+      43 +  }                                                            
+      44 +  return &s                                                    
+      45 +}                                                              
+      46 +                                                               
+      47  func insertSeed(ctx context.Context, tx pgx.Tx, users []seed.Us
+          er) error {
+      48    var userRows, cartRows, orderRows [][]any
+      49    for _, u := range users {
+
+● Update(internal\store\seed_test.go)  ⎿  Added 3 lines
+      13  type totals struct {
+      14    users, carts, orders int
+      15    spent                int64 // In hundredths of a TL.
+      16 +  sms, email           int   // Users with consent and an addre
+         +ss.                                                            
+      17 +  noPhone, noEmail     int                                     
+      18 +  noFirstName          int                                     
+      19  }
+      20 
+      21  func readTotals(t *testing.T, pool *pgxpool.Pool) totals {
+
+● Update(internal\store\seed_test.go)
+  ⎿  Added 7 lines, removed 2 lines
+      23    var got totals
+      24    err := pool.QueryRow(t.Context(), `
+      25      SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM
+          cart_events),
+      26 -           (SELECT count(*) FROM orders), (SELECT (coalesce(sum
+         -(total_price), 0) * 100)::bigint FROM orders)`,                
+      27 -  ).Scan(&got.users, &got.carts, &got.orders, &got.spent)      
+      26 +           (SELECT count(*) FROM orders), (SELECT (coalesce(sum
+         +(total_price), 0) * 100)::bigint FROM orders),                 
+      27 +           count(*) FILTER (WHERE sms_consent AND phone IS NOT 
+         +NULL),                                                         
+      28 +           count(*) FILTER (WHERE email_consent AND email IS NO
+         +T NULL),                                                       
+      29 +           count(*) FILTER (WHERE phone IS NULL), count(*) FILT
+         +ER (WHERE email IS NULL),                                      
+      30 +           count(*) FILTER (WHERE first_name = '')             
+      31 +    FROM users`,                                               
+      32 +  ).Scan(&got.users, &got.carts, &got.orders, &got.spent, &got.
+         +sms, &got.email, &got.noPhone, &got.noEmail, &got.noFirstName) 
+      33    if err != nil {
+      34      t.Fatal(err)
+      35    }
+
+● Update(internal\store\seed_test.go)
+  ⎿  Added 15 lines
+      70      want.users++
+      71      want.carts += len(u.CartAdds)
+      72      want.orders += len(u.Orders)
+      73 +    if u.SMSConsent && u.Phone != "" {                         
+      74 +      want.sms++                                               
+      75 +    }                                                          
+      76 +    if u.EmailConsent && u.Email != "" {                       
+      77 +      want.email++                                             
+      78 +    }                                                          
+      79 +    if u.Phone == "" {                                         
+      80 +      want.noPhone++                                           
+      81 +    }                                                          
+      82 +    if u.Email == "" {                                         
+      83 +      want.noEmail++                                           
+      84 +    }                                                          
+      85 +    if u.FirstName == "" {                                     
+      86 +      want.noFirstName++                                       
+      87 +    }                                                          
+      88      for _, o := range u.Orders {
+      89        want.spent += o.TotalPrice
+      90      }
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Update(DECISIONS.md)
+  ⎿  Added 10 lines
+       9  - I did not see any part about the approval waiting a long time
+          , so suggested locking the dates to the first prompting date.
+      10  - Worker leases being 30s could be problematic for rate limit i
+          ssues so suggested rate limited messages should not be claimed
+          until rate limit issues ends.
+      11 
+      12 +## Product                                                     
+      13 +How the app behaves, decided while planning.                   
+      14 +                                                               
+      15 +- **Email is the default channel, but both drafts are written.*
+         +* If the brief names no channel, only email is selected. The ex
+         +ample brief names none, so writing only email would hide the SM
+         +S half of the app. Claude never guesses a channel.             
+      16 +- **Broad audiences need extra confirmation.** This covers "all
+         + users" and any rule matching more than half of the users, beca
+         +use a rule like "order count at least 0" reaches everyone too. 
+         +The marketer types the recipient count, which is harder to clic
+         +k past than a checkbox.                                        
+      17 +- **Unsupported criteria block approval.** They are shown to th
+         +e marketer. Dropping them silently would send to more people th
+         +an the brief asked for.                                        
+      18 +- **Consent is not part of the segment rule.** Code adds it to 
+         +every audience query and checks it again before each send. If i
+         +t were a rule field, a wrong or manipulated Claude answer could
+         + remove it.                                                    
+      19 +- **The audience is fixed at approval.** What the marketer appr
+         +oved is what gets sent. The trade-off is that someone who buys 
+         +between approval and sending still gets the message.           
+      20 +- **"Abandoned cart" means nothing was ordered after the last c
+         +art add.** We store cart adds and orders without products, so w
+         +e can't tell whether the order was for the same item.          
+      21 +                                                               
+      22  ## Architecture
+      23  Design choices, written before implementation.
+      24 
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● code-reviewer(Re-review part 2 with missing data)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● All tests pass with the missing data included, and the seed works in a
+  temporary copy of the app. The code review is running, and I'll send the
+  summary with its findings when it finishes.
+
+› Message from code-reviewer
+  One Low finding, and no Critical, High or Medium ones. I read the code but
+  could not run the tests.
+
+  ### [Low] Loosened seed test no longer limits how many addresses can be
+  missing
+  - **Where:**
+  `d:\tom\insider-project\insider-campaign\internal\seed\seed_test.go:50` and
+  `:56`, with the group minimums at `:124`
+  - **Problem:** `TestUsersAreValid` now skips empty phones and emails. That
+  fits the new design, because the old behaviour (every user has both) was
+  removed at the user's request. But nothing replaced it with an upper limit. If
+  a later edit inverted `noPhone` or `noEmail`, or changed 3% to 30%, most
+  users could lose their address and all tests would still pass. Audience counts
+  would then be far too low. The current code is correct; this is only a gap in
+  the tests.
+  - **Confirmed by:**
+    - `TestUsersCoverTheCases` only checks minimums (`atLeast`).
+    - `TestSeedUsers` in
+  `d:\tom\insider-project\insider-campaign\internal\store\seed_test.go` compares
+  the database with the output of `seed.Users`, so it would accept the same
+  mistake.
+    - The earlier version of the test was never committed, so I rely on your
+  description of what was loosened.
+  - **Solution:** count users with no phone, no email and no first name,
+  regardless of consent, and check a range around the documented 3%, 2% and 1%.
+  For example, 100–200 users without a phone, 60–140 without an email and 20–80
+  without a first name. Tell the user the uniqueness check was loosened, so they
+  can approve it.
+
+  **Checked, no issues found**
+  - **Migration:** nullable unique columns, the `<> ''` checks, the foreign keys
+  and the indexes.
+  - **Seed generation:** the same output every run, all dates between account
+  creation and now, and valid emails when the first name is empty.
+  - **Seed insert:** `NULL` for missing addresses, exact prices, one
+  transaction, the ID counter reset, and a second run that adds nothing.
+  - **Startup and test setup:** `cmd/migrate`, the goose and pool lifecycle,
+  `testdb`, and the Dockerfile and Compose startup order.
+  - **Docs:** `DECISIONS.md` and `docs/PLAN.md` match the code and each other on
+  table columns, percentages, consent plus address, `gt`/`gte`/`lt`/`lte`, the
+  81 provinces, whole-history totals, and the empty first name decision left for
+  step 4. The claims about the example brief match `docs/BRIEF.md`.
+  - **Project risks:** this part has no LLM output, sending, retries or audience
+  queries, so none of the four apply yet.
+
+● The finding is real, so I'm adding upper limits to that test.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Agent "Re-review part 2 with missing data" finished · 51s
+
+● Part 2 now includes the missing data and is ready for you to review and
+  commit. All tests pass in Docker.
+
+  What changed
+  - Missing data: phone and email are optional but still unique, and first_name
+    can be empty. Consent is separate, so some users allow a channel they have
+    no address for.
+  - docs/PLAN.md: a recipient now needs consent and an address. What an empty
+    first name does to a message is marked open for step 4.
+  - DECISIONS.md: I added two sections for you to check. "Product" covers the
+    planning decisions that weren't written down yet, and "Audience and test
+    data" covers step 2 so far.
+
+  Seed numbers, from a temporary copy of the app
+
+  ┌─────────────────────────────────────┬───────────────┐
+  │                Group                │     Users     │
+  ├─────────────────────────────────────┼───────────────┤
+  │ Total                               │ 5,000         │
+  ├─────────────────────────────────────┼───────────────┤
+  │ No consent for either channel       │ 297           │
+  ├─────────────────────────────────────┼───────────────┤
+  │ No phone / no email / no first name │ 150 / 92 / 59 │
+  ├─────────────────────────────────────┼───────────────┤
+  │ Reachable by SMS / by email         │ 3,397 / 3,964 │
+  └─────────────────────────────────────┴───────────────┘
+
+  For your example, "İstanbul, abandoned cart in the last 30 days", hand-written
+  SQL finds 223 users: 145 reachable by SMS and 175 by email. Part 4 should
+  show about the same numbers in the browser. They drop slowly as the seed ages.
+
+  Code review: one low finding, now fixed. The uniqueness test had to start
+  skipping missing phones and emails, so nothing would have caught a bug that
+  removed most of them. A new test keeps the missing counts within a range.
+
+  Suggested commit message: add database migrations and fake users with missing
+  data
+
+  as_of is still open, so I left it out of DECISIONS.md. I recommend that each
+  preview uses the current database time, shown as "Data as of …", and that the
+  browser can't set it. From step 3, campaigns would use their saved date
+  instead.
+
+  Is the current database time OK for as_of, and can I start part 3 (segment
+  rules) once you've committed?
+
+> <ide_opened_file>The user opened the file
+  d:\tom\insider-project\insider-campaign\docs\PLAN.md in the IDE. This may or
+  may not be related to the current task.</ide_opened_file>
+
+> yes its ok. and the segment plan seems good, would you add anything or say
+  anything is missing?
+
+● The plan covers what step 2 needs. I'd add one operator and write down four
+  details it leaves open.
+
+  Add
+  - not_in for city: "everyone except İstanbul" is a common request, and without
+    it the brief would be blocked as unsupported. It's one more operator on an
+    existing field.
+
+  Write down
+  1. Number limits: the plan only says "whole number". I'd use 0 to 1,000 for
+     order count and 0 to 1,000,000 TL for total spent.
+  2. Meaning of "N days": exactly N × 24 hours before as_of, not calendar days.
+     This avoids time zone questions, and an order at the same moment as the
+     cart add counts as bought.
+  3. Oversized or slow requests: bodies over 64 KB are rejected with 413. If the
+     count query hits its time limit, the API returns 503 and the page says to
+     try again. The plan only covers bad input so far.
+  4. Rules that match nobody: something like "purchased and not purchased in the
+     last 30 days" is valid but matches 0. I'd accept it and show "No users
+     match". Approval already blocks an empty audience in step 6.
+
+  I'd also add two tests: a user with consent but no phone or email isn't
+  counted for that channel, and withdrawing consent changes the next count.
+
+  Leave out for now: OR between fields, date windows on order count and total
+  spent, and product or category filters. Your example brief needs none of them,
+  and they'd show up as unsupported instead of being ignored.
+
+  When I start part 3, I'll add these to docs/PLAN.md, along with your as_of
+  decision, which also goes in DECISIONS.md.
+
+  Should I add not_in, the four details and the two tests to the plan, and start
+  part 3 once you've committed part 2?
+
+> yes add them. About the segment rules, give me information about consent, is
+  sms and mail consent being fields pose a security issue? which might be
+  manipulated. i think claude should not even see it no? and the format should
+  be a json rule that the llm will fill in and be will control it. The format
+  should have a maximum depth  and length limit of course. the dates should be
+  correctly structured like {days_ago:30} for example. i want you to validate
+  that the segment rules are expressed correctly. and then we can star
+
+● Starting with whether part 2 is committed, and what Go offers for strict JSON
+  parsing.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Part 2 is committed and part 3 is starting. Consent stays out of Claude's view
+  entirely, so a brief can't smuggle it in as a rule field; I'm updating the
+  plan to match. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The standard library's strict JSON parser rejects repeated keys, unknown keys,
+  wrong casing and trailing data. Writing the rule package now.
+
+● Write(internal\segment\fields.go)
+  ⎿  Wrote 89 lines to internal\segment\fields.go
+       1 package segment
+       2
+       3 import "slices"
+       4
+       5 // Limits on the size of a rule.
+       6 const (
+       7   MaxRuleBytes  = 64 << 10
+       8   MaxConditions = 10
+       9   maxDepth      = 4 // Rule, conditions, condition, value.
+      10 )
+     … +79 lines (ctrl+o to expand)
+
+● Write(internal\segment\rule.go)
+  ⎿  Wrote 199 lines to internal\segment\rule.go
+       1 package segment
+       2
+       3 import (
+       4   "bytes"
+       5   "encoding/json/jsontext"
+       6   "encoding/json/v2"
+       7   "errors"
+       8   "fmt"
+       9   "io"
+      10   "slices"
+     … +189 lines (ctrl+o to expand)
+
+● Write(internal\segment\describe.go)
+  ⎿  Wrote 70 lines to internal\segment\describe.go
+       1 package segment
+       2
+       3 import (
+       4   "fmt"
+       5   "strconv"
+       6   "strings"
+       7 )
+       8
+       9 // Describe explains the rule in plain words, one line per condi
+         tion. A user
+     … +61 lines (ctrl+o to expand)
+
+● Write(internal\segment\compile.go)
+  ⎿  Wrote 86 lines to internal\segment\compile.go
+       1 package segment
+       2
+       3 import (
+       4   "errors"
+       5   "fmt"
+       6   "strings"
+       7   "time"
+       8 )
+       9
+      10 var sqlComparison = map[string]string{opGT: ">", opGTE: ">=", op
+     … +77 lines (~3 KB) (ctrl+o to expand)
+
+● Write(internal\store\audience.go)
+  ⎿  Wrote 90 lines to internal\store\audience.go
+       1 package store
+       2
+       3 import (
+       4   "context"
+       5   "errors"
+       6   "fmt"
+       7   "strconv"
+       8   "time"
+       9
+      10   "github.com/jackc/pgx/v5"
+     … +80 lines (ctrl+o to expand)
+
+● Write(internal\httpapi\segment.go)
+  ⎿  Wrote 87 lines to internal\httpapi\segment.go
+      1 package httpapi
+      2
+      3 import (
+      4   "context"
+      5   "errors"
+      6   "io"
+      7   "log/slog"
+      8   "net/http"
+      9   "time"
+     … +78 lines (ctrl+o to expand)
+
+  Read 2 files, ran 1 shell command (ctrl+o to expand)
+
+● Everything builds and static checks pass. Now the tests: malicious rules, a
+  comparison with plain Go over the full seed, and date edge cases.
+● Write(internal\segment\rule_test.go)
+  ⎿  Wrote 230 lines to internal\segment\rule_test.go
+       1 package segment
+       2
+       3 import (
+       4   "encoding/json/v2"
+       5   "errors"
+       6   "fmt"
+       7   "slices"
+       8   "strings"
+       9   "testing"
+      10   "time"
+     … +220 lines (ctrl+o to expand)
+
+● Write(internal\store\audience_test.go)
+  ⎿  Wrote 316 lines to internal\store\audience_test.go
+       1 package store
+       2
+       3 import (
+       4   "errors"
+       5   "fmt"
+       6   "slices"
+       7   "testing"
+       8   "time"
+       9
+      10   "github.com/jackc/pgx/v5"
+     … +306 lines (ctrl+o to expand)
+
+● Write(internal\httpapi\segment_test.go)
+  ⎿  Wrote 125 lines to internal\httpapi\segment_test.go
+       1 package httpapi
+       2
+       3 import (
+       4   "context"
+       5   "encoding/json"
+       6   "errors"
+       7   "net/http"
+       8   "net/http/httptest"
+       9   "strings"
+      10   "testing"
+     … +115 lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● All green. Two more checks alongside the review: calling the real API with
+  your example and a consent attack, and breaking each protection in a scratch
+  copy to prove a test catches it.
+
+● code-reviewer(Review step 2 segment rules)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+› Message from code-reviewer
+  Reviewed the uncommitted step 2 part 3 changes. There are no Critical, High or
+  Medium findings, and two Low ones. This was by reading only; I did not run
+  the tests.
+
+  ### [Low] A stalled request body holds the preview handler forever
+  - **Where:**
+  `d:\tom\insider-project\insider-campaign\internal\httpapi\segment.go:50`, with
+  the server set up in
+  `d:\tom\insider-project\insider-campaign\cmd\api\main.go:46`
+  - **Problem:** `/api/segment/preview` is the first route that reads a body. A
+  client that sends complete headers with a `Content-Length` and then stalls
+  keeps the goroutine and connection in `io.ReadAll` until it disconnects. It
+  would also make a graceful shutdown wait its full 10 seconds. The effect is
+  limited because the port is bound to `127.0.0.1`.
+  - **Confirmed by:** `http.Server` sets only `ReadHeaderTimeout`, which stops
+  applying once the headers are read. `MaxBytesReader` limits size, not time.
+  The 6 s timeout in `PreviewAudience` starts only after the body is read.
+  - **Solution:** set a read deadline around the body read and clear it
+  afterwards. Doing it per route avoids a server-wide `ReadTimeout`, which could
+  affect the later SSE routes.
+    ```go
+    rc := http.NewResponseController(w)
+    _ = rc.SetReadDeadline(time.Now().Add(5 * time.Second)) // Not supported by
+  test recorders.
+    body, err := io.ReadAll(http.MaxBytesReader(w, r.Body,
+  segment.MaxRuleBytes))
+    _ = rc.SetReadDeadline(time.Time{})
+    ```
+
+  ### [Low] No test for an order exactly at `as_of`
+  - **Where:** `d:\tom\insider-project\insider-campaign\internal\store\audience_
+  test.go:180-202`
+  - **Problem:** `purchased` and the lower limits (`gt`, `gte`) stop at
+  `ordered_at <= $1`. This is the line between an order that counts and one that
+  must never add someone. Changing `<=` to `<` in `compile.go:56` or
+  `compile.go:82` would pass every current test.
+  - **Confirmed by:** the order cases in `TestDatesAndLaterActivity` use only
+  `edge` (30 days before, or one second earlier) and `later` (5 days after). The
+  seed places every order at least one minute before `now`
+  (`internal\seed\seed.go:125`). Carts and user creation do have a case at
+  exactly `as_of`; orders don't.
+  - **Solution:** add these cases:
+    - `bought30` with an order at `asOf`: matches
+    - `bought30` with an order at `asOf.Add(time.Second)`: does not match
+    - `oneOrMore` with an order at `asOf`: matches
+    - `oneOrMore` with an order at `asOf.Add(time.Second)`: does not match
+
+  ## What you asked me to look hard at
+  - **Unvalidated values reaching SQL:** no way found.
+    - `Rule` has only unexported fields, and only `Parse` fills them.
+    - Field and operator names select fixed SQL text. Cities, dates and numbers
+  are always parameters.
+  - **Getting around consent:** no way found.
+    - Consent fields are rejected as unknown, and extra JSON keys are rejected
+  at every level.
+    - The consent and address filters are constants in
+  `internal\store\audience.go`, applied to the per-channel counts.
+  - **An empty or broken rule matching everyone:** no way found.
+    - `{}`, `null`, `[]`, null conditions, null or missing values and duplicate
+  keys are all rejected.
+    - `Compile` also refuses a zero `Rule`.
+    - Valid but broad rules such as `order_count gte 0` do match everyone. That
+  is the planned step 6 confirmation, so it is not a finding.
+  - **Later activity adding someone:** no way found.
+    - Users, carts, `purchased` and lower limits stop at `as_of`.
+    - `abandoned_cart`, `not_purchased` and upper limits also see later orders,
+  which can only remove people. Prices can't be negative, so a later order can't
+  lower a total.
+
+  I also checked error handling and status codes, the statement timeout and
+  `ErrTooSlow` mapping, context cancellation, `allow()` and its 405 responses,
+  leaks of internal errors, and PLAN.md and DECISIONS.md against the code. No
+  tests were weakened: `server_test.go` only gains the `nil` argument.
+
+● Agent "Review step 2 segment rules" finished · 1m 23s
+
+● Both findings are real, so I'm fixing them while the other check finishes.
+
+● Update(internal\httpapi\segment.go)
+  ⎿  Added 1 line, removed 1 line
+      47 
+      48  func handleSegmentPreview(audiences AudienceCounter) http.Handl
+          erFunc {
+      49    return func(w http.ResponseWriter, r *http.Request) {
+      50 -    body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, segm
+         -ent.MaxRuleBytes))                                             
+      50 +    body, err := readBody(w, r, segment.MaxRuleBytes)          
+      51      if err != nil {
+      52        if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+      53          writeError(w, http.StatusRequestEntityTooLarge, "the ru
+          le is too large")
+
+● Update(internal\httpapi\segment.go)
+  ⎿  Added 14 lines
+      41    Problems []segment.Problem `json:"problems"`
+      42  }
+      43 
+      44 +// bodyTimeout is a variable so that a test does not have to wa
+         +it for it.                                                     
+      45 +var bodyTimeout = 5 * time.Second                              
+      46 +                                                               
+      47 +// readBody limits the size and the time, so a client that stop
+         +s halfway can't                                                
+      48 +// keep the request open. The limit is not set on the whole ser
+         +ver, because                                                   
+      49 +// live updates will need long requests.                       
+      50 +func readBody(w http.ResponseWriter, r *http.Request, maxBytes 
+         +int64) ([]byte, error) {                                       
+      51 +  control := http.NewResponseController(w)                     
+      52 +  // Only test recorders don't support deadlines, and they neve
+         +r stall.                                                       
+      53 +  _ = control.SetReadDeadline(time.Now().Add(bodyTimeout))     
+      54 +  defer func() { _ = control.SetReadDeadline(time.Time{}) }()  
+      55 +  return io.ReadAll(http.MaxBytesReader(w, r.Body, maxBytes))  
+      56 +}                                                              
+      57 +                                                               
+      58  func handleSegmentFields(w http.ResponseWriter, _ *http.Request
+          ) {
+      59    writeJSON(w, http.StatusOK, segmentFields{segment.Fields, seg
+          ment.Cities, segment.MaxConditions})
+      60  }
+
+● Update(internal\httpapi\segment_test.go)
+  ⎿  Added 25 lines
+       83    }
+       84  }
+       85 
+       86 +func TestSegmentPreviewStopsWaitingForABody(t *testing.T) {   
+       87 +  normal := bodyTimeout                                       
+       88 +  bodyTimeout = 50 * time.Millisecond                         
+       89 +  t.Cleanup(func() { bodyTimeout = normal })                  
+       90 +  server := httptest.NewServer(New(fakeDB{}, &fakeAudiences{},
+          + fstest.MapFS{}))                                             
+       91 +  t.Cleanup(server.Close)                                     
+       92 +                                                              
+       93 +  conn, err := net.Dial("tcp", server.Listener.Addr().String()
+          +)                                                             
+       94 +  if err != nil {                                             
+       95 +    t.Fatal(err)                                              
+       96 +  }                                                           
+       97 +  defer conn.Close()                                          
+       98 +  if err := conn.SetDeadline(time.Now().Add(5 * time.Second));
+          + err != nil {                                                 
+       99 +    t.Fatal(err)                                              
+      100 +  }                                                           
+      101 +  // Announces 100 bytes, sends one and stops.                
+      102 +  if _, err := io.WriteString(conn, "POST /api/segment/preview
+          + HTTP/1.1\r\nHost: test\r\nContent-Length: 100\r\n\r\n{"); err
+          + != nil {                                                     
+      103 +    t.Fatal(err)                                              
+      104 +  }                                                           
+      105 +  answer, err := bufio.NewReader(conn).ReadString('\n')       
+      106 +  if err != nil || !strings.Contains(answer, "400") {         
+      107 +    t.Errorf("got %q, %v, want status 400", answer, err)      
+      108 +  }                                                           
+      109 +}                                                             
+      110 +                                                              
+      111  func TestSegmentFields(t *testing.T) {
+      112    rec := get(t, fakeDB{}, "/api/segment/fields")
+      113    var got segmentFields
+
+● Update(internal\httpapi\segment_test.go)
+  ⎿  Added 3 lines
+       1  package httpapi
+       2 
+       3  import (
+       4 +  "bufio"                                                      
+       5    "context"
+       6    "encoding/json"
+       7    "errors"
+       8 +  "io"                                                         
+       9 +  "net"                                                        
+      10    "net/http"
+      11    "net/http/httptest"
+      12    "strings"
+
+● Update(internal\store\audience_test.go)
+  ⎿  Added 4 lines
+      179 
+      180      {"order exactly 30 days ago", bought30, orders(order(edge,
+            100)), true},
+      181      {"order just over 30 days ago", bought30, orders(order(edg
+           e.Add(-time.Second), 100)), false},
+      182 +    {"order at as_of", bought30, orders(order(asOf, 100)), tru
+          +e},                                                           
+      183 +    {"order just after as_of", bought30, orders(order(asOf.Add
+          +(time.Second), 100)), false},                                 
+      184 +    {"order at as_of, at least 1", oneOrMore, orders(order(asO
+          +f, 100)), true},                                              
+      185 +    {"order just after as_of, at least 1", oneOrMore, orders(o
+          +rder(asOf.Add(time.Second), 100)), false},                    
+      186      {"only order is after as_of", bought30, orders(order(later
+           , 100)), false},
+      187      {"not bought, order exactly 30 days ago", notBought, order
+           s(order(edge, 100)), false},
+      188      {"not bought, order just over 30 days ago", notBought, ord
+           ers(order(edge.Add(-time.Second), 100)), true},
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The test shows the fix as written doesn't work: clearing the deadline after a
+  failed read makes the server wait for the body again. I'll clear it only after
+  a successful read instead. · summary
+
+● Update(internal\httpapi\segment.go)
+  ⎿  Added 7 lines, removed 2 lines
+      51    control := http.NewResponseController(w)
+      52    // Only test recorders don't support deadlines, and they neve
+          r stall.
+      53    _ = control.SetReadDeadline(time.Now().Add(bodyTimeout))
+      54 -  defer func() { _ = control.SetReadDeadline(time.Time{}) }()  
+      55 -  return io.ReadAll(http.MaxBytesReader(w, r.Body, maxBytes))  
+      54 +  body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxByt
+         +es))                                                           
+      55 +  if err != nil {                                              
+      56 +    // The deadline stays, because the server still tries to re
+         +ad the rest.                                                   
+      57 +    return nil, err                                            
+      58 +  }                                                            
+      59 +  _ = control.SetReadDeadline(time.Time{})                     
+      60 +  return body, nil                                             
+      61  }
+      62 
+      63  func handleSegmentFields(w http.ResponseWriter, _ *http.Request
+          ) {
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Fixed. The live and protection check is still running, so I'll run the full
+  suite when it's done instead of overloading the machine.
+
+> <ide_opened_file>The user opened the file
+  d:\tom\insider-project\insider-campaign\STATUS.md in the IDE. This may or may
+  not be related to the current task.</ide_opened_file>
+
+> is the call stuck? check it
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The stuck run was my error: Git Bash mangled a path, so the temporary database
+  never started and the wait loop had no timeout. I'm stopping that task and
+  rerunning just the protection check with the path fixed and a time limit,
+  alongside the full test suite. · summary
+
+● Stop Task
+  ⎿  L="$(mktemp -d)"
+     live() {… · stopped
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The check is no longer stuck, and part 3 (segment rules) is ready for you to
+  review and commit. All tests pass in Docker.
+
+  About consent: you were right. As a rule field it would have been a security
+  problem, so the rule format, the field list and the API never mention it. A
+  rule using sms_consent gets "Unknown field". Our code requires consent and an
+  address in every count.
+
+  The rule format
+  {"conditions": [
+    {"field": "city", "op": "in", "value": ["İstanbul"]},
+    {"field": "abandoned_cart", "op": "since", "value": {"days_ago": 30}}
+  ]}
+  - Limits: at most 4 levels deep, 10 conditions and 64 KB. Conditions can't be
+    nested.
+  - Strict parsing: unknown or repeated keys, wrong types, unknown cities and
+    calendar dates are all rejected.
+  - SQL: only a validated rule can become a query, and its values are always
+    passed as parameters. An empty rule can never mean "everyone".
+
+  How I checked the rules
+  - Your İstanbul example: the API and hand-written SQL agree on 223 matched
+    users, 145 by SMS and 175 by email.
+  - Full seed: 18 rules give the same counts as a separate calculation in Go.
+  - Protections: I removed or weakened 12 of them one at a time in a temporary
+    copy, including consent, date limits, depth and the city list. A test failed
+    every time.
+
+  Code review: it found two low issues, both fixed and tested. I didn't run a
+  second review after these fixes.
+  - A request that stops halfway could stay open forever. It now ends after 5
+    seconds.
+  - Orders placed exactly at as_of had no test.
+
+  Where to look: rule.go (internal/segment/rule.go) validates, compile.go
+  (internal/segment/compile.go) builds the SQL, and audience.go
+  (internal/store/audience.go) adds consent. docs/PLAN.md has everything we
+  agreed. DECISIONS.md has new entries for the JSON format, days_ago and as_of.
+
+  Suggested commit message: add segment rule validation, SQL compiler and
+  audience preview API
+
+  Part 4 is the rule editor page, the last part of step 2. Tell me when you've
+  committed and I'll start.
+
+> okay well go with a new session for part 4, so give me a small prompt to
+  continue there
+● Written for: a new Claude Code session in this repo. Commit part 3 before you
+  start it.
+
+  Continue step 2, "Audience, no AI yet", from docs/PLAN.md. Parts 1–3
+  (groundwork, migrations and seed, segment rules) are done. Build part 4, the
+  rule editor page.
+
+  First read docs/PLAN.md (especially "Step 2 details") and STATUS.md, and check
+  git log and git status. STATUS.md is not updated for step 2 yet. The design
+  is approved, so don't reopen it. If something is unclear, ask me.
+
+  Part 4:
+  - /audience page and menu link. The start page stays on System status.
+  - Build a rule by hand from GET /api/segment/fields. Don't hardcode fields,
+  operators, limits or cities in Vue.
+  - Send it to POST /api/segment/preview. The request and response types are in
+  internal/httpapi/segment.go, and the rule format is in docs/PLAN.md.
+  - Show the rule in plain words, "Data as of …", total and matched users, and
+  SMS and email recipients. Show "No users match" for 0.
+  - Refresh counts shortly after each edit and ignore older responses.
+  - Show 422 problems next to their condition, and handle loading, empty and
+  error states (400, 413, 500, 503).
+  - Consent is never a rule field. The backend adds it.
+
+  Write component tests: building the example rule, loading, empty, invalid and
+  error states, and late responses. Run the full suite in Docker (make isn't
+  installed, so use the compose commands in README.md; web-test and go-test can
+  run in parallel). Then run the code-reviewer subagent and fix real findings.
+
+  Final check: in a real browser, build "İstanbul, abandoned cart in the last 30
+  days" and compare the counts with hand-written SQL on the same database. A
+  fresh seed gave 223 matched, 145 SMS and 175 email. The numbers drop slowly as
+  the seed ages. For this check, use a separate compose project and API_PORT so
+  my running app and its data stay untouched, and remove it afterwards.
+
+  At the end, propose the exact updates for README.md, STATUS.md and CLAUDE.md
+  (its layout is missing migrations/), and wait for my approval before applying
+  them. Then stop so I can review and commit. Don't commit or push yourself, and
+  don't build anything from later steps.
