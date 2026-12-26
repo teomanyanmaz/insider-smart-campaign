@@ -48,7 +48,7 @@ Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed 
 ## How each part works
 
 **Segment**
-- Claude returns `{conditions: [{field, op, value}], channels: [...], unsupported: [...]}`. Conditions are combined with AND; `in` covers lists. An OR across fields is reported as unsupported.
+- Claude returns `{conditions: [{field, op, value}], channels: [...], unsupported: [...]}`. Conditions are combined with AND; `in` and `not_in` cover lists. The exact rule format is under "Step 2 details". An OR across fields is reported as unsupported.
 - Fields: city, abandoned cart within N days, purchased / not purchased within N days, order count, total spent, all users.
 - The field list has one owner: `internal/segment` defines fields, operators, limits and cities. Validation and the Claude prompt use it directly, and the rule editor loads it from the API.
 - "Abandoned cart" means the last cart add is within N days with no order after it.
@@ -204,23 +204,38 @@ Approved on 2026-12-26. Built in four parts, each reviewed and committed separat
 
 **3. Segment rules**
 
+One JSON format for Claude, the rule editor and stored campaigns:
+
+```json
+{"conditions": [
+  {"field": "city", "op": "in", "value": ["İstanbul"]},
+  {"field": "abandoned_cart", "op": "since", "value": {"days_ago": 30}}
+]}
+```
+
+- The shape is fixed and conditions can't be nested. At most 4 levels deep, 10 conditions and 64 KB.
+- Consent is not in the format. Claude, the prompt and the field list never mention it, and a rule that uses it is rejected.
+
 | Field | Operators | Value | Purchase after `as_of` |
 |---|---|---|---|
-| `city` | `in` | list of cities, from all 81 provinces | no effect |
-| `abandoned_cart` | `within_days` | 1–365 | removes |
-| `purchased` | `within_days` | 1–365 | ignored |
-| `not_purchased` | `within_days` | 1–365 | removes |
-| `order_count` | `gt`, `gte`, `lt`, `lte` | whole number | `gt`/`gte` ignore, `lt`/`lte` remove |
-| `total_spent` | `gt`, `gte`, `lt`, `lte` | whole TL | `gt`/`gte` ignore, `lt`/`lte` remove |
+| `city` | `in`, `not_in` | list of cities, from all 81 provinces | no effect |
+| `abandoned_cart` | `since` | `{"days_ago": 1–365}` | removes |
+| `purchased` | `since` | `{"days_ago": 1–365}` | ignored |
+| `not_purchased` | `since` | `{"days_ago": 1–365}` | removes |
+| `order_count` | `gt`, `gte`, `lt`, `lte` | whole number, 0–1,000 | `gt`/`gte` ignore, `lt`/`lte` remove |
+| `total_spent` | `gt`, `gte`, `lt`, `lte` | whole TL, 0–1,000,000 | `gt`/`gte` ignore, `lt`/`lte` remove |
 | `all_users` | `is` | `true`, only on its own | no effect |
 
 - Order count and total spent cover the user's whole history up to the limits above, with no date window.
-- Rejected: empty rules, unknown fields, operators or JSON keys, wrong types, out-of-range values, and the same field and operator twice.
+- "N days ago" is exactly N × 24 hours before `as_of`, including that moment. An order at the same moment as a cart add counts as bought.
+- Rejected: empty rules, unknown fields or operators, unknown or repeated JSON keys, wrong types, out-of-range values, and the same field and operator twice.
+- A rule that matches nobody is valid and shows "No users match". Approval blocks it in step 6.
+- Only a validated rule can be compiled, so a query can't be built from unchecked input.
 - `internal/segment` compiles the rule to parameterized SQL. `internal/store` adds consent and a present phone or email, and runs it in a read-only transaction with a time limit.
 - `GET /api/segment/fields` returns fields, operators, limits and cities.
-- `POST /api/segment/preview` takes `{conditions}` and returns the rule in plain words, `as_of`, total users, matched users, and SMS and email recipients. A malformed body returns 400. An invalid rule returns 422 with the problem for each condition.
-- Open: where a preview gets its `as_of` before campaigns exist. Decide when building this part.
-- Tests: invalid and malicious rules, date boundaries, activity after `as_of`, the same draft checked days later, and counts on the full seed compared with a separate calculation in Go.
+- `POST /api/segment/preview` takes `{conditions}` and returns the rule in plain words, `as_of`, total users, matched users, and SMS and email recipients. A malformed body returns 400. An invalid rule returns 422 with the problem for each condition. A body over 64 KB returns 413, and a query over the time limit returns 503.
+- A preview uses the current database time as `as_of` and returns it. The browser can't set it. From step 3, campaigns pass their saved date to the same code.
+- Tests: invalid and malicious rules, consent used as a field, depth and size limits, consent without an address, withdrawn consent, date boundaries, activity after `as_of`, the same draft checked days later, and counts on the full seed compared with a separate calculation in Go.
 
 **4. Rule editor**
 - `/audience` page and menu link. The start page stays on System status.

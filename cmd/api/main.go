@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"insider-campaign/internal/httpapi"
+	"insider-campaign/internal/store"
 )
 
 func main() {
@@ -44,7 +45,7 @@ func run() error {
 
 	server := &http.Server{
 		Addr:              ":8080",
-		Handler:           httpapi.New(pool, os.DirFS(webDir)),
+		Handler:           httpapi.New(pool, store.New(pool), os.DirFS(webDir)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

@@ -28,7 +28,7 @@ func send(t *testing.T, db Pinger, req *http.Request) *httptest.ResponseRecorder
 		"assets/app.js": {Data: []byte("console.log(1)")},
 	}
 	rec := httptest.NewRecorder()
-	New(db, web).ServeHTTP(rec, req)
+	New(db, nil, web).ServeHTTP(rec, req)
 	return rec
 }
 

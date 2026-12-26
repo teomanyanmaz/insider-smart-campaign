@@ -43,6 +43,9 @@ Made while building step 2.
 - **Migrations and seed run in their own service before the API starts.** Running them inside the API would mix two jobs, and several copies could run them at once. Migrations only go forward, because local data can be reset by deleting the volume.
 - **All 81 provinces are allowed.** A shorter list is easier to show, but would report real cities as unsupported.
 - **Rules support `gt`, `gte`, `lt` and `lte`.** With only "at least" and "at most", "more than 1,000 TL" would include someone at exactly 1,000.
+- **Rules are small JSON with a fixed shape.** Claude fills in fields we define, and our code turns them into SQL. Nested AND/OR groups would express more, but are harder to validate and to explain to the marketer. Letting Claude write SQL was never an option.
+- **Dates are written as `{"days_ago": 30}`.** The unit is part of the rule, so 30 can't be read as something else. Claude never writes a calendar date, because it could get today's date wrong. Our code counts back from `as_of`.
+- **Before campaigns exist, `as_of` is the current database time.** The browser can't set it, so nobody can move the date window from outside. Campaigns use their saved date.
 - **Order count and total spent cover the whole history.** Something like "3 orders in the last 90 days" is reported as unsupported. A window on these fields would make rules harder to check, and the brief doesn't ask for it.
 - **Prices are stored in TL with two decimals (`total_price`).** Whole kuruş is just as exact, but easier to misread by a factor of 100. Floating point is not exact.
 - **Some users have no phone, email or first name.** Real customer lists look like this. Consent alone is not enough to reach someone, so recipients need consent and an address. A missing address is stored as `NULL`, so it can't be mistaken for a real one. What an empty first name does to a message is decided in step 4.

@@ -17,14 +17,16 @@ type Pinger interface {
 }
 
 // New returns the handler for the API and the Vue app found in web.
-func New(db Pinger, web fs.FS) http.Handler {
+func New(db Pinger, audiences AudienceCounter, web fs.FS) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/healthz", getOnly(http.HandlerFunc(handleHealth)))
-	mux.Handle("/readyz", getOnly(handleReady(db)))
+	mux.Handle("/healthz", allow(http.MethodGet, http.HandlerFunc(handleHealth)))
+	mux.Handle("/readyz", allow(http.MethodGet, handleReady(db)))
+	mux.Handle("/api/segment/fields", allow(http.MethodGet, http.HandlerFunc(handleSegmentFields)))
+	mux.Handle("/api/segment/preview", allow(http.MethodPost, handleSegmentPreview(audiences)))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})
-	mux.Handle("/", getOnly(serveApp(web)))
+	mux.Handle("/", allow(http.MethodGet, serveApp(web)))
 
 	// There is no login, so another website open in the same browser could
 	// otherwise change data here.
@@ -35,12 +37,17 @@ func New(db Pinger, web fs.FS) http.Handler {
 	return securityHeaders(protection.Handler(mux))
 }
 
-// getOnly answers other methods with 405. Method patterns such as
-// "GET /healthz" can't do this, because "/" would catch the other methods.
-func getOnly(next http.Handler) http.Handler {
+// allow answers methods other than the given one with 405. Allowing GET also
+// allows HEAD. Method patterns such as "GET /healthz" can't do this, because
+// "/" would catch the other methods.
+func allow(method string, next http.Handler) http.Handler {
+	allowed := method
+	if method == http.MethodGet {
+		allowed = "GET, HEAD"
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
+		if r.Method != method && !(method == http.MethodGet && r.Method == http.MethodHead) {
+			w.Header().Set("Allow", allowed)
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
