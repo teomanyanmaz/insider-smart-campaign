@@ -300,7 +300,7 @@
   the reliability work kept intact if time runs short. · summary
 
 ● Approved Claude's plan
-  ⎿  Plan saved to: C:\Users\Thomas\.claude\plans\i-updated-the-decisions-gentle
+  ⎿  Plan saved to: C:\Users\user\.claude\plans\i-updated-the-decisions-gentle
      -conway-of-0c99b2d4-0869-48fb-99eb-6ea89cc58007.md · /plan to edit
      Architecture plan: Smart Campaign Composer
 
