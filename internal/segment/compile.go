@@ -38,7 +38,6 @@ func (r Rule) Compile(asOf time.Time) (where string, args []any, err error) {
 }
 
 func (c condition) compile(asOf time.Time, param func(any) string) (string, error) {
-	from := asOf.Add(-time.Duration(c.daysAgo) * 24 * time.Hour)
 	switch c.field {
 	case fieldCity:
 		if c.op == opNotIn {
@@ -48,16 +47,16 @@ func (c condition) compile(asOf time.Time, param func(any) string) (string, erro
 
 	case fieldAbandonedCart:
 		return `EXISTS (SELECT FROM cart_events c WHERE c.user_id = u.id
-      AND c.added_at >= ` + param(from) + ` AND c.added_at <= $1
+      AND ` + c.window("c.added_at", asOf, param) + ` AND c.added_at <= $1
       AND NOT EXISTS (SELECT FROM orders o WHERE o.user_id = u.id AND o.ordered_at >= c.added_at))`, nil
 
 	case fieldPurchased:
 		return `EXISTS (SELECT FROM orders o WHERE o.user_id = u.id
-      AND o.ordered_at >= ` + param(from) + ` AND o.ordered_at <= $1)`, nil
+      AND ` + c.window("o.ordered_at", asOf, param) + ` AND o.ordered_at <= $1)`, nil
 
 	case fieldNotPurchased:
 		return `NOT EXISTS (SELECT FROM orders o WHERE o.user_id = u.id
-      AND o.ordered_at >= ` + param(from) + `)`, nil
+      AND ` + c.window("o.ordered_at", asOf, param) + `)`, nil
 
 	case fieldOrderCount:
 		return c.compileTotal("count(*)", param)
@@ -69,6 +68,21 @@ func (c condition) compile(asOf time.Time, param func(any) string) (string, erro
 		return "true", nil
 	}
 	return "", fmt.Errorf("unknown field %q", c.field)
+}
+
+// window limits a column to the dates of the condition. It has no end when the
+// dates run up to asOf, so that "did not order" can also see later orders. A
+// period that has ended can't change anymore.
+func (c condition) window(column string, asOf time.Time, param func(any) string) string {
+	if c.op != opDuring {
+		return column + " >= " + param(asOf.Add(-time.Duration(c.daysAgo)*24*time.Hour))
+	}
+	from, end := c.period.dates(asOf)
+	sql := column + " >= " + param(from)
+	if !end.After(asOf) {
+		sql += " AND " + column + " < " + param(end)
+	}
+	return sql
 }
 
 func (c condition) compileTotal(total string, param func(any) string) (string, error) {

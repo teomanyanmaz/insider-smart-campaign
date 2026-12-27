@@ -15,14 +15,17 @@ type Kind string
 const (
 	KindCities  Kind = "cities"   // ["İstanbul", "Ankara"]
 	KindDaysAgo Kind = "days_ago" // {"days_ago": 30}
+	KindPeriod  Kind = "period"   // {"period": "last_month"}
 	KindNumber  Kind = "number"   // 3
 	KindTrue    Kind = "true"     // true
 )
 
-// Operator is one way to compare a field.
+// Operator is one way to compare a field. It decides the kind of value,
+// because a date field can use a number of days or a period.
 type Operator struct {
 	Name  string `json:"name"`
 	Label string `json:"label"`
+	Kind  Kind   `json:"kind"`
 }
 
 // Field is something a rule can filter on. Min and Max limit the number in
@@ -30,7 +33,6 @@ type Operator struct {
 type Field struct {
 	Name      string     `json:"name"`
 	Label     string     `json:"label"`
-	Kind      Kind       `json:"kind"`
 	Unit      string     `json:"unit"`
 	Operators []Operator `json:"operators"`
 	Min       int64      `json:"min"`
@@ -48,32 +50,34 @@ const (
 )
 
 const (
-	opIn    = "in"
-	opNotIn = "not_in"
-	opSince = "since"
-	opGT    = "gt"
-	opGTE   = "gte"
-	opLT    = "lt"
-	opLTE   = "lte"
-	opIs    = "is"
+	opIn     = "in"
+	opNotIn  = "not_in"
+	opSince  = "since"
+	opDuring = "during"
+	opGT     = "gt"
+	opGTE    = "gte"
+	opLT     = "lt"
+	opLTE    = "lte"
+	opIs     = "is"
 )
 
 var (
-	since   = []Operator{{opSince, "in the last"}}
-	compare = []Operator{{opGT, "more than"}, {opGTE, "at least"}, {opLT, "less than"}, {opLTE, "at most"}}
+	when    = []Operator{{opSince, "in the last", KindDaysAgo}, {opDuring, "during", KindPeriod}}
+	compare = []Operator{{opGT, "more than", KindNumber}, {opGTE, "at least", KindNumber},
+		{opLT, "less than", KindNumber}, {opLTE, "at most", KindNumber}}
 )
 
 // Fields is everything a rule can use. Consent is left out on purpose: code
 // adds it to every audience query, so no rule can remove it.
 var Fields = []Field{
-	{Name: fieldCity, Label: "City", Kind: KindCities,
-		Operators: []Operator{{opIn, "is one of"}, {opNotIn, "is not one of"}}},
-	{Name: fieldAbandonedCart, Label: "Abandoned cart", Kind: KindDaysAgo, Unit: "days", Operators: since, Min: 1, Max: 365},
-	{Name: fieldPurchased, Label: "Ordered", Kind: KindDaysAgo, Unit: "days", Operators: since, Min: 1, Max: 365},
-	{Name: fieldNotPurchased, Label: "Did not order", Kind: KindDaysAgo, Unit: "days", Operators: since, Min: 1, Max: 365},
-	{Name: fieldOrderCount, Label: "Number of orders", Kind: KindNumber, Unit: "orders", Operators: compare, Max: 1000},
-	{Name: fieldTotalSpent, Label: "Total spent", Kind: KindNumber, Unit: "TL", Operators: compare, Max: 1_000_000},
-	{Name: fieldAllUsers, Label: "All users", Kind: KindTrue, Operators: []Operator{{opIs, "is"}}},
+	{Name: fieldCity, Label: "City",
+		Operators: []Operator{{opIn, "is one of", KindCities}, {opNotIn, "is not one of", KindCities}}},
+	{Name: fieldAbandonedCart, Label: "Abandoned cart", Unit: "days", Operators: when, Min: 1, Max: 365},
+	{Name: fieldPurchased, Label: "Ordered", Unit: "days", Operators: when, Min: 1, Max: 365},
+	{Name: fieldNotPurchased, Label: "Did not order", Unit: "days", Operators: when, Min: 1, Max: 365},
+	{Name: fieldOrderCount, Label: "Number of orders", Unit: "orders", Operators: compare, Max: 1000},
+	{Name: fieldTotalSpent, Label: "Total spent", Unit: "TL", Operators: compare, Max: 1_000_000},
+	{Name: fieldAllUsers, Label: "All users", Operators: []Operator{{opIs, "is", KindTrue}}},
 }
 
 func findField(name string) (Field, bool) {
@@ -84,6 +88,10 @@ func findField(name string) (Field, bool) {
 	return Fields[i], true
 }
 
-func (f Field) hasOperator(name string) bool {
-	return slices.ContainsFunc(f.Operators, func(o Operator) bool { return o.Name == name })
+func (f Field) findOperator(name string) (Operator, bool) {
+	i := slices.IndexFunc(f.Operators, func(o Operator) bool { return o.Name == name })
+	if i < 0 {
+		return Operator{}, false
+	}
+	return f.Operators[i], true
 }

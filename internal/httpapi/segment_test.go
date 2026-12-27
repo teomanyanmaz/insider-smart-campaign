@@ -120,6 +120,26 @@ func TestSegmentFields(t *testing.T) {
 	if rec.Code != 200 || len(got.Fields) != len(segment.Fields) || len(got.Cities) != 81 || got.MaxConditions != segment.MaxConditions {
 		t.Errorf("got %d %s", rec.Code, rec.Body)
 	}
+	// The rule editor builds its period list and value inputs from these.
+	for _, want := range []string{
+		`{"name":"since","label":"in the last","kind":"days_ago"},{"name":"during","label":"during","kind":"period"}`,
+		`{"name":"last_month","label":"Last month","group":"Days to years"}`,
+		`{"name":"last_november","label":"Last November","group":"Months"}`,
+		`{"name":"winter","label":"Winter","group":"Seasons"}`,
+	} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("the response does not contain %s", want)
+		}
+	}
+}
+
+func TestSegmentPreviewShowsTheDatesItCounted(t *testing.T) {
+	// 00:30 on 1 December in Turkey, but still November in UTC.
+	audiences := &fakeAudiences{audience: store.Audience{AsOf: time.Date(2026, 11, 30, 21, 30, 0, 0, time.UTC)}}
+	rec := preview(audiences, `{"conditions": [{"field": "purchased", "op": "during", "value": {"period": "last_month"}}]}`)
+	if want := `"Ordered last month (1–30 November 2026)"`; rec.Code != 200 || !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("got %d %s, want %s", rec.Code, rec.Body, want)
+	}
 }
 
 func TestSegmentMethods(t *testing.T) {

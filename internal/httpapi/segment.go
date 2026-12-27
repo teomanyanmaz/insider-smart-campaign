@@ -18,9 +18,10 @@ type AudienceCounter interface {
 }
 
 type segmentFields struct {
-	Fields        []segment.Field `json:"fields"`
-	Cities        []string        `json:"cities"`
-	MaxConditions int             `json:"max_conditions"`
+	Fields        []segment.Field  `json:"fields"`
+	Cities        []string         `json:"cities"`
+	Periods       []segment.Period `json:"periods"`
+	MaxConditions int              `json:"max_conditions"`
 }
 
 type audiencePreview struct {
@@ -61,7 +62,7 @@ func readBody(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]byte, e
 }
 
 func handleSegmentFields(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, segmentFields{segment.Fields, segment.Cities, segment.MaxConditions})
+	writeJSON(w, http.StatusOK, segmentFields{segment.Fields, segment.Cities, segment.Periods, segment.MaxConditions})
 }
 
 func handleSegmentPreview(audiences AudienceCounter) http.HandlerFunc {
@@ -99,7 +100,7 @@ func handleSegmentPreview(audiences AudienceCounter) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, audiencePreview{
-			Description:  rule.Describe(),
+			Description:  rule.Describe(audience.AsOf),
 			AsOf:         audience.AsOf,
 			TotalUsers:   audience.TotalUsers,
 			MatchedUsers: audience.MatchedUsers,

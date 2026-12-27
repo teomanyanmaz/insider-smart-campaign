@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
-import type { Field } from '../api/segment'
-import type { Draft } from '../segment/draft'
+import type { Field, Period } from '../api/segment'
+import { isExclusive, type Draft } from '../segment/draft'
 import CityPicker from './CityPicker.vue'
 
 const props = defineProps<{
   fields: Field[]
   cities: string[]
+  periods: Period[]
   position: number
   /** Whether this is the only condition in the rule. */
   alone: boolean
@@ -17,13 +18,23 @@ const draft = defineModel<Draft>({ required: true })
 
 const id = useId()
 const field = computed(() => props.fields.find((f) => f.name === draft.value.field))
-const hasNumber = computed(() => field.value?.kind === 'days_ago' || field.value?.kind === 'number')
+const kind = computed(() => field.value?.operators.find((o) => o.name === draft.value.op)?.kind)
+const hasNumber = computed(() => kind.value === 'days_ago' || kind.value === 'number')
+
+const periodGroups = computed(() =>
+  [...new Set(props.periods.map((p) => p.group))].map((name) => ({
+    name,
+    periods: props.periods.filter((p) => p.group === name),
+  })),
+)
 
 const hint = computed(() => {
   if (!field.value) return 'Choose what to filter on.'
-  switch (field.value.kind) {
+  switch (kind.value) {
     case 'cities':
       return 'Choose at least one city.'
+    case 'period':
+      return 'Choose a period. Its exact dates appear with the counts.'
     case 'true':
       return 'Matches every user, so it can’t be combined with other conditions.'
     default: {
@@ -37,12 +48,13 @@ const fieldName = computed({
   get: () => draft.value.field,
   set: (name) => {
     const op = props.fields.find((f) => f.name === name)?.operators[0]?.name ?? ''
-    change({ field: name, op, cities: [], number: '' })
+    change({ field: name, op, cities: [], number: '', period: '' })
   },
 })
 const op = computed({ get: () => draft.value.op, set: (op) => change({ op }) })
 const chosenCities = computed({ get: () => draft.value.cities, set: (cities) => change({ cities }) })
 const number = computed({ get: () => draft.value.number, set: (number) => change({ number }) })
+const period = computed({ get: () => draft.value.period, set: (period) => change({ period }) })
 
 function change(part: Partial<Draft>) {
   draft.value = { ...draft.value, ...part }
@@ -58,8 +70,8 @@ function change(part: Partial<Draft>) {
         <label :for="`${id}-field`">Field</label>
         <select :id="`${id}-field`" v-model="fieldName" class="input" :aria-describedby="`${id}-hint`">
           <option value="" disabled>Choose a field</option>
-          <option v-for="f in fields" :key="f.name" :value="f.name" :disabled="f.kind === 'true' && !alone">
-            {{ f.label }}{{ f.kind === 'true' && !alone ? ' (only on its own)' : '' }}
+          <option v-for="f in fields" :key="f.name" :value="f.name" :disabled="isExclusive(f) && !alone">
+            {{ f.label }}{{ isExclusive(f) && !alone ? ' (only on its own)' : '' }}
           </option>
         </select>
       </div>
@@ -84,11 +96,24 @@ function change(part: Partial<Draft>) {
         <span class="word">{{ field.unit }}</span>
       </template>
 
+      <div v-if="kind === 'period'">
+        <label :for="`${id}-period`">Period</label>
+        <select
+          :id="`${id}-period`" v-model="period" class="input"
+          :aria-invalid="problem !== undefined" :aria-describedby="`${id}-hint ${id}-problem`"
+        >
+          <option value="" disabled>Choose a period</option>
+          <optgroup v-for="group in periodGroups" :key="group.name" :label="group.name">
+            <option v-for="p in group.periods" :key="p.name" :value="p.name">{{ p.label }}</option>
+          </optgroup>
+        </select>
+      </div>
+
       <button type="button" class="button remove" :aria-label="`Remove condition ${position}`" @click="emit('remove')">
         Remove
       </button>
 
-      <CityPicker v-if="field?.kind === 'cities'" v-model="chosenCities" :cities="cities" />
+      <CityPicker v-if="kind === 'cities'" v-model="chosenCities" :cities="cities" />
     </div>
     <p :id="`${id}-hint`" class="hint">{{ hint }}</p>
     <p v-if="problem !== undefined" :id="`${id}-problem`" class="problem" role="alert">Problem: {{ problem }}</p>

@@ -2,16 +2,22 @@ import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/t
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import AudienceView from './AudienceView.vue'
 
-const since = [{ name: 'since', label: 'in the last' }]
-const compare = [{ name: 'gt', label: 'more than' }, { name: 'lte', label: 'at most' }]
+const when = [{ name: 'since', label: 'in the last', kind: 'days_ago' }, { name: 'during', label: 'during', kind: 'period' }]
+const compare = [{ name: 'gt', label: 'more than', kind: 'number' }, { name: 'lte', label: 'at most', kind: 'number' }]
 const fields = {
   fields: [
-    { name: 'city', label: 'City', kind: 'cities', unit: '', operators: [{ name: 'in', label: 'is one of' }, { name: 'not_in', label: 'is not one of' }], min: 0, max: 0 },
-    { name: 'abandoned_cart', label: 'Abandoned cart', kind: 'days_ago', unit: 'days', operators: since, min: 1, max: 365 },
-    { name: 'order_count', label: 'Number of orders', kind: 'number', unit: 'orders', operators: compare, min: 0, max: 1000 },
-    { name: 'all_users', label: 'All users', kind: 'true', unit: '', operators: [{ name: 'is', label: 'is' }], min: 0, max: 0 },
+    { name: 'city', label: 'City', unit: '', operators: [{ name: 'in', label: 'is one of', kind: 'cities' }, { name: 'not_in', label: 'is not one of', kind: 'cities' }], min: 0, max: 0 },
+    { name: 'abandoned_cart', label: 'Abandoned cart', unit: 'days', operators: when, min: 1, max: 365 },
+    { name: 'purchased', label: 'Ordered', unit: 'days', operators: when, min: 1, max: 365 },
+    { name: 'order_count', label: 'Number of orders', unit: 'orders', operators: compare, min: 0, max: 1000 },
+    { name: 'all_users', label: 'All users', unit: '', operators: [{ name: 'is', label: 'is', kind: 'true' }], min: 0, max: 0 },
   ],
   cities: ['Ankara', 'İstanbul', 'Şanlıurfa'],
+  periods: [
+    { name: 'last_month', label: 'Last month', group: 'Days to years' },
+    { name: 'november', label: 'November', group: 'Months' },
+    { name: 'last_november', label: 'Last November', group: 'Months' },
+  ],
   max_conditions: 3,
 }
 
@@ -116,6 +122,68 @@ test('sends the chosen comparison and number', async () => {
   await enterNumber(page, 1, '0')
   await counted()
   expect(sent).toEqual([{ conditions: [{ field: 'order_count', op: 'lte', value: 0 }] }])
+})
+
+const compareWith = (page: VueWrapper, op: string) => row(page, 1).findAll('select')[1]!.setValue(op)
+const periodSelect = (page: VueWrapper) => row(page, 1).findAll('select')[2]!
+
+test('offers the periods in groups and sends the chosen one', async () => {
+  const page = await show()
+  await chooseField(page, 1, 'abandoned_cart')
+  await compareWith(page, 'during')
+  const groups = periodSelect(page).findAll('optgroup')
+  expect(groups.map((g) => [g.attributes('label'), g.findAll('option').map((o) => o.text())])).toEqual([
+    ['Days to years', ['Last month']],
+    ['Months', ['November', 'Last November']],
+  ])
+  await counted()
+  expect(page.text()).toContain('Finish condition 1 to see counts.')
+  expect(sent).toEqual([])
+
+  await periodSelect(page).setValue('last_november')
+  await counted()
+  expect(sent).toEqual([{ conditions: [{ field: 'abandoned_cart', op: 'during', value: { period: 'last_november' } }] }])
+})
+
+test('sends only the value that belongs to the comparison', async () => {
+  const page = await show()
+  await cartRule(page)
+  await counted()
+  await compareWith(page, 'during')
+  expect(row(page, 1).find('input[type=number]').exists()).toBe(false)
+  expect(page.find('[data-test=audience]').exists()).toBe(false)
+  await counted()
+  expect(sent).toHaveLength(1)
+
+  await periodSelect(page).setValue('last_month')
+  await counted()
+  await compareWith(page, 'since')
+  await counted()
+  expect(sent.slice(1)).toEqual([
+    { conditions: [{ field: 'abandoned_cart', op: 'during', value: { period: 'last_month' } }] },
+    { conditions: [{ field: 'abandoned_cart', op: 'since', value: { days_ago: 30 } }] },
+  ])
+})
+
+test('forgets the period when the field changes', async () => {
+  const page = await show()
+  await chooseField(page, 1, 'abandoned_cart')
+  await compareWith(page, 'during')
+  await periodSelect(page).setValue('last_month')
+  await chooseField(page, 1, 'purchased')
+  await compareWith(page, 'during')
+  await counted()
+  expect(periodSelect(page).element.value).toBe('')
+  expect(sent).toEqual([])
+})
+
+test('shows the time of the data in Turkish time', async () => {
+  // Already 1 January in Turkey, but still 31 December in UTC and further west.
+  previewReply = async () => reply(200, { ...audience(5), as_of: '2026-12-31T21:30:00Z' })
+  const page = await show()
+  await cartRule(page)
+  await counted()
+  expect(page.get('[data-test=audience]').text()).toMatch(/Data as of 1 Jan 2027,? 00:30 \(Turkish time\)/)
 })
 
 test('waits without an error while a condition is unfinished', async () => {

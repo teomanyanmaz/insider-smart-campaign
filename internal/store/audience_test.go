@@ -55,6 +55,31 @@ func abandoned(u seed.User, daysAgo int) bool {
 	return !last.Before(asOf.Add(-time.Duration(daysAgo)*day)) && !orderedSince(u, last)
 }
 
+// midnight is the start of a day in Turkey.
+func midnight(date string) time.Time {
+	parsed, err := time.Parse(time.RFC3339, date+"T00:00:00+03:00")
+	if err != nil {
+		panic(err)
+	}
+	return parsed
+}
+
+func between(at time.Time, first, end string) bool {
+	return !at.Before(midnight(first)) && at.Before(midnight(end))
+}
+
+func orderedBetween(u seed.User, first, end string) bool {
+	return slices.ContainsFunc(u.Orders, func(o seed.Order) bool { return between(o.OrderedAt, first, end) })
+}
+
+func abandonedBetween(u seed.User, first, end string) bool {
+	return slices.ContainsFunc(u.CartAdds, func(at time.Time) bool { return between(at, first, end) && !orderedSince(u, at) })
+}
+
+func during(field, period string) string {
+	return rule(field, "during", `{"period": "`+period+`"}`)
+}
+
 func spent(u seed.User) (total int64) {
 	for _, o := range u.Orders {
 		total += o.TotalPrice
@@ -96,6 +121,25 @@ func TestCountAudienceOnTheFullSeed(t *testing.T) {
 			{"field": "city", "op": "not_in", "value": ["İzmir"]}
 		]}`, func(u seed.User) bool {
 			return len(u.Orders) >= 2 && len(u.Orders) < 5 && !orderedSince(u, asOf.Add(-60*day)) && u.City != "İzmir"
+		}},
+
+		// asOf is Saturday 26 December 2026, 12:30 in Turkey.
+		{during("purchased", "today"), func(u seed.User) bool { return orderedBetween(u, "2026-12-26", "2026-12-27") }},
+		{during("abandoned_cart", "yesterday"), func(u seed.User) bool { return abandonedBetween(u, "2026-12-25", "2026-12-26") }},
+		{during("abandoned_cart", "this_week"), func(u seed.User) bool { return abandonedBetween(u, "2026-12-21", "2026-12-28") }},
+		{during("purchased", "last_week"), func(u seed.User) bool { return orderedBetween(u, "2026-12-14", "2026-12-21") }},
+		{during("not_purchased", "this_month"), func(u seed.User) bool { return !orderedBetween(u, "2026-12-01", "2027-01-01") }},
+		{during("purchased", "last_month"), func(u seed.User) bool { return orderedBetween(u, "2026-11-01", "2026-12-01") }},
+		{during("not_purchased", "last_month"), func(u seed.User) bool { return !orderedBetween(u, "2026-11-01", "2026-12-01") }},
+		{during("abandoned_cart", "last_month"), func(u seed.User) bool { return abandonedBetween(u, "2026-11-01", "2026-12-01") }},
+		{during("purchased", "last_december"), func(u seed.User) bool { return orderedBetween(u, "2025-12-01", "2026-01-01") }},
+		{during("purchased", "summer"), func(u seed.User) bool { return orderedBetween(u, "2026-06-01", "2026-09-01") }},
+		{during("purchased", "last_winter"), func(u seed.User) bool { return orderedBetween(u, "2025-12-01", "2026-03-01") }},
+		{`{"conditions": [
+			{"field": "purchased", "op": "during", "value": {"period": "last_year"}},
+			{"field": "not_purchased", "op": "during", "value": {"period": "this_year"}}
+		]}`, func(u seed.User) bool {
+			return orderedBetween(u, "2025-01-01", "2026-01-01") && !orderedBetween(u, "2026-01-01", "2027-01-01")
 		}},
 	}
 	for _, tt := range tests {
@@ -152,8 +196,17 @@ func TestDatesAndLaterActivity(t *testing.T) {
 		noOrders   = `{"field": "order_count", "op": "lte", "value": 0}`
 		underOne   = `{"field": "order_count", "op": "lt", "value": 1}`
 		exactlyOne = oneOrMore + `, {"field": "order_count", "op": "lte", "value": 1}`
+
+		cartNov      = `{"field": "abandoned_cart", "op": "during", "value": {"period": "last_month"}}`
+		cartDec      = `{"field": "abandoned_cart", "op": "during", "value": {"period": "this_month"}}`
+		boughtNov    = `{"field": "purchased", "op": "during", "value": {"period": "last_month"}}`
+		boughtDec    = `{"field": "purchased", "op": "during", "value": {"period": "this_month"}}`
+		notBoughtNov = `{"field": "not_purchased", "op": "during", "value": {"period": "last_month"}}`
+		notBoughtDec = `{"field": "not_purchased", "op": "during", "value": {"period": "this_month"}}`
 	)
 	edge, later := asOf.Add(-30*day), asOf.Add(5*day)
+	november, december, january := midnight("2026-11-01"), midnight("2026-12-01"), midnight("2027-01-01")
+	const instant = time.Microsecond // The smallest step the database stores.
 	carts := func(at ...time.Time) func(*seed.User) { return func(u *seed.User) { u.CartAdds = at } }
 	orders := func(all ...seed.Order) func(*seed.User) { return func(u *seed.User) { u.Orders = all } }
 	cartAndOrder := func(cart, ordered time.Time) func(*seed.User) {
@@ -204,6 +257,33 @@ func TestDatesAndLaterActivity(t *testing.T) {
 		{"passes 1,000 TL after as_of, at least", spentGTE, orders(order(edge, 90000), order(later, 90000)), false},
 		{"passes 1,000 TL after as_of, less than", spentLT, orders(order(edge, 90000), order(later, 90000)), false},
 		{"passes 1,000 TL after as_of, at most", spentLTE, orders(order(edge, 90000), order(later, 90000)), false},
+
+		{"last month, order just before it", boughtNov, orders(order(november.Add(-instant), 100)), false},
+		{"last month, order in its first moment", boughtNov, orders(order(november, 100)), true},
+		{"last month, order in its last moment", boughtNov, orders(order(december.Add(-instant), 100)), true},
+		{"last month, order just after it", boughtNov, orders(order(december, 100)), false},
+		{"this month, order just before it", boughtDec, orders(order(december.Add(-instant), 100)), false},
+		{"this month, order in its first moment", boughtDec, orders(order(december, 100)), true},
+		{"this month, order at as_of", boughtDec, orders(order(asOf, 100)), true},
+		{"this month, order after as_of", boughtDec, orders(order(later, 100)), false},
+
+		{"not last month, order just before it", notBoughtNov, orders(order(november.Add(-instant), 100)), true},
+		{"not last month, order in its first moment", notBoughtNov, orders(order(november, 100)), false},
+		{"not last month, order in its last moment", notBoughtNov, orders(order(december.Add(-instant), 100)), false},
+		{"not last month, order just after it", notBoughtNov, orders(order(december, 100)), true},
+		{"not last month, order after as_of", notBoughtNov, orders(order(later, 100)), true},
+		{"not this month, order just before it", notBoughtDec, orders(order(december.Add(-instant), 100)), true},
+		{"not this month, order after as_of", notBoughtDec, orders(order(later, 100)), false},
+		{"not this month, order after as_of in the next month", notBoughtDec, orders(order(january.Add(day), 100)), false},
+
+		{"last month, cart just before it", cartNov, carts(november.Add(-instant)), false},
+		{"last month, cart in its first moment", cartNov, carts(november), true},
+		{"last month, cart in its last moment", cartNov, carts(december.Add(-instant)), true},
+		{"last month, cart just after it", cartNov, carts(december), false},
+		{"last month, cart then and again this month", cartNov, carts(november.Add(day), december.Add(day)), true},
+		{"last month, cart then and order this month", cartNov, cartAndOrder(november.Add(day), december.Add(day)), false},
+		{"last month, cart then and order after as_of", cartNov, cartAndOrder(november.Add(day), later), false},
+		{"this month, cart after as_of", cartDec, carts(later), false},
 
 		{"user created at as_of", everyone, created(asOf), true},
 		{"user created after as_of", everyone, created(asOf.Add(time.Second)), false},

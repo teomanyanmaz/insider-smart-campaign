@@ -5,7 +5,7 @@ import {
 } from '../api/segment'
 import AudienceCounts from '../components/AudienceCounts.vue'
 import ConditionRow from '../components/ConditionRow.vue'
-import { emptyDraft, toCondition } from '../segment/draft'
+import { emptyDraft, isExclusive, toCondition } from '../segment/draft'
 
 const EDIT_PAUSE_MS = 400
 
@@ -62,7 +62,7 @@ const rule = computed(() =>
 const cannotAdd = computed(() => {
   const max = options.value?.max_conditions ?? 0
   if (drafts.value.length >= max) return `A rule can have at most ${max} conditions.`
-  const exclusive = options.value?.fields.find((f) => f.kind === 'true' && drafts.value.some((d) => d.field === f.name))
+  const exclusive = options.value?.fields.find((f) => isExclusive(f) && drafts.value.some((d) => d.field === f.name))
   return exclusive ? `“${exclusive.label}” can’t be combined with other conditions.` : undefined
 })
 
@@ -132,7 +132,7 @@ onUnmounted(() => {
     <div class="conditions">
       <ConditionRow
         v-for="(draft, index) in drafts" :key="draft.id" v-model="drafts[index]!"
-        :fields="options.fields" :cities="options.cities" :position="index + 1"
+        :fields="options.fields" :cities="options.cities" :periods="options.periods" :position="index + 1"
         :alone="drafts.length === 1" :problem="problemAt(index)" @remove="remove(draft.id)"
       />
     </div>

@@ -51,8 +51,8 @@ Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed 
 - Claude returns `{conditions: [{field, op, value}], channels: [...], unsupported: [...]}`. Conditions are combined with AND; `in` and `not_in` cover lists. The exact rule format is under "Step 2 details". An OR across fields is reported as unsupported.
 - Fields: city, abandoned cart within N days, purchased / not purchased within N days, order count, total spent, all users.
 - The field list has one owner: `internal/segment` defines fields, operators, limits and cities. Validation and the Claude prompt use it directly, and the rule editor loads it from the API.
-- "Abandoned cart" means the last cart add is within N days with no order after it.
-- The three date fields also accept a calendar period, such as last month. See "Step 3 details".
+- "Abandoned cart" means a cart add within the dates with no order after it. A newer cart add outside the dates doesn't change that.
+- The three date fields also accept a calendar period, such as last month, November or winter. See "Step 3 details".
 - Unknown fields, operators or value types are rejected. An empty rule is rejected, so a bad output can't target everyone by accident.
 - The UI shows the rule in plain words, matched users, and recipients per channel after consent. Our code writes that description from the validated rule, not Claude.
 
@@ -270,7 +270,7 @@ Built in five parts, each reviewed and committed separately, with its tests.
 | Reason | Example |
 |---|---|
 | `unknown_field` | "kadın", "Kadıköy" |
-| `no_exact_value` | "sadık müşteriler", "son zamanlarda", an abandoned cart without a time window |
+| `no_exact_value` | "sadık müşteriler", "son zamanlarda", "bayramda", "Kasım 2025", an abandoned cart without a time window |
 | `either_or` | "in Istanbul or with more than 5 orders" |
 | `channel` | "WhatsApp" |
 | `timing` | "yarın 10'da" |
@@ -287,11 +287,20 @@ Built in five parts, each reviewed and committed separately, with its tests.
 {"field": "purchased", "op": "during", "value": {"period": "last_month"}}
 ```
 
-- Periods: `this_week`, `last_week`, `this_month`, `last_month`. Weeks start on Monday, and all periods use Turkish time.
-- The AI only picks the name. Our code works out the dates from `as_of`, and the description shows them, such as "Ordered 1–30 November 2026".
-- `this_week` and `this_month` end at `as_of`, and later purchases count as they do for "the last N days". `last_week` and `last_month` have ended, so a later purchase only affects "abandoned cart", where it removes the user.
-- The fields API and the rule editor on `/audience` offer the periods too.
-- Tests: first and last moment of each period, a month and a year change, Turkish midnight, activity after `as_of`, and counts on the full seed compared with a separate calculation in Go.
+| Group | Periods |
+|---|---|
+| Days to years | `today`, `yesterday`, and `this_` or `last_` with `week`, `month`, `year` |
+| Months | `january` to `december`, and `last_january` to `last_december` |
+| Seasons | `spring`, `summer`, `autumn`, `winter`, and each with `last_` |
+
+- A plain month or season is the most recent one that has started, even if it is still running. With `last_` it is the most recent one that has ended. In December 2026, `december` is this month and `last_december` is December 2025.
+- Seasons are whole months: March–May, June–August, September–November, December–February. Weeks start on Monday.
+- All periods use Turkish time for everyone. The time zone data is built into the program, because the app's container has none. The page also shows "Data as of" in Turkish time.
+- The AI only picks the name. Our code works out the dates from `as_of`, and the description shows them, such as "Ordered last month (1–30 November 2026)". A period that is still running says "so far".
+- A running period counts up to `as_of`, and later purchases count as they do for "the last N days". An ended period can't change, so a later purchase only affects "abandoned cart", where it removes the user.
+- The kind of value belongs to the operator, not the field, because date fields accept two kinds. The fields API returns the periods, and the rule editor on `/audience` offers them in groups.
+- A specific year ("Kasım 2025"), holidays and events are unsupported. The same field can't use two periods in one rule.
+- Tests: first and last moment of a period, month, year and leap-year changes, midnight in Turkey, computers in other time zones, activity after `as_of`, rejected values, and counts on the full seed compared with a separate calculation in Go.
 
 **3. Mock AI**
 - Its output goes through the same checks as Claude's.

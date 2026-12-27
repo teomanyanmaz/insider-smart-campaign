@@ -43,7 +43,7 @@ func TestParseAcceptsAndDescribes(t *testing.T) {
 			t.Errorf("Parse(%s) = %v", tt.rule, err)
 			continue
 		}
-		if got := rule.Describe(); !slices.Equal(got, tt.want) {
+		if got := rule.Describe(time.Now()); !slices.Equal(got, tt.want) {
 			t.Errorf("Describe(%s) = %q, want %q", tt.rule, got, tt.want)
 		}
 	}
@@ -65,6 +65,7 @@ func TestParseRejectsTheWrongShape(t *testing.T) {
 		"nested conditions": `{"conditions": [{"conditions": [{"field": "all_users", "op": "is", "value": true}]}]}`,
 		"field is a number": `{"conditions": [{"field": 1, "op": "is", "value": true}]}`,
 		"too deep":          one("city", "in", `[["İstanbul"]]`),
+		"two periods":       one("purchased", "during", `{"period": ["today", "yesterday"]}`),
 		"very deep":         one("city", "in", strings.Repeat("[", 5000)+strings.Repeat("]", 5000)),
 		"too large":         one("city", "in", `["`+strings.Repeat("a", MaxRuleBytes)+`"]`),
 	}
@@ -106,6 +107,19 @@ func TestParseRejectsInvalidConditions(t *testing.T) {
 		{"other unit", one("abandoned_cart", "since", `{"weeks_ago": 4}`), `from 1 to 365.`},
 		{"two units", one("abandoned_cart", "since", `{"days_ago": 30, "weeks_ago": 4}`), `from 1 to 365.`},
 		{"calendar date", one("purchased", "since", `"2026-12-01"`), `from 1 to 365.`},
+		{"unknown period", one("purchased", "during", `{"period": "next_month"}`), `Unknown period "next_month".`},
+		{"period in capitals", one("purchased", "during", `{"period": "November"}`), `Unknown period "November".`},
+		{"calendar date as period", one("purchased", "during", `{"period": "2026-11"}`), `Unknown period "2026-11".`},
+		{"SQL as period", one("not_purchased", "during", `{"period": "today'; DROP TABLE users; --"}`), `Unknown period`},
+		{"null period", one("purchased", "during", `{"period": null}`), `Unknown period "".`},
+		{"no period", one("purchased", "during", `{}`), `Unknown period "".`},
+		{"period as a number", one("purchased", "during", `{"period": 11}`), `Choose one period`},
+		{"bare period", one("purchased", "during", `"last_month"`), `Choose one period`},
+		{"period with a year", one("purchased", "during", `{"period": "november", "year": 2025}`), `Choose one period`},
+		{"period and days", one("purchased", "during", `{"period": "last_month", "days_ago": 30}`), `Choose one period`},
+		{"days as a period", one("abandoned_cart", "during", `{"days_ago": 30}`), `Choose one period`},
+		{"period as days", one("abandoned_cart", "since", `{"period": "last_month"}`), `from 1 to 365.`},
+		{"period on another field", one("order_count", "during", `{"period": "last_month"}`), `can't be compared with "during".`},
 		{"negative count", one("order_count", "gte", `-1`), `Enter a whole number from 0 to 1,000.`},
 		{"count too high", one("order_count", "gte", `1001`), `from 0 to 1,000.`},
 		{"overflow", one("total_spent", "gte", `99999999999999999999`), `from 0 to 1,000,000.`},

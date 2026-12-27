@@ -18,12 +18,13 @@ type Rule struct {
 	conditions []condition
 }
 
-// condition holds the value that belongs to its field's kind. The other value
-// fields stay empty.
+// condition holds the value that belongs to its operator's kind. The other
+// value fields stay empty.
 type condition struct {
 	field, op string
 	cities    []string
 	daysAgo   int64
+	period    Period
 	number    int64
 }
 
@@ -115,11 +116,12 @@ func parseCondition(fieldName, op string, value jsontext.Value) (condition, stri
 	if !ok {
 		return condition{}, fmt.Sprintf("Unknown field %s.", quote(fieldName))
 	}
-	if !field.hasOperator(op) {
+	operator, ok := field.findOperator(op)
+	if !ok {
 		return condition{}, fmt.Sprintf("%s can't be compared with %s.", field.Label, quote(op))
 	}
 	c := condition{field: fieldName, op: op}
-	switch field.Kind {
+	switch operator.Kind {
 	case KindCities:
 		if unmarshalStrict(value, &c.cities) != nil || len(c.cities) == 0 {
 			return condition{}, "Choose at least one city."
@@ -133,6 +135,16 @@ func parseCondition(fieldName, op string, value jsontext.Value) (condition, stri
 			return condition{}, fmt.Sprintf("Enter a whole number of days from %d to %d.", field.Min, field.Max)
 		}
 		c.daysAgo = *v.DaysAgo
+	case KindPeriod:
+		var v struct {
+			Period string `json:"period"`
+		}
+		if unmarshalStrict(value, &v) != nil {
+			return condition{}, "Choose one period from the list."
+		}
+		if c.period, ok = findPeriod(v.Period); !ok {
+			return condition{}, fmt.Sprintf("Unknown period %s. Choose one from the list.", quote(v.Period))
+		}
 	case KindNumber:
 		var v *int64
 		if unmarshalStrict(value, &v) != nil || v == nil || !field.allows(*v) {

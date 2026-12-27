@@ -1,4 +1,4 @@
-import type { Condition, Field } from '../api/segment'
+import type { Condition, Field, Operator } from '../api/segment'
 
 /** A condition while it is being edited. Any part of it can still be empty. */
 export interface Draft {
@@ -7,28 +7,36 @@ export interface Draft {
   op: string
   cities: string[]
   number: number | ''
+  period: string
 }
 
 export function emptyDraft(id: number): Draft {
-  return { id, field: '', op: '', cities: [], number: '' }
+  return { id, field: '', op: '', cities: [], number: '', period: '' }
 }
 
 /** Returns undefined while something is still missing. The backend decides if the values are valid. */
 export function toCondition(draft: Draft, fields: Field[]): Condition | undefined {
-  const field = fields.find((f) => f.name === draft.field)
-  const value = field && toValue(draft, field)
+  const operator = fields.find((f) => f.name === draft.field)?.operators.find((o) => o.name === draft.op)
+  const value = operator && toValue(draft, operator.kind)
   return value === undefined ? undefined : { field: draft.field, op: draft.op, value }
 }
 
-function toValue(draft: Draft, field: Field): Condition['value'] | undefined {
-  switch (field.kind) {
+function toValue(draft: Draft, kind: Operator['kind']): Condition['value'] | undefined {
+  switch (kind) {
     case 'cities':
       return draft.cities.length > 0 ? draft.cities : undefined
     case 'days_ago':
       return draft.number === '' ? undefined : { days_ago: draft.number }
+    case 'period':
+      return draft.period === '' ? undefined : { period: draft.period }
     case 'number':
       return draft.number === '' ? undefined : draft.number
     case 'true':
       return true
   }
+}
+
+/** Whether the field only works on its own, like "All users". */
+export function isExclusive(field: Field): boolean {
+  return field.operators.some((o) => o.kind === 'true')
 }

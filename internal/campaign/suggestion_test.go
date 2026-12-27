@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -64,7 +65,7 @@ func TestSuggestAcceptsValidAnswers(t *testing.T) {
 		}
 		var description []string
 		if got.Rule != nil {
-			description = got.Rule.Describe()
+			description = got.Rule.Describe(time.Now())
 		}
 		if !slices.Equal(description, tt.description) || (got.Rule == nil) != (tt.description == nil) {
 			t.Errorf("%s: rule = %q, want %q", tt.name, description, tt.description)

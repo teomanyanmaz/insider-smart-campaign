@@ -1,32 +1,40 @@
-// Types match internal/httpapi/segment.go and internal/segment/fields.go.
+// Types match internal/httpapi/segment.go, and fields.go and periods.go in internal/segment.
 
-const kinds = ['cities', 'days_ago', 'number', 'true'] as const
+const kinds = ['cities', 'days_ago', 'period', 'number', 'true'] as const
 
+/** `kind` says what the value looks like. A field can have operators of different kinds. */
 export interface Operator {
   name: string
   label: string
+  kind: (typeof kinds)[number]
 }
 
 export interface Field {
   name: string
   label: string
-  kind: (typeof kinds)[number]
   unit: string
   operators: Operator[]
   min: number
   max: number
 }
 
+export interface Period {
+  name: string
+  label: string
+  group: string
+}
+
 export interface SegmentFields {
   fields: Field[]
   cities: string[]
+  periods: Period[]
   max_conditions: number
 }
 
 export interface Condition {
   field: string
   op: string
-  value: string[] | { days_ago: number } | number | true
+  value: string[] | { days_ago: number } | { period: string } | number | true
 }
 
 export interface Audience {
@@ -110,7 +118,13 @@ const isString = (value: unknown): value is string => typeof value === 'string'
 const isCount = (value: unknown): value is number => Number.isInteger(value)
 
 function isOperator(value: unknown): value is Operator {
-  return isObject(value) && isString(value.name) && isString(value.label)
+  return (
+    isObject(value) && isString(value.name) && isString(value.label) && kinds.some((kind) => kind === value.kind)
+  )
+}
+
+function isPeriod(value: unknown): value is Period {
+  return isObject(value) && isString(value.name) && isString(value.label) && isString(value.group)
 }
 
 function isField(value: unknown): value is Field {
@@ -118,7 +132,6 @@ function isField(value: unknown): value is Field {
     isObject(value) &&
     isString(value.name) &&
     isString(value.label) &&
-    kinds.some((kind) => kind === value.kind) &&
     isString(value.unit) &&
     isListOf(value.operators, isOperator) &&
     value.operators.length > 0 &&
@@ -133,6 +146,7 @@ function isSegmentFields(value: unknown): value is SegmentFields {
     isListOf(value.fields, isField) &&
     value.fields.length > 0 &&
     isListOf(value.cities, isString) &&
+    isListOf(value.periods, isPeriod) &&
     isCount(value.max_conditions)
   )
 }

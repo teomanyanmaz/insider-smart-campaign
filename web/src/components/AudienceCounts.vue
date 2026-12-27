@@ -27,11 +27,9 @@ const status = computed(() => {
   return `${count(matched_users)} of ${count(total_users)} users match.`
 })
 
-const asOf = computed(() =>
-  audience.value
-    ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(audience.value.as_of))
-    : '',
-)
+// Always Turkish time, like the calendar periods in the rule.
+const dateTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Istanbul' })
+const asOf = computed(() => (audience.value ? dateTime.format(new Date(audience.value.as_of)) : ''))
 
 function retry() {
   // The button that had the focus disappears.
@@ -70,7 +68,7 @@ function count(n: number): string {
         <div><dt>Email recipients</dt><dd>{{ count(audience.recipients.email) }}</dd></div>
       </dl>
       <p class="note">Recipients are matched users who gave consent and have a phone number or email address.</p>
-      <p class="note">Data as of <time :datetime="audience.as_of">{{ asOf }}</time></p>
+      <p class="note">Data as of <time :datetime="audience.as_of">{{ asOf }}</time> (Turkish time)</p>
     </div>
   </section>
 </template>
