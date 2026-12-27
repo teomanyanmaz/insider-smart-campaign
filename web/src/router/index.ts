@@ -1,14 +1,17 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import AudienceView from '../views/AudienceView.vue'
+import CampaignView from '../views/CampaignView.vue'
+import NewCampaignView from '../views/NewCampaignView.vue'
 import NotFoundView from '../views/NotFoundView.vue'
 import StatusView from '../views/StatusView.vue'
 
-export const router = createRouter({
-  history: createWebHistory(),
-  routes: [
-    { path: '/', redirect: '/status' },
-    { path: '/audience', component: AudienceView },
-    { path: '/status', component: StatusView },
-    { path: '/:path(.*)*', component: NotFoundView },
-  ],
-})
+export const routes: RouteRecordRaw[] = [
+  { path: '/', redirect: '/campaigns/new' },
+  { path: '/campaigns/new', component: NewCampaignView },
+  { path: '/campaigns/:id(\\d+)', component: CampaignView, props: true },
+  { path: '/audience', component: AudienceView },
+  { path: '/status', component: StatusView },
+  { path: '/:path(.*)*', component: NotFoundView },
+]
+
+export const router = createRouter({ history: createWebHistory(), routes })

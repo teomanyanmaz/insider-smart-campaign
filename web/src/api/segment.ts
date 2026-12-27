@@ -1,4 +1,5 @@
 // Types match internal/httpapi/segment.go, and fields.go and periods.go in internal/segment.
+import { isCount, isListOf, isObject, isString, isTime, readBody } from './check'
 
 const kinds = ['cities', 'days_ago', 'period', 'number', 'true'] as const
 
@@ -79,11 +80,7 @@ export async function previewAudience(conditions: Condition[], signal: AbortSign
       body: JSON.stringify({ conditions }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(PREVIEW_TIMEOUT_MS)]),
     })
-    // An error page from something in between may not be JSON.
-    body = await response.json().catch((error: unknown) => {
-      if (error instanceof SyntaxError) return undefined
-      throw error
-    })
+    body = await readBody(response)
   } catch {
     return failed('Could not reach the server. Check that it is running, then try again.')
   }
@@ -105,17 +102,6 @@ export async function previewAudience(conditions: Condition[], signal: AbortSign
 function failed(message: string): PreviewResult {
   return { status: 'failed', message }
 }
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
-
-function isListOf<T>(value: unknown, check: (item: unknown) => item is T): value is T[] {
-  return Array.isArray(value) && value.every(check)
-}
-
-const isString = (value: unknown): value is string => typeof value === 'string'
-const isCount = (value: unknown): value is number => Number.isInteger(value)
 
 function isOperator(value: unknown): value is Operator {
   return (
@@ -155,8 +141,7 @@ function isAudience(value: unknown): value is Audience {
   return (
     isObject(value) &&
     isListOf(value.description, isString) &&
-    isString(value.as_of) &&
-    !Number.isNaN(Date.parse(value.as_of)) &&
+    isTime(value.as_of) &&
     isCount(value.total_users) &&
     isCount(value.matched_users) &&
     isObject(value.recipients) &&

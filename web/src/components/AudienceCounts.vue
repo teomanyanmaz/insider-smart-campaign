@@ -67,6 +67,7 @@ function count(n: number): string {
         <div><dt>SMS recipients</dt><dd>{{ count(audience.recipients.sms) }}</dd></div>
         <div><dt>Email recipients</dt><dd>{{ count(audience.recipients.email) }}</dd></div>
       </dl>
+      <slot />
       <p class="note">Recipients are matched users who gave consent and have a phone number or email address.</p>
       <p class="note">Data as of <time :datetime="audience.as_of">{{ asOf }}</time> (Turkish time)</p>
     </div>

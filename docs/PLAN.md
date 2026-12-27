@@ -168,6 +168,7 @@ Each step is a thin slice through database, backend and UI. It ends with somethi
 - Approval transaction, repeated-approval safety, over-limit blocking
 - Only a draft can be changed. After approval, any change, including "Continue without this", gets 409
 - Approval page with broad-audience confirmation, and a warning that doesn't block when the same brief was approved recently
+- A warning when the data is older than 24 hours, and "Refresh dates"
 
 **7. Sending and basic dashboard** (28 Dec). *See: the full flow working from brief to sent.*
 - Mock provider without faults, two workers with claims, leases, idempotency keys, consent recheck and the shared rate limit
@@ -355,12 +356,20 @@ Built in five parts, each reviewed and committed separately, with its tests.
 - Tests: channel default, nothing saved after a failure, the cap with parallel requests, saved choices, and a draft reopened later.
 
 **5. Brief page**
-- `/campaigns/new` has the brief form with a character counter. Pasted text is never cut. After an error the text stays in the form.
+- `/campaigns/new` has the brief form with a character counter that cleans and counts like the backend. Pasted text is never cut. After an error the text stays in the form.
+- While the brief is read, the button is disabled and the text is read-only. The browser waits 50 seconds, longer than the server's worst case. Leaving the page cancels the request.
+- After a lost connection the page doesn't claim that nothing was saved, because the draft may exist. Trying again can leave an unused draft.
 - `/campaigns/:id` shows the brief, rule in plain words, counts, "Data as of", channels and where they came from, unsupported items and a "Mock AI" label. It can be reloaded.
-- Each unsupported item shows the brief's words, the reason and a hint where one helps, such as "try: last 30 days". The marketer chooses "Edit brief" or "Continue without this". The counts say what they leave out, such as "without: kadın".
-- With no usable rule, only "Edit brief" is offered.
+- The default channel is explained as "the brief doesn't ask for SMS or email", because a brief can name another channel, such as WhatsApp.
+- One "Edit brief" button next to the brief opens the form with the text filled in. It makes a new draft, and Back returns to the old one.
+- Each unsupported item shows the brief's words and the backend's explanation, which already has examples where they help. The marketer can choose "Continue without this" for each item, and undo it. An answer with an older `version` than the one on screen is ignored.
+- The counts say what they leave out, such as "without: kadın". `channel`, `timing` and `consent` items are not listed there, because they never were part of the audience rule.
+- A note says that new orders and consent changes can still change the counts, while "Data as of" stays the same.
+- With no usable rule, the unsupported items are shown with the form, and the marketer edits the text there. Nothing can be continued.
+- If counting is too slow (503), the page says the draft is saved and offers "Try again". If a draft can no longer be used (500), it shows the backend's message and a link to a new campaign.
+- The menu gets "New campaign", and `/` opens `/campaigns/new` instead of System status.
 - Step 6 blocks approval while any item is still open.
-- Tests: success, unsupported items, no usable rule, over the cap, AI failure and reload.
+- Tests: success, unsupported items, no usable rule, over the cap, AI failure, reload, slow count, a draft that can't be used, double submit, late or out-of-order answers, a choice that wasn't saved, and the counter with the backend's test cases.
 - Final check: run the case example in the browser and compare it right away with the same rule on `/audience`. The counts drift apart later, because `/audience` counts from now and the campaign from its `as_of`.
 
 ## Verification

@@ -33,6 +33,8 @@ a { color: var(--accent); }
 
 main { max-width: 60rem; margin: 0 auto; padding: 2rem 1.5rem; }
 h1 { margin: 0 0 1rem; font-size: 1.5rem; }
+/* Headings get the focus only from code, for screen readers. */
+[tabindex='-1']:focus { outline: none; }
 
 label { font-size: 0.875rem; }
 .input {
@@ -55,7 +57,7 @@ label { font-size: 0.875rem; }
   border-radius: 0.375rem;
   cursor: pointer;
 }
-.button:disabled { color: var(--muted); border-color: var(--line); cursor: not-allowed; }
+.button:disabled, .button[aria-disabled='true'] { color: var(--muted); border-color: var(--line); cursor: not-allowed; }
 .problem { color: var(--danger); }
 .visually-hidden {
   position: absolute;
