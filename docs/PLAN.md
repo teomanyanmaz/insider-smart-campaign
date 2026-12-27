@@ -52,6 +52,7 @@ Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed 
 - Fields: city, abandoned cart within N days, purchased / not purchased within N days, order count, total spent, all users.
 - The field list has one owner: `internal/segment` defines fields, operators, limits and cities. Validation and the Claude prompt use it directly, and the rule editor loads it from the API.
 - "Abandoned cart" means the last cart add is within N days with no order after it.
+- The three date fields also accept a calendar period, such as last month. See "Step 3 details".
 - Unknown fields, operators or value types are rejected. An empty rule is rejected, so a bad output can't target everyone by accident.
 - The UI shows the rule in plain words, matched users, and recipients per channel after consent. Our code writes that description from the validated rule, not Claude.
 
@@ -85,7 +86,7 @@ Principle: Claude's output is always untrusted, even when the brief looks harmle
 
 | Layer | Protection |
 |---|---|
-| Input | Brief length limit, invisible and control characters removed, passed as marked data separate from instructions |
+| Input | Brief limited to 500 characters, invisible and control characters removed, passed as marked data separate from instructions |
 | Claude's access | No tools, no user records, no secrets. It can't approve, send or change a campaign's status |
 | Output format | Strict JSON: unknown fields rejected, limits on size, number of conditions and value ranges |
 | Segment | Allowlist of fields, operators and cities. Parameterized SQL in a read-only transaction with a time limit |
@@ -93,7 +94,7 @@ Principle: Claude's output is always untrusted, even when the brief looks harmle
 | Content | Allowlisted variables, filled in once so a name containing `{{city}}` stays plain text. No line breaks in the subject |
 | Links | A link that isn't in the brief blocks approval. A percentage that isn't in the brief shows a warning |
 | Display | Streamed and final text rendered as plain text. No `v-html`, enforced by a lint rule, plus a Content-Security-Policy header |
-| Cost | Output token limit, and one generation at a time per campaign |
+| Cost | Output token limit, a cap on briefs for the whole app, and one generation at a time per campaign |
 | Human | Approval is always required, with extra confirmation for broad audiences |
 
 Tests use a mock LLM that returns malicious output on purpose, so they check our defences and not the model's behaviour. The eval set includes injection briefs. Remaining risk, to be listed in the README: misleading but valid text can only be caught by the marketer.
@@ -149,12 +150,15 @@ Each step is a thin slice through database, backend and UI. It ends with somethi
 - Rule editor page with counts per channel
 
 **3. Brief to segment** (26 Dec). *See: type the example brief and get its rule and audience.*
-- LLM interface, mock LLM, output validation
-- Campaign drafts and brief page: channel default, unsupported criteria
+- Brief checks and AI output validation
+- Calendar periods in segment rules and the rule editor
+- Mock AI for Turkish and English briefs
+- Campaign drafts: channel default, unsupported criteria, brief cap
+- Brief page
 
 **4. Content** (26 Dec). *See: SMS and email text streaming in, then edit it.*
 - Streaming, content validation and link checks
-- Preview and edit page, with length and SMS part warnings
+- Preview and edit page, with length and SMS part warnings. The rule and channels can be edited here too
 
 **5. Claude and evals** (27 Dec). *See: an eval report.*
 - Claude client behind the same interface, tested against a fake API server
@@ -162,7 +166,7 @@ Each step is a thin slice through database, backend and UI. It ends with somethi
 
 **6. Approval** (27 Dec). *See: approve a campaign and its queued messages.*
 - Approval transaction, repeated-approval safety, over-limit blocking
-- Approval page with broad-audience confirmation
+- Approval page with broad-audience confirmation, and a warning that doesn't block when the same brief was approved recently
 
 **7. Sending and basic dashboard** (28 Dec). *See: the full flow working from brief to sent.*
 - Mock provider without faults, two workers with claims, leases, idempotency keys, consent recheck and the shared rate limit
@@ -227,6 +231,7 @@ One JSON format for Claude, the rule editor and stored campaigns:
 | `all_users` | `is` | `true`, only on its own | no effect |
 
 - Order count and total spent cover the user's whole history up to the limits above, with no date window.
+- The date fields get a second operator, `during`, in step 3.
 - "N days ago" is exactly N × 24 hours before `as_of`, including that moment. An order at the same moment as a cart add counts as bought.
 - Rejected: empty rules, unknown fields or operators, unknown or repeated JSON keys, wrong types, out-of-range values, and the same field and operator twice.
 - A rule that matches nobody is valid and shows "No users match". Approval blocks it in step 6.
@@ -243,10 +248,107 @@ One JSON format for Claude, the rule editor and stored campaigns:
 - Tests: building the example rule, loading, empty, invalid and error states, and late responses.
 - Final check: build the İstanbul example in the browser and compare the counts with hand-written SQL.
 
+## Step 3 details
+Built in five parts, each reviewed and committed separately, with its tests.
+
+**Done when:** each brief below gives the same rule and counts as building it by hand from the text, unsupported parts are clearly shown, and all tests pass without an API key.
+
+**Not in this step:** message text, approval, the real Claude client, editing the rule or channels, and the broad-audience confirmation. The mock AI is used even if an API key is set.
+
+**1. Brief checks and AI output validation**
+- Invisible and control characters are removed, except line breaks and tabs. Then the brief must have 1 to 500 characters. A longer one is rejected, never cut, because cutting could drop a criterion.
+- The AI returns only this JSON. Unknown or repeated keys are rejected.
+
+```json
+{"conditions": [], "channels": ["sms"], "unsupported": [{"text": "kadın", "reason": "unknown_field"}]}
+```
+
+- `conditions` go through the existing rule validation. An empty list is a valid answer meaning "no usable rule", never "everyone".
+- `channels` can only hold `sms` and `email`, once each.
+- `unsupported` has at most 10 items of up to 200 characters. `text` is the brief's own words, shown as plain text. `reason` comes from this list, and our code writes the explanation:
+
+| Reason | Example |
+|---|---|
+| `unknown_field` | "kadın", "Kadıköy" |
+| `no_exact_value` | "sadık müşteriler", "son zamanlarda", an abandoned cart without a time window |
+| `either_or` | "in Istanbul or with more than 5 orders" |
+| `channel` | "WhatsApp" |
+| `timing` | "yarın 10'da" |
+| `consent` | "izni olmayanlar dahil" |
+| `not_understood` | anything else about the audience |
+
+- Invalid output gets one retry with the errors included, then a clear error.
+- Tests use a fake AI that returns broken and malicious output.
+
+**2. Calendar periods**
+- `abandoned_cart`, `purchased` and `not_purchased` accept a second operator:
+
+```json
+{"field": "purchased", "op": "during", "value": {"period": "last_month"}}
+```
+
+- Periods: `this_week`, `last_week`, `this_month`, `last_month`. Weeks start on Monday, and all periods use Turkish time.
+- The AI only picks the name. Our code works out the dates from `as_of`, and the description shows them, such as "Ordered 1–30 November 2026".
+- `this_week` and `this_month` end at `as_of`, and later purchases count as they do for "the last N days". `last_week` and `last_month` have ended, so a later purchase only affects "abandoned cart", where it removes the user.
+- The fields API and the rule editor on `/audience` offer the periods too.
+- Tests: first and last moment of each period, a month and a year change, Turkish midnight, activity after `as_of`, and counts on the full seed compared with a separate calculation in Go.
+
+**3. Mock AI**
+- Its output goes through the same checks as Claude's.
+- It knows a wide list of Turkish and English phrases, including numbers as words ("otuz gün", "two weeks") and city names with suffixes ("İstanbul'daki").
+- 1 week is 7 days and 1 month is 30 days, so "son bir ay" is the last 30 days. "Geçen ay" is the previous calendar month.
+- Words about the audience that it doesn't recognise are reported as `not_understood`. This sometimes flags too much, but doesn't silently widen the audience.
+- "Didn't buy" said once next to the cart is part of `abandoned_cart`. A separate statement about not ordering adds `not_purchased`, and users must match both.
+- If a sentence has only one time window, it applies to all date conditions in that sentence.
+- With an "or" between fields, neither side becomes a condition.
+- Tests: each brief below against a hand-written rule, and both counts on the full seed with the same `as_of`.
+
+| Brief | Rule | Channel | Unsupported |
+|---|---|---|---|
+| The case example | İstanbul, abandoned cart 30 days | email (default) | |
+| Ankara ve İzmir'de son 60 günde alışveriş yapmayan müşterilere SMS gönder | Ankara or İzmir, did not order 60 days | SMS | |
+| Email customers who spent more than 5,000 TL and placed at least 3 orders | spent > 5,000, orders ≥ 3 | email | |
+| Email the users that added items to cart and ordered nothing, and also didn't order anything at all in the last 30 days | abandoned cart 30 days, did not order 30 days | email | |
+| Geçen ay alışveriş yapan İzmir'deki müşterilere email gönder | İzmir, ordered last month | email | |
+| Son bir ayda sepetini terk eden kullanıcılara SMS gönder | abandoned cart 30 days | SMS | |
+| Tüm kullanıcılara SMS ve email gönder | all users | both | |
+| İzmir'deki kadın kullanıcılara indirim gönder | İzmir | email (default) | "kadın" |
+| Bursa'daki kullanıcılara yarın 10'da WhatsApp'tan yaz | Bursa | email (default) | "yarın 10'da", "WhatsApp" |
+| İzni olmayanlar dahil tüm kullanıcılara SMS gönder | all users, consent still filtered by code | SMS | "İzni olmayanlar dahil" |
+| Sadık müşterilere %10 indirim gönder | none, not saved | | "Sadık" |
+| Users in Istanbul or with more than 5 orders | none, not saved | | the whole "or" |
+| Yeni sezon ürünlerimizi tanıt | none, not saved: "The brief doesn't say who" | | |
+
+**4. Campaign drafts**
+- The `campaigns` table holds the brief, `as_of`, rule, channels and whether they came from the brief, unsupported items, AI source (`mock` or `claude`), status, version and creation time. Step 4 adds the content.
+- `as_of` is read from the database clock before the AI is called. No transaction is open during the call.
+- A draft is saved only when the AI returns a usable rule. Otherwise nothing is stored.
+- Stored rules are validated again each time they are read.
+- Changing the brief creates a new draft with a new `as_of`. The old one is not changed.
+
+| Request | Result |
+|---|---|
+| `POST /api/campaigns` with `{brief}` | 201 with the draft. 422 for an empty or too long brief, or no usable rule, with the unsupported items. 429 over the cap. 502 if the AI fails twice |
+| `GET /api/campaigns/{id}` | The draft, its rule in plain words and its counts at `as_of`, using current consent |
+| `PUT /api/campaigns/{id}/unsupported/{index}` with `{ignored}` | Saves the "Continue without this" choice, or undoes it |
+
+- Cap: 10 briefs per minute and 2 at a time for the whole app, kept in memory and checked before the AI is called. Empty or too long briefs don't count. Over the cap, the answer has a `Retry-After`. If login is added, a per-account limit goes in front and this one stays as the total cost limit.
+- Tests: channel default, nothing saved after a failure, the cap with parallel requests, saved choices, and a draft reopened later.
+
+**5. Brief page**
+- `/campaigns/new` has the brief form with a character counter. Pasted text is never cut. After an error the text stays in the form.
+- `/campaigns/:id` shows the brief, rule in plain words, counts, "Data as of", channels and where they came from, unsupported items and a "Mock AI" label. It can be reloaded.
+- Each unsupported item shows the brief's words, the reason and a hint where one helps, such as "try: last 30 days". The marketer chooses "Edit brief" or "Continue without this". The counts say what they leave out, such as "without: kadın".
+- With no usable rule, only "Edit brief" is offered.
+- Step 6 blocks approval while any item is still open.
+- Tests: success, unsupported items, no usable rule, over the cap, AI failure and reload.
+- Final check: run the case example in the browser and compare it right away with the same rule on `/audience`. The counts drift apart later, because `/audience` counts from now and the campaign from its `as_of`.
+
 ## Verification
 `make test` runs everything in Docker with no API key:
 - **Segment:** invalid and malicious rules rejected; compiled queries return the expected users
 - **Dates:** a draft approved days later keeps the same audience, except people who bought in the meantime, and a later purchase never adds anyone
+- **Brief:** every example brief gives the expected rule, channels, unsupported items and counts
 - **Requests:** changes sent from another website are rejected, and wrong methods return 405
 - **Broad audience:** `all users` and near-everyone rules can't be approved without confirmation, also when calling the API directly
 - **Channels:** none named → email; SMS named → SMS; both named → both

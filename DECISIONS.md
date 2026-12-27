@@ -53,3 +53,22 @@ Made while building step 2.
 - **Counting pauses while a condition is unfinished.** Counting only the finished conditions would show a larger audience than the rule on screen. The page says which condition to finish.
 - **Old counts stay visible, dimmed, while new ones load.** Clearing them would make the page jump on every edit. They are labelled "Updating…", and removed if the new count fails.
 - **"All users" is blocked while other conditions exist, not swapped in.** Removing the other conditions automatically would be quicker, but could widen the audience without the marketer noticing.
+
+## Brief to segment
+Decided before building step 3.
+
+- **Unsupported criteria can be fixed or knowingly skipped.** The marketer edits the brief or chooses "Continue without this" for each item. Only allowing edits would block someone who is fine without it, and a single button for all items is easy to click past.
+- **Everything we can't do is reported, not only audience criteria.** A send time or WhatsApp would otherwise be ignored without the marketer noticing.
+- **Unsupported text must be copied exactly from the brief.** The page shows it as the marketer's own words, so the AI must not be able to write its own message there. The trade-off is that a reworded quote costs a retry, and fails if it happens twice.
+- **Vague words are never turned into numbers.** "Loyal customers" or "recently" are reported with a hint. A default such as 30 days is quicker, but the marketer would not know we guessed.
+- **A brief without an audience is not "all users".** We ask who it is for and save nothing.
+- **Briefs have at most 500 characters.** The example has about 140. We considered 1,000 and 2,000, but start small and raise it if tests show it is too short. Longer briefs are rejected, because cutting them could drop a criterion.
+- **Briefs are capped for the whole app: 10 per minute and 2 at a time.** A valid but unusable brief still costs AI tokens, and there is no login to limit each person. With login, a per-account limit would go in front and this one would stay as the total cost limit. Disabling the button alone does not protect the API.
+- **"Didn't buy" next to the cart means since the cart add.** Someone who bought 20 days ago and filled a new cart yesterday should still get a reminder. On the test data the case example reaches 223 users this way, and 200 if any order in the 30 days excludes them.
+- **If the brief also says "no orders in the last 30 days", users must match both.** Using only the first part would ignore what was asked. Matching either one would reach 4,129 users instead of 676, many of whom never used the cart.
+- **"Last month" is a calendar month, "the last month" as in "son bir ay" is 30 days.** Treating both as 30 days needs no new code, but on the test data only 401 users are in both groups, out of 820 and 942. Reporting it as unsupported would reject normal language.
+- **Claude picks a period by name and our code works out the dates.** Like `days_ago`, this keeps calendar dates away from Claude. We support this and last week and month, with weeks from Monday in Turkish time.
+- **The mock AI reports audience words it doesn't know.** It only knows listed phrases, so "women in İzmir" could become everyone in İzmir. The trade-off is that it sometimes flags harmless words.
+- **A changed brief makes a new draft.** Replacing the old one would need protection against two tabs editing it. The trade-off is that unused drafts stay in the database.
+- **If the AI fails twice, nothing is saved.** The text stays in the form. Saving failed drafts would need extra states and cleanup.
+- **Two approved campaigns both send, even with the same brief.** Each one was approved by a person. "Never the same message twice" covers one campaign: repeated approvals, retries and several workers. Approval will warn when the same brief was approved recently, but not block it.
