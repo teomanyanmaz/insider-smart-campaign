@@ -192,7 +192,7 @@ func TestSuggestStopsWhenTheCallFails(t *testing.T) {
 }
 
 func TestEveryReasonHasAnExplanation(t *testing.T) {
-	for _, reason := range []Reason{ReasonUnknownField, ReasonNoExactValue, ReasonEitherOr, ReasonChannel,
+	for _, reason := range []Reason{ReasonUnknownField, ReasonNoExactValue, ReasonEitherOr, ReasonSeparateGroups, ReasonChannel,
 		ReasonTiming, ReasonConsent, ReasonNotUnderstood} {
 		if reason.Explain() == "" {
 			t.Errorf("%s has no explanation", reason)

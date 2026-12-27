@@ -1,9 +1,11 @@
 # Status
 
-Last updated: 2026-12-26. Deadline: 2026-12-30.
+Last updated: 2026-12-27. Deadline: 2026-12-30.
 
 ## Current state
 Step 2 done: a rule can be built by hand at `/audience` with live recipient counts. All tests pass.
+
+Step 3, part 3 (mock AI) done; next: campaign drafts.
 
 ## Done
 - Case brief read, open questions answered.

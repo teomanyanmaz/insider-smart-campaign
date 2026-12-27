@@ -272,10 +272,11 @@ Built in five parts, each reviewed and committed separately, with its tests.
 | `unknown_field` | "kadın", "Kadıköy" |
 | `no_exact_value` | "sadık müşteriler", "son zamanlarda", "bayramda", "Kasım 2025", an abandoned cart without a time window |
 | `either_or` | "in Istanbul or with more than 5 orders" |
+| `separate_groups` | "SMS to customers in İzmir. Email customers who ordered last month." |
 | `channel` | "WhatsApp" |
 | `timing` | "yarın 10'da" |
 | `consent` | "izni olmayanlar dahil" |
-| `not_understood` | anything else about the audience |
+| `not_understood` | anything else that could be about the audience |
 
 - Invalid output gets one retry with the errors included, then a clear error.
 - Tests use a fake AI that returns broken and malicious output.
@@ -306,7 +307,9 @@ Built in five parts, each reviewed and committed separately, with its tests.
 - Its output goes through the same checks as Claude's.
 - It knows a wide list of Turkish and English phrases, including numbers as words ("otuz gün", "two weeks") and city names with suffixes ("İstanbul'daki").
 - 1 week is 7 days and 1 month is 30 days, so "son bir ay" is the last 30 days. "Geçen ay" is the previous calendar month.
-- Words about the audience that it doesn't recognise are reported as `not_understood`. This sometimes flags too much, but doesn't silently widen the audience.
+- Every word it doesn't know is reported as `not_understood`, wherever it is, unless it is on a list of harmless words such as "samimi" or "short". This sometimes flags words about the message, such as "winter jackets".
+- A campaign has one audience and one message per channel. Two different groups in a brief, in one sentence or in several, are reported as `separate_groups` or `either_or`, and give no rule. Sentences that go on about the same group ("They…", "Sadece…", a list below "Hedef kitle:") are combined. "Sadece…" with its own discount or channel is a second group.
+- A count or amount with a time window before it in the same sentence is reported, because it isn't clear if the window covers it.
 - "Didn't buy" said once next to the cart is part of `abandoned_cart`. A separate statement about not ordering adds `not_purchased`, and users must match both.
 - If a sentence has only one time window, it applies to all date conditions in that sentence.
 - With an "or" between fields, neither side becomes a condition.
@@ -320,6 +323,8 @@ Built in five parts, each reviewed and committed separately, with its tests.
 | Email the users that added items to cart and ordered nothing, and also didn't order anything at all in the last 30 days | abandoned cart 30 days, did not order 30 days | email | |
 | Geçen ay alışveriş yapan İzmir'deki müşterilere email gönder | İzmir, ordered last month | email | |
 | Son bir ayda sepetini terk eden kullanıcılara SMS gönder | abandoned cart 30 days | SMS | |
+| Geçen yıl alışveriş yapıp bu yıl yapmayan müşterilere SMS gönder | ordered last year, did not order this year | SMS | |
+| Kasım'da sepetini terk eden kullanıcılara email gönder | abandoned cart in November | email | |
 | Tüm kullanıcılara SMS ve email gönder | all users | both | |
 | İzmir'deki kadın kullanıcılara indirim gönder | İzmir | email (default) | "kadın" |
 | Bursa'daki kullanıcılara yarın 10'da WhatsApp'tan yaz | Bursa | email (default) | "yarın 10'da", "WhatsApp" |
@@ -371,5 +376,7 @@ Built in five parts, each reviewed and committed separately, with its tests.
 - **Frontend:** component tests, plus one browser run of the full flow in a container
 
 `make eval` runs about 20 Turkish and English briefs, including injection and unsupported cases. It compares the resulting audience with the expected one and checks content rules. With the mock it only proves the pipeline works; real accuracy needs an API key.
+
+The set also includes the briefs that were hard for the mock, because Claude can make the same mistakes: two groups in one brief, "don't send to …" and other exclusions, a description after the message or in its own sentence ("… about our sale who are rich"), and a count with a time window before it. They are in `internal/llm/mock_test.go`.
 
 Manual check: fresh clone, no `.env`, `docker compose up`, then run the example brief to the finished dashboard.

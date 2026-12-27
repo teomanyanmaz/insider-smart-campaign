@@ -36,24 +36,27 @@ const (
 type Reason string
 
 const (
-	ReasonUnknownField  Reason = "unknown_field"
-	ReasonNoExactValue  Reason = "no_exact_value"
-	ReasonEitherOr      Reason = "either_or"
-	ReasonChannel       Reason = "channel"
-	ReasonTiming        Reason = "timing"
-	ReasonConsent       Reason = "consent"
-	ReasonNotUnderstood Reason = "not_understood"
+	ReasonUnknownField   Reason = "unknown_field"
+	ReasonNoExactValue   Reason = "no_exact_value"
+	ReasonEitherOr       Reason = "either_or"
+	ReasonSeparateGroups Reason = "separate_groups"
+	ReasonChannel        Reason = "channel"
+	ReasonTiming         Reason = "timing"
+	ReasonConsent        Reason = "consent"
+	ReasonNotUnderstood  Reason = "not_understood"
 )
 
 // The marketer reads these. The AI only picks the reason, never the words.
 var explanations = map[Reason]string{
-	ReasonUnknownField:  "We have no data about this, so the audience can't be filtered by it.",
-	ReasonNoExactValue:  "This needs an exact number or time window, such as \"in the last 30 days\" or \"at least 3 orders\".",
-	ReasonEitherOr:      "Users must match every condition, so \"or\" between different conditions isn't possible.",
-	ReasonChannel:       "Campaigns can only be sent by SMS or email.",
-	ReasonTiming:        "Campaigns are sent right after approval and can't be scheduled.",
-	ReasonConsent:       "Messages only go to users who gave consent for the channel. This can't be changed.",
-	ReasonNotUnderstood: "This part of the audience was not understood. Try describing it in another way.",
+	ReasonUnknownField:   "We have no data about this, so the audience can't be filtered by it.",
+	ReasonNoExactValue:   "This needs an exact number or time window, such as \"in the last 30 days\" or \"at least 3 orders\".",
+	ReasonEitherOr:       "Users must match every condition, so \"or\" between different conditions isn't possible.",
+	ReasonSeparateGroups: "A campaign has one audience and one message per channel. Make a separate campaign for each group.",
+	ReasonChannel:        "Campaigns can only be sent by SMS or email.",
+	ReasonTiming:         "Campaigns are sent right after approval and can't be scheduled.",
+	ReasonConsent:        "Messages only go to users who gave consent for the channel. This can't be changed.",
+	// The words can also be about the message, so this doesn't claim to know.
+	ReasonNotUnderstood: "This was not understood, so it does not affect the audience. If it describes who to reach, try other words.",
 }
 
 // Explain describes the reason for the marketer.
