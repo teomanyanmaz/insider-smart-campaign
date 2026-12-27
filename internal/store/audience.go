@@ -53,9 +53,9 @@ type Audience struct {
 func (s *Store) PreviewAudience(ctx context.Context, rule segment.Rule) (Audience, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*s.audienceTimeout)
 	defer cancel()
-	var asOf time.Time
-	if err := s.pool.QueryRow(ctx, "SELECT now()").Scan(&asOf); err != nil {
-		return Audience{}, fmt.Errorf("read database time: %w", err)
+	asOf, err := s.Now(ctx)
+	if err != nil {
+		return Audience{}, err
 	}
 	return s.CountAudience(ctx, rule, asOf)
 }

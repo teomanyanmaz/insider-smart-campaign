@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -210,6 +211,56 @@ func TestFieldListDoesNotMentionConsent(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(string(list)), "consent") {
 		t.Errorf("field list mentions consent: %s", list)
+	}
+}
+
+// Campaigns store rules as JSON, so nothing may change on the way.
+func TestRulesSurviveBeingStored(t *testing.T) {
+	values := map[Kind][]string{
+		KindCities:  {`["İstanbul"]`, `["Van", "Ağrı", "Muş"]`},
+		KindDaysAgo: {`{"days_ago": 1}`, `{"days_ago": 365}`},
+		KindNumber:  {`0`, `7`, `1000`},
+		KindTrue:    {`true`},
+	}
+	for _, p := range Periods {
+		values[KindPeriod] = append(values[KindPeriod], fmt.Sprintf(`{"period": %q}`, p.Name))
+	}
+	rules := []string{`{"conditions": [
+		{"field": "total_spent", "op": "lt", "value": 1000000},
+		{"field": "city", "op": "not_in", "value": ["İzmir"]},
+		{"field": "purchased", "op": "during", "value": {"period": "last_year"}},
+		{"field": "purchased", "op": "since", "value": {"days_ago": 30}},
+		{"field": "total_spent", "op": "gte", "value": 5}
+	]}`}
+	for _, field := range Fields {
+		for _, op := range field.Operators {
+			if len(values[op.Kind]) == 0 {
+				t.Errorf("no test value for kind %q", op.Kind)
+			}
+			for _, value := range values[op.Kind] {
+				rules = append(rules, one(field.Name, op.Name, value))
+			}
+		}
+	}
+	for _, input := range rules {
+		rule, err := Parse([]byte(input))
+		if err != nil {
+			t.Fatalf("Parse(%s) = %v", input, err)
+		}
+		stored, err := json.Marshal(rule)
+		if err != nil {
+			t.Errorf("Marshal(%s) = %v", input, err)
+			continue
+		}
+		if again, err := Parse(stored); err != nil || !reflect.DeepEqual(again, rule) {
+			t.Errorf("%s was stored as %s and read as %+v, %v", input, stored, again, err)
+		}
+	}
+}
+
+func TestAnUnparsedRuleIsNotStored(t *testing.T) {
+	if stored, err := json.Marshal(Rule{}); err == nil {
+		t.Errorf("an empty rule was stored as %s", stored)
 	}
 }
 

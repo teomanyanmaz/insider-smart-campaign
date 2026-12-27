@@ -17,12 +17,15 @@ type Pinger interface {
 }
 
 // New returns the handler for the API and the Vue app found in web.
-func New(db Pinger, audiences AudienceCounter, web fs.FS) http.Handler {
+func New(db Pinger, audiences AudienceCounter, campaigns Campaigns, web fs.FS) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", allow(http.MethodGet, http.HandlerFunc(handleHealth)))
 	mux.Handle("/readyz", allow(http.MethodGet, handleReady(db)))
 	mux.Handle("/api/segment/fields", allow(http.MethodGet, http.HandlerFunc(handleSegmentFields)))
 	mux.Handle("/api/segment/preview", allow(http.MethodPost, handleSegmentPreview(audiences)))
+	mux.Handle("/api/campaigns", allow(http.MethodPost, handleCreateCampaign(campaigns.Drafter)))
+	mux.Handle("/api/campaigns/{id}", allow(http.MethodGet, handleOpenCampaign(campaigns.Store)))
+	mux.Handle("/api/campaigns/{id}/unsupported/{index}", allow(http.MethodPut, handleSetIgnored(campaigns.Store)))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})

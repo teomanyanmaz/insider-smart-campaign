@@ -77,3 +77,7 @@ Decided before building step 3.
 - **A changed brief makes a new draft.** Replacing the old one would need protection against two tabs editing it. The trade-off is that unused drafts stay in the database.
 - **If the AI fails twice, nothing is saved.** The text stays in the form. Saving failed drafts would need extra states and cleanup.
 - **Two approved campaigns both send, even with the same brief.** Each one was approved by a person. "Never the same message twice" covers one campaign: repeated approvals, retries and several workers. Approval will warn when the same brief was approved recently, but not block it.
+- **"Don't send email" means SMS.** Email is the default, so a brief that only refuses email would have been sent by email. With two channels, refusing one leaves the other, so this is not a guess. If both are refused, the draft keeps the email default and the refusal is shown as unsupported.
+- **Reading a brief can take 30 seconds, including the retry.** Only two briefs run at once, so two hanging calls would block everyone. We considered 60 seconds, which is long for a small project. It is one constant and easy to raise.
+- **Saving a draft and counting its audience are separate requests.** With both in one, a slow count would look like a failed draft, and trying again would make a second one.
+- **"Continue without this" changes only that item in the database.** Saving the whole list again would let two open tabs undo each other's choices.

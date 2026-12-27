@@ -69,7 +69,7 @@ Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed 
 - Trade-off: someone who buys between approval and sending still gets the message, because the audience is fixed at approval.
 
 **Channels**
-- Claude lists only channels the brief names. SMS named → SMS. Both named → both. None named → our code defaults to email.
+- Claude lists only channels the brief names. SMS named → SMS. Both named → both. None named → our code defaults to email. If the brief only refuses email ("don't send email"), Claude lists SMS, the channel that is left. If it refuses both, Claude lists none and reports the refusal as `channel`.
 - When none is named, drafts are written for both channels but only email is selected. The case expects SMS and email content to stream, and its example brief names no channel, so email-only drafts would hide half the feature.
 - The UI shows whether the channel came from the brief or the default, and the marketer can change it before approval.
 
@@ -166,6 +166,7 @@ Each step is a thin slice through database, backend and UI. It ends with somethi
 
 **6. Approval** (27 Dec). *See: approve a campaign and its queued messages.*
 - Approval transaction, repeated-approval safety, over-limit blocking
+- Only a draft can be changed. After approval, any change, including "Continue without this", gets 409
 - Approval page with broad-audience confirmation, and a warning that doesn't block when the same brief was approved recently
 
 **7. Sending and basic dashboard** (28 Dec). *See: the full flow working from brief to sent.*
@@ -337,16 +338,20 @@ Built in five parts, each reviewed and committed separately, with its tests.
 - The `campaigns` table holds the brief, `as_of`, rule, channels and whether they came from the brief, unsupported items, AI source (`mock` or `claude`), status, version and creation time. Step 4 adds the content.
 - `as_of` is read from the database clock before the AI is called. No transaction is open during the call.
 - A draft is saved only when the AI returns a usable rule. Otherwise nothing is stored.
-- Stored rules are validated again each time they are read.
+- Stored rules are validated again each time they are read. If a rule is no longer valid, for example because a field was removed, the answer is a 500 that tells the marketer to create a new draft from the brief. The details only go to the log.
+- If the browser disconnects during the AI call, the call stops, nothing is saved and the slot is freed. The brief still counts toward the cap, because tokens may have been used.
 - Changing the brief creates a new draft with a new `as_of`. The old one is not changed.
 
 | Request | Result |
 |---|---|
-| `POST /api/campaigns` with `{brief}` | 201 with the draft. 422 for an empty or too long brief, or no usable rule, with the unsupported items. 429 over the cap. 502 if the AI fails twice |
+| `POST /api/campaigns` with `{brief}` | 201 with the draft. 422 for an empty or too long brief, or no usable rule, with the unsupported items. 429 over the cap. 502 if the AI gives two invalid answers, or a call fails or times out |
 | `GET /api/campaigns/{id}` | The draft, its rule in plain words and its counts at `as_of`, using current consent |
 | `PUT /api/campaigns/{id}/unsupported/{index}` with `{ignored}` | Saves the "Continue without this" choice, or undoes it |
 
-- Cap: 10 briefs per minute and 2 at a time for the whole app, kept in memory and checked before the AI is called. Empty or too long briefs don't count. Over the cap, the answer has a `Retry-After`. If login is added, a per-account limit goes in front and this one stays as the total cost limit.
+- `POST` and `PUT` return the draft without counts, so a slow count can't make a saved draft look failed. Only `GET` counts.
+- Reading one brief can take 30 seconds in total, including the retry, so hanging calls can't block other briefs for long. A failed or timed-out call is not retried.
+- Other answers: 400 for a malformed request, 413 over 64 KB, 404 for an unknown campaign or item, 503 when counting takes too long.
+- Cap: 10 briefs per minute and 2 at a time for the whole app, kept in memory and checked before the AI is called. Empty or too long briefs don't count. Over the cap, the answer has a `Retry-After`. When two briefs are already running it is always 5 seconds, because we can't know when one finishes. If login is added, a per-account limit goes in front and this one stays as the total cost limit.
 - Tests: channel default, nothing saved after a failure, the cap with parallel requests, saved choices, and a draft reopened later.
 
 **5. Brief page**

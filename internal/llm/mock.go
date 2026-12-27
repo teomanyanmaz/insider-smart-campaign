@@ -70,6 +70,7 @@ type reader struct {
 	conditions []condition
 	reports    []unsupported
 	channels   []campaign.Channel
+	refused    []match // "No SMS", without the ones that exclude people.
 	// consents are phrases such as "SMS izni olan", with the channel they name.
 	consents []match
 	groups   []group
@@ -431,10 +432,13 @@ func (r *reader) readCities(s *sentence) []cityCondition {
 
 func (r *reader) readChannels(s *sentence) {
 	for _, m := range r.takeAll(channelNot, s.span) {
+		m = r.withSecondChannel(s, m)
 		// "Customers without email" has no field, but "no SMS" is only a channel.
 		before := r.folded[s.start:m.start]
 		if withoutChannel.MatchString(m.text) && (peopleWithNo.MatchString(before) || m.text[0] == 'w' && userClause.MatchString(before)) {
 			s.report(m.span, campaign.ReasonUnknownField)
+		} else {
+			r.refused = append(r.refused, m)
 		}
 	}
 	for _, m := range r.takeAll(channels, s.span) {
@@ -817,6 +821,7 @@ func (r *reader) addCondition(c condition) {
 }
 
 func (r *reader) answer() answer {
+	r.useRefusals()
 	// Asking for users with consent changes nothing, unless it is the consent
 	// of a channel the campaign doesn't use.
 	named := r.channels

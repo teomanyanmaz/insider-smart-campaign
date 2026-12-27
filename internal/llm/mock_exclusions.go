@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"regexp"
 	"slices"
 
 	"insider-campaign/internal/campaign"
@@ -35,16 +36,50 @@ func (r *reader) readRefusals(s *sentence, cities []cityCondition) {
 		// "Müşterilere SMS gönderme, email gönder" only changes the channel.
 		if !otherInstead.MatchString(r.folded[m.end:s.end]) && r.namesPeople(s, covered, cities) {
 			s.refusals = append(s.refusals, refusal{m.span, sideBefore})
+		} else {
+			r.refused = append(r.refused, m)
 		}
 	}
 	for _, m := range r.takeAll(refusedEnglish, s.span) {
+		m = r.withSecondChannel(s, m)
 		covered := r.covered(s, m.span, sideAfter)
 		switch {
 		case whoBefore.MatchString(r.folded[s.start:m.start]):
 			s.report(m.span, campaign.ReasonNotUnderstood)
 		case r.namesPeople(s, covered, cities):
 			s.refusals = append(s.refusals, refusal{m.span, sideAfter})
+		default:
+			r.refused = append(r.refused, m)
 		}
+	}
+}
+
+// withSecondChannel adds the "and email" that ends a refusal.
+func (r *reader) withSecondChannel(s *sentence, m match) match {
+	if at := andRefused.FindStringSubmatchIndex(r.folded[m.end:s.end]); at != nil {
+		end := m.end + at[3]
+		m.text += r.folded[m.end:end]
+		m.end = end
+		r.use(m.span)
+	}
+	return m
+}
+
+// useRefusals picks SMS when the brief only says "no email", because the default
+// would be the channel it refused. With both refused there is nothing to pick.
+func (r *reader) useRefusals() {
+	refuses := func(name *regexp.Regexp) bool {
+		return slices.ContainsFunc(r.refused, func(m match) bool { return name.MatchString(m.text) })
+	}
+	if len(r.channels) > 0 || !refuses(emailName) {
+		return
+	}
+	if !refuses(smsName) {
+		r.channels = []campaign.Channel{campaign.ChannelSMS}
+		return
+	}
+	for _, m := range r.refused {
+		r.reports = append(r.reports, unsupported{Reason: campaign.ReasonChannel, at: m.span})
 	}
 }
 

@@ -422,18 +422,25 @@ const (
 	smsWord   = `(?:sms|kisa mesaj|text messages?)(?:'?(?:le|la|ler|leri|i|ile|ten|den))?`
 	emailWord = `(?:e-?posta|e-?mail|mail)(?:'?(?:s|le|la|yla|i|lar|ler|lari|leri|den|dan))?`
 	channel   = `(?:` + smsWord + `|` + emailWord + `)`
+	// What one "not" can refuse together. A comma or an English "and" often
+	// starts what to do instead: "not SMS, email customers in Izmir".
+	refusedInTurkish = `(?:` + channel + `(?:\s*/\s*| (?:veya|ya da|ve) ))*` + channel
+	refusedInEnglish = channel + `(?:(?:\s*/\s*| (?:or|nor) )(?:(?:by|via|an?|any) )*` + channel + `)*`
 )
 
 var (
 	channelNot = patterns(
-		channel+` (?:degil|olmadan|olmasin|haric|istemiyor(?:um|uz)|kullanma(?:yin|yalim)?)`,
-		`(?:not|no|without|except)(?: (?:by|via|an?|any))* `+channel)
+		refusedInTurkish+` (?:degil|olmadan|olmasin|haric|istemiyor(?:um|uz)|kullanma(?:yin|yalim)?)`,
+		`(?:not|no|without|except)(?: (?:by|via|an?|any))* `+refusedInEnglish)
 	// "SMS gönderme" refuses the channel, but "X'e SMS gönderme" excludes X.
-	refusedTurkish = patterns(channel + ` (?:gonderme|atma)(?:yin(?:iz)?|yelim|yalim)?`)
-	refusedEnglish = patterns(`(?:do not|don't|dont|never)(?: (?:send|want|use|write))?(?: (?:by|via|an?|any))* ` + channel)
-	otherInstead   = regexp.MustCompile(`^\s*,?\s*(?:(?:ama|sadece|yalnizca|onun yerine|yerine)\s+)?` + channel + `\s+(?:gonder|yolla|ilet|at)`)
-	whoBefore      = regexp.MustCompile(`\b(?:who|that|they|which)\s+$`)
-	channels       = patterns(`(?:` + channel + `(?:\s*[,/&]\s*| (?:or|veya|ya da|and|ve|ile) ))*` + channel)
+	refusedTurkish = patterns(refusedInTurkish + ` (?:gonderme|atma)(?:yin(?:iz)?|yelim|yalim)?`)
+	refusedEnglish = patterns(`(?:do not|don't|dont|never)(?: (?:send|want|use|write))?(?: (?:by|via|an?|any))* ` + refusedInEnglish)
+	// "Don't send SMS and email." refuses both, because nothing follows that
+	// could be emailed.
+	andRefused   = regexp.MustCompile(`^(\s+and\s+(?:(?:by|via|an?|any)\s+)*` + channel + `)\s*(?:$|[.,;!?])`)
+	otherInstead = regexp.MustCompile(`^\s*,?\s*(?:(?:ama|sadece|yalnizca|onun yerine|yerine)\s+)?` + channel + `\s+(?:gonder|yolla|ilet|at)`)
+	whoBefore    = regexp.MustCompile(`\b(?:who|that|they|which)\s+$`)
+	channels     = patterns(`(?:` + channel + `(?:\s*[,/&]\s*| (?:or|veya|ya da|and|ve|ile) ))*` + channel)
 	// "SMS subscribers" are people, not a channel to use. "Want to email
 	// customers" and "only email customers" are not.
 	channelPeople = patterns(

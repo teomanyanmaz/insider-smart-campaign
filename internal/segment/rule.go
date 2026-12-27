@@ -109,6 +109,46 @@ func Parse(data []byte) (Rule, error) {
 	return rule, nil
 }
 
+// MarshalJSON writes the rule in the format that Parse reads. An unparsed rule
+// is refused, so that it is never stored.
+func (r Rule) MarshalJSON() ([]byte, error) {
+	if len(r.conditions) == 0 {
+		return nil, errors.New("write segment rule: no conditions")
+	}
+	type output struct {
+		Field string `json:"field"`
+		Op    string `json:"op"`
+		Value any    `json:"value"`
+	}
+	conditions := make([]output, len(r.conditions))
+	for i, c := range r.conditions {
+		value, err := c.value()
+		if err != nil {
+			return nil, fmt.Errorf("write segment rule: %w", err)
+		}
+		conditions[i] = output{c.field, c.op, value}
+	}
+	return json.Marshal(map[string]any{"conditions": conditions})
+}
+
+func (c condition) value() (any, error) {
+	field, _ := findField(c.field)
+	operator, _ := field.findOperator(c.op)
+	switch operator.Kind {
+	case KindCities:
+		return c.cities, nil
+	case KindDaysAgo:
+		return map[string]int64{"days_ago": c.daysAgo}, nil
+	case KindPeriod:
+		return map[string]string{"period": c.period.Name}, nil
+	case KindNumber:
+		return c.number, nil
+	case KindTrue:
+		return true, nil
+	}
+	return nil, fmt.Errorf("unknown condition %q %q", c.field, c.op)
+}
+
 // parseCondition returns the problem in words for the marketer, or "" if the
 // condition is valid.
 func parseCondition(fieldName, op string, value jsontext.Value) (condition, string) {

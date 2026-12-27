@@ -34,7 +34,7 @@ func (f *fakeAudiences) PreviewAudience(context.Context, segment.Rule) (store.Au
 
 func preview(audiences AudienceCounter, body string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	New(fakeDB{}, audiences, fstest.MapFS{}).ServeHTTP(rec,
+	New(fakeDB{}, audiences, Campaigns{}, fstest.MapFS{}).ServeHTTP(rec,
 		httptest.NewRequest(http.MethodPost, "/api/segment/preview", strings.NewReader(body)))
 	return rec
 }
@@ -90,7 +90,7 @@ func TestSegmentPreviewStopsWaitingForABody(t *testing.T) {
 	normal := bodyTimeout
 	bodyTimeout = 50 * time.Millisecond
 	t.Cleanup(func() { bodyTimeout = normal })
-	server := httptest.NewServer(New(fakeDB{}, &fakeAudiences{}, fstest.MapFS{}))
+	server := httptest.NewServer(New(fakeDB{}, &fakeAudiences{}, Campaigns{}, fstest.MapFS{}))
 	t.Cleanup(server.Close)
 
 	conn, err := net.Dial("tcp", server.Listener.Addr().String())

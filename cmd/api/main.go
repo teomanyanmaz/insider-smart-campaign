@@ -13,7 +13,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"insider-campaign/internal/campaign"
 	"insider-campaign/internal/httpapi"
+	"insider-campaign/internal/llm"
 	"insider-campaign/internal/store"
 )
 
@@ -43,9 +45,11 @@ func run() error {
 	}
 	defer pool.Close()
 
+	db := store.New(pool)
+	campaigns := httpapi.Campaigns{Drafter: campaign.NewDrafter(llm.Mock{}, campaign.SourceMock, db), Store: db}
 	server := &http.Server{
 		Addr:              ":8080",
-		Handler:           httpapi.New(pool, store.New(pool), os.DirFS(webDir)),
+		Handler:           httpapi.New(pool, db, campaigns, os.DirFS(webDir)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
