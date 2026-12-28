@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"insider-campaign/internal/campaign"
 	"insider-campaign/internal/segment"
@@ -37,6 +38,21 @@ func TestApprove(t *testing.T) {
 			!strings.Contains(rec.Body.String(), `"status":"approved"`) || strings.Contains(rec.Body.String(), `"review"`) {
 			t.Errorf("approving gives %s\nbut opening gives %s", rec.Body, opened.Body)
 		}
+	}
+}
+
+func TestOnlyAnApprovedCampaignHasAnApprovalTime(t *testing.T) {
+	rule, err := segment.Parse([]byte(`{"conditions": [{"field": "all_users", "op": "is", "value": true}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeCampaigns{draft: campaign.Draft{NewDraft: campaign.NewDraft{Rule: rule}}}
+	if rec := sendTo(Campaigns{fake, fake, fake}, "GET", "/api/campaigns/7", ""); strings.Contains(rec.Body.String(), "approved_at") {
+		t.Errorf("a draft has an approval time: %s", rec.Body)
+	}
+	fake.audience.ApprovedAt = time.Date(2026, 12, 28, 13, 55, 0, 0, time.UTC)
+	if rec := sendTo(Campaigns{fake, fake, fake}, "GET", "/api/campaigns/7", ""); !strings.Contains(rec.Body.String(), `"approved_at":"2026-12-28T13:55:00Z"`) {
+		t.Errorf("no approval time in %s", rec.Body)
 	}
 }
 

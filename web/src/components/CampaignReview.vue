@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue'
 import type { Review } from '../api/campaign'
+import { count, countMessages } from '../campaign/format'
 
 const props = defineProps<{
   /** Undefined while it doesn't belong to the campaign on screen, or could not be loaded. */
@@ -21,16 +22,7 @@ const status = computed(() => {
   return length === 1 ? '1 thing blocks the approval.' : `${count(length)} things block the approval.`
 })
 
-const total = computed(() => {
-  if (!props.review) return ''
-  const { sms, email } = props.review.messages
-  const parts: string[] = []
-  if (sms > 0) parts.push(`${count(sms)} SMS`)
-  if (email > 0) parts.push(email === 1 ? '1 email' : `${count(email)} emails`)
-  if (parts.length < 2) return parts[0] ?? ''
-  return `${count(sms + email)} messages: ${parts.join(' and ')}`
-})
-const count = (n: number) => n.toLocaleString('en')
+const total = computed(() => (props.review ? countMessages(props.review.messages) : ''))
 
 function reload() {
   title.value?.focus() // The button that had the focus disappears.
@@ -49,7 +41,7 @@ function reload() {
       </ul>
       <p v-if="total" data-test="messages">This campaign would send {{ total }}.</p>
       <p v-if="review.confirm !== null" data-test="broad">
-        More than half of all users match, so you will have to type the number of messages to approve it.
+        More than half of all users match, so you have to type the number of messages to approve it.
       </p>
       <template v-if="review.infos.length > 0">
         <h3>Good to know</h3>
@@ -64,6 +56,7 @@ function reload() {
       </template>
       <p class="note">Only saved texts are checked.</p>
     </template>
+    <slot />
   </section>
 </template>
 

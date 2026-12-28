@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from 'vue'
 import type { PreviewResult } from '../api/segment'
+import { count, turkishTime } from '../campaign/format'
 
 const props = defineProps<{
   /** Why nothing is being counted, such as an unfinished condition. */
@@ -27,18 +28,12 @@ const status = computed(() => {
   return `${count(matched_users)} of ${count(total_users)} users match.`
 })
 
-// Always Turkish time, like the calendar periods in the rule.
-const dateTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Istanbul' })
-const asOf = computed(() => (audience.value ? dateTime.format(new Date(audience.value.as_of)) : ''))
+const asOf = computed(() => (audience.value ? turkishTime(audience.value.as_of) : ''))
 
 function retry() {
   // The button that had the focus disappears.
   title.value?.focus()
   emit('retry')
-}
-
-function count(n: number): string {
-  return n.toLocaleString('en')
 }
 </script>
 

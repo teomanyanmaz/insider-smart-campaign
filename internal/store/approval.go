@@ -89,8 +89,8 @@ func saveMessages(ctx context.Context, tx pgx.Tx, id int64, messages []campaign.
 // give the people of today, and those are not the ones who get it.
 func (s *Store) approvedAudience(ctx context.Context, draft campaign.Draft) (MeasuredAudience, error) {
 	measured := MeasuredAudience{Audience: Audience{AsOf: draft.AsOf}}
-	err := s.pool.QueryRow(ctx, "SELECT approved_total_users, approved_matched_users FROM campaigns WHERE id = $1", draft.ID).
-		Scan(&measured.TotalUsers, &measured.MatchedUsers)
+	err := s.pool.QueryRow(ctx, "SELECT approved_at, approved_total_users, approved_matched_users FROM campaigns WHERE id = $1", draft.ID).
+		Scan(&measured.ApprovedAt, &measured.TotalUsers, &measured.MatchedUsers)
 	if err != nil {
 		return MeasuredAudience{}, fmt.Errorf("read approved numbers: %w", err)
 	}

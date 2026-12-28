@@ -474,8 +474,11 @@ Approved on 2026-12-28. Built in four parts, each reviewed and committed separat
 | `GET /api/campaigns/{id}/messages?after=` | 50 messages at a time, with masked addresses, and `next` for the next page |
 
 **6d. Page**
-- The approve button, the typed number, and the approved campaign with its messages.
-- Approving is off while texts are unsaved or the AI is writing.
+- One click approves, without an extra pop-up. The button shows the number, such as "Approve 320 messages", with a note that this is final.
+- A broad audience has a field for the number first. It accepts 7361, 7,361 and 7.361, and is emptied when the campaign or its audience changes.
+- The button is off, with the reason next to it, while something blocks the approval, texts are unsaved, something is being saved, the AI is writing, or the check is running.
+- After a refused approval the page says that nothing was approved and checks again. After a lost answer it loads the campaign again, which shows whether it was approved.
+- An approved campaign shows when it was approved (`approved_at` in the API), its fixed numbers under "Who it reaches", and its messages. The messages come 50 at a time with "Show more": channel, masked address, status and text, with email texts folded.
 
 ## Verification
 `make test` runs everything in Docker with no API key:

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 import { setChannels, type Campaign, type Channel } from '../api/campaign'
 
 const props = defineProps<{
@@ -7,13 +7,14 @@ const props = defineProps<{
   /** True while the texts are written or saved, because both change the campaign. */
   locked: boolean
 }>()
-const emit = defineEmits<{ changed: [campaign: Campaign]; reload: []; failed: [] }>()
+const emit = defineEmits<{ changed: [campaign: Campaign]; reload: []; failed: []; saving: [now: boolean] }>()
 
 const options: { channel: Channel; label: string }[] = [
   { channel: 'sms', label: 'SMS' },
   { channel: 'email', label: 'Email' },
 ]
 const saving = ref(false)
+watch(saving, (now) => emit('saving', now))
 const problem = ref('')
 const page = new AbortController()
 

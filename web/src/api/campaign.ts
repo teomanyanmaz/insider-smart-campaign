@@ -1,4 +1,4 @@
-// Types match campaign.go and stream.go in internal/httpapi, internal/content/check.go, and draft.go
+// Types match campaign.go, approval.go and stream.go in internal/httpapi, internal/content/check.go, and draft.go
 // and suggestion.go in internal/campaign.
 import { isBoolean, isCount, isListOf, isObject, isString, isTime, readBody } from './check'
 import { readEvents } from './events'
@@ -7,6 +7,7 @@ const channels = ['sms', 'email'] as const
 const channelsSources = ['brief', 'default', 'marketer'] as const
 const sources = ['mock', 'claude'] as const
 const statuses = ['draft', 'approved'] as const
+const messageStatuses = ['queued'] as const
 const textFields = ['sms', 'subject', 'body', 'first_name_fallback'] as const
 const reasons = [
   'unknown_field', 'no_exact_value', 'either_or', 'separate_groups', 'channel', 'timing', 'consent', 'not_understood',
@@ -16,6 +17,7 @@ export type Channel = (typeof channels)[number]
 export type ChannelsSource = (typeof channelsSources)[number]
 export type Source = (typeof sources)[number]
 export type Status = (typeof statuses)[number]
+export type MessageStatus = (typeof messageStatuses)[number]
 export type TextField = (typeof textFields)[number]
 export type Reason = (typeof reasons)[number]
 
@@ -78,6 +80,26 @@ export interface OpenedCampaign extends Campaign {
   lengths: { sms: Length; sms_parts: number; subject: Length }
   /** Always there for a draft, and never once it is approved. */
   review?: Review
+  /** Missing for a draft. */
+  approved_at?: string
+}
+
+/** What the marketer saw when approving. `confirmed` is the number typed for a broad audience. */
+export interface Approval {
+  version: number
+  fingerprint: string
+  confirmed: number | null
+}
+
+/** One text for one person. The server hides most of the address. */
+export interface Message {
+  id: string
+  channel: Channel
+  address: string
+  /** Empty for an SMS. */
+  subject: string
+  body: string
+  status: MessageStatus
 }
 
 /** What to know before approving. Only an empty `blockers` lets the campaign be approved. */
@@ -120,6 +142,15 @@ export type WriteResult =
   | { status: 'ok'; campaign: Campaign }
   | { status: 'failed'; message: string; reload: boolean }
 
+export type ApproveResult =
+  | { status: 'ok'; campaign: OpenedCampaign }
+  | { status: 'failed'; message: string }
+
+/** `next` is where the next page starts, or null on the last one. */
+export type MessagesResult =
+  | { status: 'ok'; messages: Message[]; next: string | null }
+  | { status: 'failed'; message: string }
+
 /** Shows the texts while the AI writes them. */
 export interface WriteProgress {
   /** An attempt begins. What was shown before is no longer valid. */
@@ -132,6 +163,7 @@ const CREATE_TIMEOUT_MS = 50_000
 const OPEN_TIMEOUT_MS = 15_000
 const SAVE_TIMEOUT_MS = 10_000
 const WRITE_TIMEOUT_MS = 80_000
+const APPROVE_TIMEOUT_MS = 15_000
 
 /** Never throws. An aborted request also returns "failed", so callers check their signal. */
 export async function createCampaign(brief: string, signal: AbortSignal): Promise<CreateResult> {
@@ -223,6 +255,45 @@ export async function setChannels(
   if (answer.response.status === 200 && isCampaign(answer.body)) return { status: 'ok', campaign: answer.body }
   if (answer.response.status === 409) return { status: saysApproved(answer.body) ? 'approved' : 'changed' }
   return failed('This choice could not be saved. Try again.')
+}
+
+/**
+ * Never throws, like createCampaign. Approving the same version twice is safe. After "failed" the
+ * campaign may still be approved, when only the answer got lost, so callers open it again.
+ */
+export async function approveCampaign(id: number, approval: Approval, signal: AbortSignal): Promise<ApproveResult> {
+  const answer = await request('POST', `${campaignPath(id)}/approval`, approval, signal, APPROVE_TIMEOUT_MS)
+  if (!answer) return failed('The server did not answer. If this campaign is still a draft, try again.')
+  const { response, body } = answer
+  if (response.status === 200 && isOpenedCampaign(body)) return { status: 'ok', campaign: body }
+  if (response.status === 503) {
+    return failed('The database took too long. If this campaign is still a draft, try again.')
+  }
+  switch (isObject(body) ? body.code : undefined) {
+    case 'changed':
+      return failed('This campaign was changed in another tab, so nothing was approved. Check it again, then approve it.')
+    case 'review_changed':
+      return failed('The audience or a warning changed, so nothing was approved. Check the numbers again, then approve it.')
+    case 'blocked':
+      return failed('Something blocks the approval, so nothing was approved.')
+    case 'confirm':
+      return failed('That is not the number of messages, so nothing was approved.')
+    case 'approved':
+      return failed('This campaign was already approved in another tab.')
+  }
+  return failed('This campaign could not be approved. Try again.')
+}
+
+/** Never throws, like createCampaign. `after` is the `next` of the page before. */
+export async function openMessages(id: number, after: string | null, signal: AbortSignal): Promise<MessagesResult> {
+  const place = after === null ? '' : `?after=${encodeURIComponent(after)}`
+  const answer = await request('GET', `${campaignPath(id)}/messages${place}`, undefined, signal, OPEN_TIMEOUT_MS)
+  const body = answer?.body
+  if (answer?.response.status === 200 && isObject(body) && isListOf(body.messages, isMessage) &&
+    (body.next === null || isString(body.next))) {
+    return { status: 'ok', messages: body.messages, next: body.next }
+  }
+  return failed('The messages could not be loaded. They are saved, so try again.')
 }
 
 /**
@@ -323,6 +394,7 @@ const isChannel = isOneOf(channels)
 const isChannelsSource = isOneOf(channelsSources)
 const isSource = isOneOf(sources)
 const isStatus = isOneOf(statuses)
+const isMessageStatus = isOneOf(messageStatuses)
 const isReason = isOneOf(reasons)
 const isTextField = isOneOf(textFields)
 
@@ -394,7 +466,20 @@ function isOpenedCampaign(value: unknown): value is OpenedCampaign {
     isLength(value.lengths.sms) &&
     isCount(value.lengths.sms_parts) &&
     isLength(value.lengths.subject) &&
-    ('review' in value ? isReview(value.review) : value.status === 'approved')
+    ('review' in value ? isReview(value.review) : value.status === 'approved') &&
+    (!('approved_at' in value) || isTime(value.approved_at))
+  )
+}
+
+function isMessage(value: unknown): value is Message {
+  return (
+    isObject(value) &&
+    isString(value.id) &&
+    isChannel(value.channel) &&
+    isString(value.address) &&
+    isString(value.subject) &&
+    isString(value.body) &&
+    isMessageStatus(value.status)
   )
 }
 

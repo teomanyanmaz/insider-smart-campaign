@@ -3,9 +3,9 @@
 Last updated: 2026-12-28. Deadline: 2026-12-30.
 
 ## Current state
-Step 4 done: both texts stream into the campaign page and can be edited, checked and saved. Channels can be changed. All tests pass.
+Step 6 done: a campaign can be approved on its page, which fixes its audience and queues its messages. Nothing is sent yet. All tests pass.
 
-Next: step 6, approval.
+Next: step 7, sending and basic dashboard.
 
 ## Done
 - Case brief read, open questions answered.
@@ -15,11 +15,11 @@ Next: step 6, approval.
 - Step 2: Audience, no AI yet (groundwork, migrations and seed, segment rules, rule editor).
 - Step 3: Brief to segment (mock AI).
 - Step 4: Content (mock AI).
+- Step 6: Approval.
 
 ## Next
 In this order. Step 5 was moved and keeps its number.
 
-- Step 6: Approval
 - Step 7: Sending and basic dashboard
 - Step 8: Reliability
 - Step 5: Claude and evals

@@ -6,7 +6,10 @@ import {
 } from '../api/campaign'
 import type { PreviewResult } from '../api/segment'
 import { sameTexts } from '../campaign/text'
+import { turkishTime } from '../campaign/format'
 import AudienceCounts from '../components/AudienceCounts.vue'
+import CampaignApproval from '../components/CampaignApproval.vue'
+import CampaignMessages from '../components/CampaignMessages.vue'
 import CampaignReview from '../components/CampaignReview.vue'
 import CampaignTexts from '../components/CampaignTexts.vue'
 import UnsupportedPart from '../components/UnsupportedPart.vue'
@@ -26,13 +29,14 @@ const writeNow = ref(false)
 let requests = new AbortController()
 let measuring = new AbortController()
 const isMeasuring = ref(false)
-const isWriting = ref(false)
+const textsState = ref<'writing' | 'saving' | 'unsaved'>()
+const isWriting = computed(() => textsState.value === 'writing')
 
 async function load() {
   requests.abort()
   measuring.abort()
   isMeasuring.value = false
-  isWriting.value = false
+  textsState.value = undefined
   const mine = new AbortController()
   requests = mine
   campaign.value = undefined
@@ -75,8 +79,10 @@ async function measure() {
 // An older version is a late answer, and would undo a newer change on screen.
 const isNewer = (answer: Campaign) => !!campaign.value && answer.version >= campaign.value.version
 
-function show(answer: Campaign) {
+function show(answer: Campaign | OpenedCampaign) {
   if (!campaign.value || !isNewer(answer)) return
+  // Another tab approved it. The counts on screen are the draft's, but this answer has the fixed ones.
+  if (answer.status === 'approved' && 'audience' in answer) return showApproved(answer)
   const { audience, lengths } = campaign.value
   // Every change can change what blocks the approval, so the old review never stays.
   campaign.value = { ...answer, audience, lengths, review: undefined }
@@ -87,6 +93,20 @@ function show(answer: Campaign) {
 const review = computed(() =>
   isMeasuring.value || isWriting.value || measuringFailed.value ? undefined : campaign.value?.review,
 )
+
+const waiting = computed(() => {
+  if (isWriting.value) return 'Wait until the AI has finished writing.'
+  if (textsState.value === 'saving' || saving.value.size > 0) return 'Wait until your changes are saved.'
+  return textsState.value === 'unsaved' ? 'Save or undo your text changes first.' : undefined
+})
+
+function showApproved(answer: OpenedCampaign) {
+  measuring.abort() // Its answer would be about the draft.
+  isMeasuring.value = false
+  measuringFailed.value = false
+  measured.value = answer.texts
+  campaign.value = answer
+}
 
 /** After a failed save. It may have worked when only its answer got lost, so the review may be old. */
 function forgetReview() {
@@ -174,7 +194,12 @@ onUnmounted(() => {
 
 <template>
   <h1 ref="title" tabindex="-1">{{ approved ? 'Approved campaign' : 'Campaign draft' }}</h1>
-  <p v-if="approved">This campaign can’t be changed any more.</p>
+  <p v-if="approved">
+    <template v-if="campaign?.approved_at">
+      Approved on <time :datetime="campaign.approved_at">{{ turkishTime(campaign.approved_at) }}</time> (Turkish time).
+    </template>
+    This campaign can’t be changed any more.
+  </p>
   <div v-if="failure" role="alert">
     <p class="problem">{{ failure.message }}</p>
     <div class="actions">
@@ -236,18 +261,22 @@ onUnmounted(() => {
     <CampaignTexts
       :key="campaign.id" :campaign="campaign" :lengths="lengths" :measuring-failed="measuringFailed"
       :write-now="writeNow" @changed="show" @reload="measure" @failed="forgetReview"
-      @writing="isWriting = $event"
+      @state="textsState = $event"
     />
 
-    <!-- Counted live, so after the approval these would not be the people who get the messages. -->
-    <AudienceCounts v-if="!approved" :result="counts" :updating="false">
+    <AudienceCounts :result="counts" :updating="false">
       <p v-if="leftOut" class="left-out" data-test="left-out">Counted without: {{ leftOut }}</p>
-      <p class="note">New orders and consent changes can still change these numbers.</p>
+      <p v-if="approved" class="note">Counted when the campaign was approved. These numbers don’t change any more.</p>
+      <p v-else class="note">New orders and consent changes can still change these numbers.</p>
     </AudienceCounts>
 
-    <CampaignReview
-      v-if="!approved" :review="review" :checking="isMeasuring" :writing="isWriting" @reload="measure"
-    />
+    <CampaignMessages v-if="approved" :key="campaign.id" :campaign-id="campaign.id" :totals="campaign.audience.recipients" />
+    <CampaignReview v-else :review="review" :checking="isMeasuring" :writing="isWriting" @reload="measure">
+      <CampaignApproval
+        :key="campaign.id" :campaign="{ ...campaign, review }" :checking="isMeasuring" :waiting="waiting"
+        @approved="showApproved" @failed="measure"
+      />
+    </CampaignReview>
   </div>
 </template>
 

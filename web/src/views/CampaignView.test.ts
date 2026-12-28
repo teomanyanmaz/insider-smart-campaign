@@ -132,12 +132,16 @@ test.each([
   expect(page.text()).toContain('1 of 2 still open.')
 })
 
-test('an approved campaign shows no live counts and no choices', async () => {
-  stubServer(() => reply(200, opened({ status: 'approved', unsupported: [item('a', 'unknown_field', true)] })))
+test('an approved campaign shows its fixed numbers and no choices', async () => {
+  stubServer(() => reply(200, opened({
+    status: 'approved', approved_at: '2026-12-31T21:30:00Z', unsupported: [item('a', 'unknown_field', true)],
+  })))
   const page = await visit('/campaigns/7')
   expect(page.get('h1').text()).toBe('Approved campaign')
   expect(page.text()).toContain('can’t be changed any more')
-  expect(page.find('[data-test=audience]').exists()).toBe(false)
+  expect(page.text()).toMatch(/Approved on 1 Jan 2027,? 00:30 \(Turkish time\)/)
+  expect(page.get('[data-test=audience]').text()).toContain('These numbers don’t change any more.')
+  expect(page.get('[data-test=audience]').text()).not.toContain('can still change')
   expect(parts(page)[0]!.text()).toContain('Continuing without this.')
   expect(parts(page)[0]!.find('button').exists()).toBe(false)
 })

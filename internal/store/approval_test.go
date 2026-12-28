@@ -125,6 +125,10 @@ func TestApprovalSavesTheMessagesAndFixesTheNumbers(t *testing.T) {
 		SMSLength:     content.Length{Limit: 160, Recipients: 2, Longest: "Merhaba dostum"},
 		SubjectLength: content.Length{Limit: 80, Recipients: 2, Longest: "Muhammed, sepetin"},
 		SMSParts:      1,
+		ApprovedAt:    audience.ApprovedAt,
+	}
+	if time.Since(audience.ApprovedAt).Abs() > time.Minute {
+		t.Errorf("approved at %v, want now", audience.ApprovedAt)
 	}
 	if !reflect.DeepEqual(audience, numbers) {
 		t.Errorf("got %+v\nwant %+v", audience, numbers)
@@ -219,6 +223,7 @@ func TestApprovedNumbersOfAChannelWithoutMessages(t *testing.T) {
 			Audience:      Audience{AsOf: draft.AsOf, TotalUsers: 4, MatchedUsers: 2, Email: 2},
 			SMSLength:     content.Length{Limit: 160, Longest: "Merhaba dostum"},
 			SubjectLength: content.Length{Limit: 80, Recipients: 2, Longest: "Ada, sepetin"},
+			ApprovedAt:    got.ApprovedAt,
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %+v\nwant %+v", name, got, want)

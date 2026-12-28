@@ -13,6 +13,8 @@ import CampaignTextField from './CampaignTextField.vue'
 import ChannelChoice from './ChannelChoice.vue'
 import LostEdits from './LostEdits.vue'
 
+type TextsState = 'writing' | 'saving' | 'unsaved'
+
 const props = defineProps<{
   campaign: Campaign
   /** Measured with everyone's name. Undefined while they don't fit the saved texts. */
@@ -23,11 +25,12 @@ const props = defineProps<{
   writeNow: boolean
 }>()
 const emit = defineEmits<{
-  changed: [campaign: Campaign]
+  changed: [campaign: Campaign | OpenedCampaign]
   reload: []
   /** A save failed, or only its answer got lost. */
   failed: []
-  writing: [now: boolean]
+  /** What the campaign can't be approved with. Undefined when everything is saved. */
+  state: [now: TextsState | undefined]
 }>()
 const title = useTemplateRef<HTMLHeadingElement>('title')
 const page = new AbortController()
@@ -56,10 +59,16 @@ const texts = computed(() =>
 )
 
 const writing = computed(() => streamed.value !== undefined && !approved.value)
-watch(writing, (now) => emit('writing', now))
 const saving = ref(false)
+const savingChannels = ref(false)
 const busy = computed(() => writing.value || saving.value)
 const locked = computed(() => busy.value || approved.value)
+const state = computed(() => {
+  if (writing.value) return 'writing'
+  if (saving.value || savingChannels.value) return 'saving'
+  return unsaved.value ? 'unsaved' : undefined
+})
+watch(state, (now) => emit('state', now))
 const conflict = ref(false)
 const problem = ref('')
 const news = ref('')
@@ -273,7 +282,7 @@ onUnmounted(() => {
     <LostEdits v-if="lost.length > 0 && edited" :texts="edited.texts" :fields="lost" @discard="discard" />
     <ChannelChoice
       v-if="!approved" :campaign="campaign" :locked="busy" @changed="emit('changed', $event)" @reload="emit('reload')"
-      @failed="emit('failed')"
+      @failed="emit('failed')" @saving="savingChannels = $event"
     />
 
     <div v-if="missing.length > 0 && !writing && !approved" class="actions">

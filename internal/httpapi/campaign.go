@@ -95,6 +95,8 @@ type openedCampaign struct {
 	Audience campaignAudience `json:"audience"`
 	Lengths  lengthsResponse  `json:"lengths"`
 	Review   *reviewResponse  `json:"review,omitempty"` // Only for a draft.
+	// ApprovedAt is missing for a draft.
+	ApprovedAt time.Time `json:"approved_at,omitzero"`
 }
 
 type reviewResponse struct {
@@ -234,6 +236,7 @@ func newOpenedCampaign(draft campaign.Draft, audience store.MeasuredAudience) op
 			SMSParts: audience.SMSParts,
 			Subject:  lengthResponse(audience.SubjectLength),
 		},
+		ApprovedAt: audience.ApprovedAt,
 	}
 	if audience.Review != nil {
 		opened.Review = newReviewResponse(*audience.Review)

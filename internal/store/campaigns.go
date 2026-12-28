@@ -81,7 +81,8 @@ func (s *Store) ReadDraft(ctx context.Context, id int64) (campaign.Draft, error)
 type MeasuredAudience struct {
 	Audience
 	SMSLength, SubjectLength content.Length
-	SMSParts                 int // The most parts anyone gets.
+	SMSParts                 int       // The most parts anyone gets.
+	ApprovedAt               time.Time // Zero for a draft.
 	// Review is nil once the campaign is approved, because it only helps to decide that.
 	Review *campaign.Review
 }

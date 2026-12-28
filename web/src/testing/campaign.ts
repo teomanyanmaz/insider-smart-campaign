@@ -61,11 +61,17 @@ export interface Sent {
   signal: AbortSignal
 }
 
-/** Replaces the server. It ignores the abort signal, so late answers really arrive. */
-export function stubServer(answer: (call: string, body: unknown) => Response | Promise<Response>): Sent[] {
+/**
+ * Replaces the server. It ignores the abort signal, so late answers really arrive. Every approved
+ * campaign loads its messages. Tests about something else get an empty list, which isn't recorded.
+ */
+export function stubServer(
+  answer: (call: string, body: unknown) => Response | Promise<Response>, answersMessages = false,
+): Sent[] {
   const sent: Sent[] = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     const call = `${init.method} ${url}`
+    if (!answersMessages && /^GET .*\/messages$/.test(call)) return reply(200, { messages: [], next: null })
     const body: unknown = init.body === undefined ? undefined : JSON.parse(String(init.body))
     sent.push({ call, body, signal: init.signal! })
     return answer(call, body)
