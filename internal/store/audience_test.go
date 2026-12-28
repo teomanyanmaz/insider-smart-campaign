@@ -1,15 +1,18 @@
 package store
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"insider-campaign/internal/content"
 	"insider-campaign/internal/seed"
 	"insider-campaign/internal/segment"
 )
@@ -365,6 +368,73 @@ func TestReachNeedsConsentAndAnAddress(t *testing.T) {
 	check("after consent is withdrawn", Audience{AsOf: asOf, TotalUsers: 5, MatchedUsers: 5, SMS: 2, Email: 3})
 }
 
+func TestRecipientNames(t *testing.T) {
+	named := func(name, city string, sms, email bool) func(*seed.User) {
+		return func(u *seed.User) { u.FirstName, u.City, u.SMSConsent, u.EmailConsent = name, city, sms, email }
+	}
+	db := New(addUsers(t, []seed.User{
+		customer(1, named("Can", "Van", true, true)),
+		customer(2, named("Can", "Van", false, true)),
+		customer(3, named("", "Van", true, false)),
+		customer(4, named("No consent", "Van", false, false)),
+		customer(5, named("Other city", "İzmir", true, true)),
+		customer(6, func(u *seed.User) { u.FirstName, u.Phone, u.Email = "No address", "", "" }),
+		customer(7, func(u *seed.User) { u.FirstName, u.CreatedAt = "Too new", asOf.Add(time.Second) }),
+	}))
+	got, err := db.RecipientNames(t.Context(), parse(t, rule("city", "in", `["Van"]`)), asOf)
+	want := []content.Name{{FirstName: "", SMS: 1}, {FirstName: "Can", SMS: 1, Email: 2}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("got %+v, %v, want %+v", got, err, want)
+	}
+}
+
+// The case example on the full seed, compared with a separate calculation in Go.
+func TestLengthsOnTheFullSeed(t *testing.T) {
+	users := seed.Users(asOf)
+	db := New(addUsers(t, users))
+	texts := content.Texts{SMS: content.Variable + strings.Repeat("ş", 154), Email: content.Email{Subject: content.Variable}, Fallback: "değerli müşterimiz"}
+	for _, tt := range []struct {
+		rule    string
+		matches func(seed.User) bool
+	}{
+		{`{"conditions": [{"field": "city", "op": "in", "value": ["İstanbul"]}, {"field": "abandoned_cart", "op": "since", "value": {"days_ago": 30}}]}`,
+			func(u seed.User) bool { return u.City == "İstanbul" && abandoned(u, 30) }},
+		{rule("city", "in", `["Ankara"]`), func(u seed.User) bool { return u.City == "Ankara" }},
+	} {
+		var recipients, tooLong, emails int
+		for _, u := range users {
+			if !tt.matches(u) {
+				continue
+			}
+			if u.EmailConsent && u.Email != "" {
+				emails++
+			}
+			if u.SMSConsent && u.Phone != "" {
+				recipients++
+				if name := cmp.Or(u.FirstName, texts.Fallback); 154+len([]rune(name)) > content.MaxSMSLength {
+					tooLong++
+				}
+			}
+		}
+		if tooLong == 0 || tooLong == recipients {
+			t.Fatalf("%s: %d of %d are too long, which proves nothing", tt.rule, tooLong, recipients)
+		}
+		names, err := db.RecipientNames(t.Context(), parse(t, tt.rule), asOf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sms, subject := texts.Measure(names)
+		if sms.Recipients != recipients || sms.TooLong != tooLong || subject.Recipients != emails {
+			t.Errorf("%s: %d of %d SMS too long and %d emails, want %d of %d and %d",
+				tt.rule, sms.TooLong, sms.Recipients, subject.Recipients, tooLong, recipients, emails)
+		}
+		audience, err := db.CountAudience(t.Context(), parse(t, tt.rule), asOf)
+		if err != nil || audience.SMS != sms.Recipients || audience.Email != subject.Recipients {
+			t.Errorf("%s: the names don't add up to the audience %+v, %v", tt.rule, audience, err)
+		}
+	}
+}
+
 func TestPreviewUsesTheDatabaseTime(t *testing.T) {
 	pool := addUsers(t, []seed.User{customer(1, func(u *seed.User) { u.CreatedAt = time.Now().Add(-day) })})
 	var before, after time.Time
@@ -390,6 +460,9 @@ func TestSlowCountIsStopped(t *testing.T) {
 	err := pgx.BeginFunc(t.Context(), pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(t.Context(), "LOCK TABLE users"); err != nil {
 			return err
+		}
+		if _, err := db.RecipientNames(t.Context(), parse(t, rule("all_users", "is", `true`)), asOf); !errors.Is(err, ErrTooSlow) {
+			t.Errorf("names: err = %v, want ErrTooSlow", err)
 		}
 		_, err := db.CountAudience(t.Context(), parse(t, rule("all_users", "is", `true`)), asOf)
 		return err

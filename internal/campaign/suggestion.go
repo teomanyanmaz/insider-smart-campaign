@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"insider-campaign/internal/content"
 	"insider-campaign/internal/segment"
 )
 
@@ -167,7 +168,7 @@ func parseOutput(data []byte, brief string) (Suggestion, []string) {
 	}
 	words := oneLine(brief)
 	for i, item := range output.Unsupported {
-		text := oneLine(cleanText(item.Text))
+		text := oneLine(content.Plain(item.Text))
 		switch {
 		case text == "":
 			add("unsupported item %d: text is empty", i+1)

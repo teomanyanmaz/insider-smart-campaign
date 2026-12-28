@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"insider-campaign/internal/content"
 	"insider-campaign/internal/segment"
 )
 
@@ -67,11 +68,7 @@ func (s *Store) CountAudience(ctx context.Context, rule segment.Rule, asOf time.
 		return Audience{}, err
 	}
 	audience := Audience{AsOf: asOf}
-	err = pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		limit := strconv.FormatInt(s.audienceTimeout.Milliseconds(), 10)
-		if _, err := tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true)", limit); err != nil {
-			return err
-		}
+	err = s.readAudience(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 SELECT (SELECT count(*) FROM users WHERE created_at <= $1),
        count(*),
@@ -80,11 +77,54 @@ SELECT (SELECT count(*) FROM users WHERE created_at <= $1),
 FROM users u
 WHERE `+where, args...).Scan(&audience.TotalUsers, &audience.MatchedUsers, &audience.SMS, &audience.Email)
 	})
-	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == queryCanceled {
-		return Audience{}, ErrTooSlow
-	}
 	if err != nil {
 		return Audience{}, fmt.Errorf("count audience: %w", err)
 	}
 	return audience, nil
+}
+
+// RecipientNames returns the different first names in the audience, with how
+// many people have each one. Go fills them into the texts and counts the
+// characters, because PostgreSQL could count some of them differently.
+func (s *Store) RecipientNames(ctx context.Context, rule segment.Rule, asOf time.Time) ([]content.Name, error) {
+	where, args, err := rule.Compile(asOf)
+	if err != nil {
+		return nil, err
+	}
+	var names []content.Name
+	err = s.readAudience(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+SELECT first_name,
+       count(*) FILTER (WHERE `+reachableBySMS+`),
+       count(*) FILTER (WHERE `+reachableByEmail+`)
+FROM users u
+WHERE (`+reachableBySMS+` OR `+reachableByEmail+`) AND (`+where+`)
+GROUP BY first_name
+ORDER BY first_name`, args...)
+		if err != nil {
+			return err
+		}
+		names, err = pgx.CollectRows(rows, pgx.RowToStructByPos[content.Name])
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read recipient names: %w", err)
+	}
+	return names, nil
+}
+
+// readAudience runs an audience query that can't change data and is stopped
+// when it takes too long.
+func (s *Store) readAudience(ctx context.Context, query func(pgx.Tx) error) error {
+	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		limit := strconv.FormatInt(s.audienceTimeout.Milliseconds(), 10)
+		if _, err := tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true)", limit); err != nil {
+			return err
+		}
+		return query(tx)
+	})
+	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == queryCanceled {
+		return ErrTooSlow
+	}
+	return err
 }

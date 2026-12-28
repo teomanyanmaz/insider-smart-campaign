@@ -70,7 +70,8 @@ Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed 
 
 **Channels**
 - Claude lists only channels the brief names. SMS named → SMS. Both named → both. None named → our code defaults to email. If the brief only refuses email ("don't send email"), Claude lists SMS, the channel that is left. If it refuses both, Claude lists none and reports the refusal as `channel`.
-- When none is named, drafts are written for both channels but only email is selected. The case expects SMS and email content to stream, and its example brief names no channel, so email-only drafts would hide half the feature.
+- Texts are written only for the channels the brief names. When none is named, both are written but only email is selected. The case expects SMS and email content to stream, and its example brief names no channel, so email-only drafts would hide half the feature.
+- When the marketer adds a channel without a text, a button writes only that text. See "Step 4 details".
 - The UI shows whether the channel came from the brief or the default, and the marketer can change it before approval.
 
 **Claude**
@@ -157,10 +158,9 @@ Each step is a thin slice through database, backend and UI. It ends with somethi
 - Brief page
 
 **4. Content**. *See: SMS and email text streaming in, then edit it.*
-- Streaming, content validation and link checks
-- Preview and edit page, with length and SMS part warnings. The rule and channels can be edited here too
-- Building the audience by hand: a brief without a usable rule is saved as a draft with no rule, and its page opens the rule editor from `/audience`. No rule never means everyone: the draft shows no counts and can't be approved until a valid rule is saved. Its date windows count from when the brief was submitted, and unsupported items still need "Continue without this"
-- One replacement text per campaign for users without a first name, such as "değerli müşterimiz". The AI suggests it in the brief's language, the marketer can edit it, and the length checks include it
+- Text checks: variables, links, percentages and lengths, including the replacement text for users without a first name
+- Writing the texts with the mock AI, streamed to the page
+- Preview and edit page, with length and SMS part warnings and the channel choice
 
 **5. Claude and evals**. *See: an eval report.*
 - Claude client behind the same interface, tested against a fake API server
@@ -175,6 +175,10 @@ Each step is a thin slice through database, backend and UI. It ends with somethi
 **7. Sending and basic dashboard**. *See: the full flow working from brief to sent.*
 - Mock provider without faults, two workers with claims, leases, idempotency keys, consent recheck and the shared rate limit
 - Live dashboard with status counts and send rate
+
+**After step 7: editing the audience.** *See: a brief without an audience becoming a usable campaign.*
+- The rule of a draft can be edited on its page
+- Building the audience by hand: a brief without a usable rule is saved as a draft with no rule, and its page opens the rule editor from `/audience`. No rule never means everyone: the draft shows no counts and can't be approved until a valid rule is saved. Its date windows count from when the brief was submitted, and unsupported items still need "Continue without this"
 
 **8. Reliability**. *See: the dashboard handling faults, and consent withdrawn mid-campaign.*
 - Provider faults, retries, 429 channel pause, `unknown` status
@@ -204,7 +208,7 @@ Approved on 2026-12-26. Built in four parts, each reviewed and committed separat
 | `orders` | `id`, `user_id`, `total_price` (TL, two decimals), `ordered_at` |
 
 - About 3% of users have no phone, 2% no email and 1% no first name. Consent is independent of that, so some allow a channel they can't be reached on.
-- When the name is empty, `{{first_name}}` becomes the campaign's replacement text. Built in step 4.
+- When the name is empty, `{{first_name}}` becomes the campaign's replacement text. See "Step 4 details".
 - Both history tables are indexed on user and time.
 - `cmd/migrate` runs goose, then the seed. The API starts after it finishes.
 - `internal/seed` generates the users from a fixed random seed. `internal/store` inserts them in one transaction, only if `users` is empty.
@@ -340,14 +344,14 @@ Built in five parts, each reviewed and committed separately, with its tests.
 **4. Campaign drafts**
 - The `campaigns` table holds the brief, `as_of`, rule, channels and whether they came from the brief, unsupported items, AI source (`mock` or `claude`), status, version and creation time. Step 4 adds the content.
 - `as_of` is read from the database clock before the AI is called. No transaction is open during the call.
-- In step 3, a draft is saved only when the AI returns a usable rule. From step 4, a valid answer without a rule is saved too, so that the audience can be built by hand. A failed AI call never saves anything.
+- A draft is saved only when the AI returns a usable rule. After step 7, a valid answer without a rule is saved too, so that the audience can be built by hand. A failed AI call never saves anything.
 - Stored rules are validated again each time they are read. If a rule is no longer valid, for example because a field was removed, the answer is a 500 that tells the marketer to create a new draft from the brief. The details only go to the log.
 - If the browser disconnects during the AI call, the call stops, nothing is saved and the slot is freed. The brief still counts toward the cap, because tokens may have been used.
 - Changing the brief creates a new draft with a new `as_of`. The old one is not changed.
 
 | Request | Result |
 |---|---|
-| `POST /api/campaigns` with `{brief}` | 201 with the draft. 422 for an empty or too long brief, or no usable rule, with the unsupported items. 429 over the cap. 502 if the AI gives two invalid answers, or a call fails or times out. From step 4, no usable rule gives 201 with a draft that has no rule |
+| `POST /api/campaigns` with `{brief}` | 201 with the draft. 422 for an empty or too long brief, or no usable rule, with the unsupported items. 429 over the cap. 502 if the AI gives two invalid answers, or a call fails or times out. After step 7, no usable rule gives 201 with a draft that has no rule |
 | `GET /api/campaigns/{id}` | The draft, its rule in plain words and its counts at `as_of`, using current consent |
 | `PUT /api/campaigns/{id}/unsupported/{index}` with `{ignored}` | Saves the "Continue without this" choice, or undoes it |
 
@@ -367,12 +371,55 @@ Built in five parts, each reviewed and committed separately, with its tests.
 - Each unsupported item shows the brief's words and the backend's explanation, which already has examples where they help. The marketer can choose "Continue without this" for each item, and undo it. An answer with an older `version` than the one on screen is ignored.
 - The counts say what they leave out, such as "without: kadın". `channel`, `timing` and `consent` items are not listed there, because they never were part of the audience rule.
 - A note says that new orders and consent changes can still change the counts, while "Data as of" stays the same.
-- With no usable rule, the unsupported items are shown with the form, and the marketer edits the text there. Nothing can be continued. From step 4, the campaign page opens instead, with the rule editor and "Edit brief".
+- With no usable rule, the unsupported items are shown with the form, and the marketer edits the text there. Nothing can be continued. After step 7, the campaign page opens instead, with the rule editor and "Edit brief".
 - If counting is too slow (503), the page says the draft is saved and offers "Try again". If a draft can no longer be used (500), it shows the backend's message and a link to a new campaign.
 - The menu gets "New campaign", and `/` opens `/campaigns/new` instead of System status.
 - Step 6 blocks approval while any item is still open.
 - Tests: success, unsupported items, no usable rule, over the cap, AI failure, reload, slow count, a draft that can't be used, double submit, late or out-of-order answers, a choice that wasn't saved, and the counter with the backend's test cases.
 - Final check: run the case example in the browser and compare it right away with the same rule on `/audience`. The counts drift apart later, because `/audience` counts from now and the campaign from its `as_of`.
+
+## Step 4 details
+Built in three parts, each reviewed and committed separately, with its tests.
+
+**Done when:** the example brief makes both texts appear bit by bit, they can be edited, an SMS over 160 characters shows a warning, and all tests pass without an API key.
+
+**Not in this step:** approval, sending, the real Claude client, editing the rule, and building the audience by hand.
+
+**1. Text checks**
+- The AI returns JSON with only the texts it was asked for: `sms`, and `email` with `subject` and `body`. It also returns the replacement text for users without a first name.
+- `{{first_name}}` is the only variable. Other names, other spellings and unclosed brackets are reported with a clear message.
+- The replacement text is one per campaign, in the brief's language, such as "değerli müşterimiz". The marketer can edit it.
+- A single text can be at most 5,000 characters, so nobody can save a huge one. No other problem stops the marketer from saving. Step 6 blocks approval for an unknown variable, a new link, a missing text on a selected channel, or a text over its limit.
+- A link counts without "https" too. "%30", "30%" and "yüzde 30" are the same percentage. A percentage that isn't in the brief only gives a warning.
+- Lengths are checked after filling in the names of everyone who can be reached on that channel. The result says how many people are over the limit and shows the longest example.
+- Go and the browser count characters the same way, also for emoji.
+- SMS parts are shown as a note. Letters such as "ş" and "ğ" lower a single part from 160 to 70 characters, so a valid SMS can cost 3 parts.
+
+**2. Writing and streaming**
+
+| Request | Result |
+|---|---|
+| `POST /api/campaigns/{id}/content` with `{channels}` | Writes the texts of those channels and streams them. 404 for an unknown campaign, 409 if a text already exists or is being written, 429 over the cap |
+| `PUT /api/campaigns/{id}/content` with the texts and `version` | Saves the marketer's edits and returns the problems found. 409 if the draft changed in the meantime |
+| `PUT /api/campaigns/{id}/channels` with `{channels}` and `version` | Saves the channel choice. At least one is required |
+
+- The stream uses the SSE format but not the browser's `EventSource`, which only sends GET and reconnects by itself.
+- JSON is read as it arrives, also when a piece ends in the middle of a letter or an escape code. Streamed text is provisional: only the complete, checked answer is saved.
+- An invalid answer gets one retry, and the page clears the first text. If that fails too, nothing is saved.
+- If the browser disconnects, the AI call stops and nothing is saved.
+- An existing text is never overwritten by the AI. There is no "Write again".
+- Texts have their own cap, also 10 per minute and 2 at a time.
+- The mock fills simple Turkish and English templates, chosen by the brief's language and the saved rule, and copies the percentage from the brief. It doesn't read other phrases.
+
+**3. Page**
+- Writing starts by itself right after a draft is created. After a failure or an interruption, and for drafts from step 3, a button writes the missing texts. The marketer can also type them.
+- Adding a channel without a text shows an empty form and "Write the email text" or "Write the SMS text". Removing a channel keeps its text, so adding it again needs no AI.
+- A text added later is written from the brief alone and doesn't know about edits to the other one. The page says to compare the two.
+- The fields are read-only while text streams in. Unsaved edits must be saved before the AI writes another text.
+- After that: a live character counter, a preview with a real name, the warnings, and a Save button that warns about unsaved changes. Nothing is saved automatically.
+- A selected channel without a text shows a warning.
+- Tests: pieces arriving bit by bit, leaving the page, failure and retry, two tabs, a stale save, both limits, adding and removing a channel, and unsaved changes.
+- Final check: run the example brief in the browser, watch both texts appear, edit them and go over 160 characters.
 
 ## Verification
 `make test` runs everything in Docker with no API key:
@@ -383,7 +430,7 @@ Built in five parts, each reviewed and committed separately, with its tests.
 - **Broad audience:** `all users` and near-everyone rules can't be approved without confirmation, also when calling the API directly
 - **Channels:** none named → email; SMS named → SMS; both named → both
 - **Injection:** malicious mock output (SQL, scripts, extra JSON fields, new links, consent bypass) is blocked or shown as plain text
-- **Content:** limits at 160/161 and 80/81 after filling, Turkish characters, unknown variables
+- **Content:** limits at 160/161 and 80/81 after filling, Turkish characters, emoji, unknown variables, a missing first name
 - **Approval:** 20 parallel approvals create one set of messages; stale version returns 409
 - **Sending:** several workers with faults on → no duplicate deliveries and never over 100/s, measured by the provider
 - **429:** with a pause longer than the lease, no worker sends on that channel until it ends

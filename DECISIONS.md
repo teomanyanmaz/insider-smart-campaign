@@ -12,7 +12,7 @@ Vue was the expected frontend choice even though the mail gives other options, s
 ## Product
 How the app behaves, decided while planning.
 
-- **Email is the default channel, but both drafts are written.** If the brief names no channel, only email is selected. The example brief names none, so writing only email would hide the SMS half of the app. Claude never guesses a channel.
+- **Email is the default channel, but both drafts are written.** If the brief names no channel, only email is selected. The example brief names none, so writing only email would hide the SMS half of the app. If it names one, only that text is written. Claude never guesses a channel.
 - **Broad audiences need extra confirmation.** This covers "all users" and any rule matching more than half of the users, because a rule like "order count at least 0" reaches everyone too. The marketer types the recipient count, which is harder to click past than a checkbox.
 - **Unsupported criteria block approval.** They are shown to the marketer. Dropping them silently would send to more people than the brief asked for.
 - **Consent is not part of the segment rule.** Code adds it to every audience query and checks it again before each send. If it were a rule field, a wrong or manipulated Claude answer could remove it.
@@ -48,7 +48,7 @@ Made while building step 2.
 - **Before campaigns exist, `as_of` is the current database time.** The browser can't set it, so nobody can move the date window from outside. Campaigns use their saved date.
 - **Order count and total spent cover the whole history.** Something like "3 orders in the last 90 days" is reported as unsupported. A window on these fields would make rules harder to check, and the brief doesn't ask for it.
 - **Prices are stored in TL with two decimals (`total_price`).** Whole kuruş is just as exact, but easier to misread by a factor of 100. Floating point is not exact.
-- **Some users have no phone, email or first name.** Real customer lists look like this. Consent alone is not enough to reach someone, so recipients need consent and an address. A missing address is stored as `NULL`, so it can't be mistaken for a real one. What an empty first name does to a message is decided in step 4.
+- **Some users have no phone, email or first name.** Real customer lists look like this. Consent alone is not enough to reach someone, so recipients need consent and an address. A missing address is stored as `NULL`, so it can't be mistaken for a real one. A message uses a replacement text when the first name is missing.
 - **The seed is the same on every machine.** Fixed random numbers make audiences comparable, and dates count back from the seeding time, so "last 30 days" works right away. The very long names are all in Ankara, so they can be tested without blocking every other campaign.
 - **Counting pauses while a condition is unfinished.** Counting only the finished conditions would show a larger audience than the rule on screen. The page says which condition to finish.
 - **Old counts stay visible, dimmed, while new ones load.** Clearing them would make the page jump on every edit. They are labelled "Updating…", and removed if the new count fails.
@@ -61,7 +61,7 @@ Decided before building step 3.
 - **Everything we can't do is reported, not only audience criteria.** A send time or WhatsApp would otherwise be ignored without the marketer noticing.
 - **Unsupported text must be copied exactly from the brief.** The page shows it as the marketer's own words, so the AI must not be able to write its own message there. The trade-off is that a reworded quote costs a retry, and fails if it happens twice.
 - **Vague words are never turned into numbers.** "Loyal customers" or "recently" are reported with a hint. A default such as 30 days is quicker, but the marketer would not know we guessed.
-- **A brief without an audience is not "all users".** We ask who it is for and save nothing.
+- **A brief without an audience is not "all users".** We ask who it is for and save nothing. After step 7 it is saved without a rule instead, so that the audience can be built by hand.
 - **Briefs have at most 500 characters.** The example has about 140. We considered 1,000 and 2,000, but start small and raise it if tests show it is too short. Longer briefs are rejected, because cutting them could drop a criterion.
 - **Briefs are capped for the whole app: 10 per minute and 2 at a time.** A valid but unusable brief still costs AI tokens, and there is no login to limit each person. With login, a per-account limit would go in front and this one would stay as the total cost limit. Disabling the button alone does not protect the API.
 - **"Didn't buy" next to the cart means since the cart add.** Someone who bought 20 days ago and filled a new cart yesterday should still get a reminder. On the test data the case example reaches 223 users this way, and 200 if any order in the 30 days excludes them.
@@ -75,7 +75,7 @@ Decided before building step 3.
 - **One campaign has one audience and one message per channel.** "SMS to İzmir, email to last month's buyers" is reported, and the marketer makes a campaign for each group. Combining them would only reach people in both. Several messages per campaign would affect content, approval and sending, and the case doesn't ask for it.
 - **The mock AI never guesses at exclusions.** It only supports the ones it knows, such as "outside İzmir" or "didn't order". For others, like "don't send to those who ordered last week", the whole phrase is reported and gives no condition. Missing the "don't" would reach exactly the wrong people. A phrase list can't cover every wording, so the marketer still has to check the rule and the counts before approving.
 - **For the mock AI, a holiday is usually the reason for the message.** "Black Friday için tüm müşterilere" sends to everyone. If the sentence also mentions orders or carts, the holiday can be when people bought, so it is still reported. Always reporting it was safer, but blocked very common briefs.
-- **A changed brief makes a new draft.** Replacing the old one would need protection against two tabs editing it. A bad second reading would also overwrite a good draft. Only the brief is fixed: from step 4 the rule, channels and content of a draft can be edited. The trade-off is that unused drafts stay in the database.
+- **A changed brief makes a new draft.** Replacing the old one would need protection against two tabs editing it. A bad second reading would also overwrite a good draft. Only the brief is fixed: the channels and content of a draft can be edited from step 4, and the rule after step 7. The trade-off is that unused drafts stay in the database.
 - **A brief without a usable rule can get its audience by hand.** The draft is saved without a rule, because the date windows must count from when the brief was submitted. It can't be approved until a valid rule is saved, so a missing rule never means everyone. Only offering "Edit brief" was simpler, but would leave the marketer stuck when the AI can't read a brief.
 - **Users without a first name get a replacement text.** Each campaign has one, such as "değerli müşterimiz", which the marketer sees and can edit. Blocking approval would let one missing name stop a whole campaign, and leaving the name out could give "Merhaba ,".
 - **If the AI fails twice, nothing is saved.** The text stays in the form. Saving failed drafts would need extra states and cleanup.
@@ -86,3 +86,16 @@ Decided before building step 3.
 - **"Continue without this" changes only that item in the database.** Saving the whole list again would let two open tabs undo each other's choices.
 - **"Counted without" lists only parts about the audience.** A send time, WhatsApp or a consent request never was part of the rule, so listing them there would suggest that the numbers are wrong because of them.
 - **"Edit brief" passes the text through the browser history.** It survives a reload, and Back returns to the old draft. Loading the old draft again would count its audience for nothing, and a text in the URL would end up in logs.
+
+## Content
+Decided before building step 4.
+
+- **A missing text is written when the marketer asks for it.** Adding email to an SMS campaign shows a "Write the email text" button. Writing it as soon as the channel is ticked saves a click, but a mis-click would cost an AI call. Writing both texts every time would create text nobody asked for. The trade-off is that the later text doesn't know about edits to the first one.
+- **The AI never overwrites a text.** There is no "Write again" button. The marketer edits the text instead, so edits can't be lost.
+- **Text is streamed over a normal POST request, not `EventSource`.** `EventSource` only sends GET, which our protection against other websites doesn't cover. It also reconnects by itself, which could start a second AI call. The dashboard only reads data, so it still uses it.
+- **Edits are saved with a button.** Autosave needs no click, but sends many requests and makes it unclear which version is saved. The page warns about unsaved changes.
+- **Texts over the limit can be saved, but not approved.** Blocking the save would lose work that is almost finished.
+- **Our Go code counts the characters, not PostgreSQL.** The database returns the different first names in the audience and how many people have each. Counting in SQL sends less data, but it could count some characters differently from what is sent.
+- **Any web or email address a phone could make clickable counts as a link.** That includes "evil.com" without "https", and also "başladı.Hemen" and "👉shop.com". Those only miss a space, and the message says how to fix it. Phone numbers are not checked, so a wrong one can only be caught by the marketer.
+- **`{{first_name}}` is the only variable.** The case asks for variables like it, and each new one can be missing or too long for some users. Others can be added to the list later.
+- **Editing the audience comes after step 7.** This covers changing the rule and building it by hand. The flow from brief to sending works without it, so that comes first. Until then, a brief without an audience has to be reworded.

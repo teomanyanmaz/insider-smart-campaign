@@ -20,6 +20,7 @@ Next: step 4, content.
 5. Claude and evals
 6. Approval
 7. Sending and basic dashboard
+   - After 7: Editing the audience (change the rule, or build it by hand)
 8. Reliability
 9. Finish
 
