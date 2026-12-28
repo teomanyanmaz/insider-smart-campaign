@@ -35,7 +35,7 @@ The first start can take a few minutes because Docker downloads what it needs. K
 
 **4. Open it**
 
-Go to **http://127.0.0.1:8080** in your browser. If the API and Database both say **Working**, everything is ready.
+Go to **http://127.0.0.1:8080** in your browser. The **New campaign** page opens. To check the setup, open **System status** in the menu: the API and Database should both say **Working**.
 
 ## Stop the project
 

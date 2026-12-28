@@ -39,7 +39,7 @@ Libraries: `pgx`, `goose`, `anthropic-sdk-go`, Prometheus client, and the standa
 - `users`: name, unique email, unique phone, city, consent per channel. Email, phone and first name can be missing
 - `cart_events`, `orders`: shopping history
 - `campaigns`: brief, channels, rule (JSON), `as_of` date, content, unsupported criteria, status, `version`, and at approval the time, total users and matched users
-- `messages`: one row per recipient and channel; this is also the queue. Holds a UUID, the address, rendered text and status. Step 7 adds attempts, next attempt time and lease. `UNIQUE (campaign_id, user_id, channel)`. The database also refuses an SMS over 160 characters and a subject over 80
+- `messages`: one row per recipient and channel; this is also the queue. Holds a UUID, the address, rendered text and status. Step 7 adds attempts, next attempt time, lease and `maybe_delivered`. `UNIQUE (campaign_id, user_id, channel)`. The database also refuses an SMS over 160 characters and a subject over 80
 - `channel_limits`: next free send slot and `paused_until` per channel
 - `mock_provider` schema: accepted idempotency keys, used only by the mock provider
 
@@ -116,24 +116,24 @@ Tests use a mock LLM that returns malicious output on purpose, so they check our
 **Sending**
 1. A worker claims a small batch with `FOR UPDATE SKIP LOCKED` and a 30 s lease. The lease only covers active sending, never waiting. If the worker crashes, another takes over after it expires.
 2. It reserves a slot from `channel_limits`, which spaces sends across all workers. Target is 90/s, leaving room for network jitter under the hard limit of 100/s. A late worker gives up its slot and takes a new one.
-3. It checks consent again right before the request.
-4. It sends with the message ID as the idempotency key and a 5 s timeout. If less than 10 s of lease is left, it releases the message instead. Only the current lease holder can save the result.
+3. It checks consent and the address again right before the request.
+4. It sends with the message ID as the idempotency key and a 5 s timeout. If less than 10 s of lease is left, it releases the message instead. Just before the request, one update checks the lease, saves the attempt and sets `maybe_delivered` to true. Only the current lease holder can save the result.
 
 **Retries**
 | Result | Action |
 |---|---|
 | 429 | Release the message and pause the whole channel for `Retry-After` |
 | 5xx, timeout, dropped connection | Exponential backoff with jitter, same key, max 5 attempts |
-| Other 4xx | Failed, no retry |
+| Other 4xx | No retry, the message ends |
 
 - **429 and leases:** no worker waits while holding a message. In one transaction, the worker sets the channel's `paused_until`, returns the message to the queue with its next attempt at that time, and clears the lease. Unsent messages in its batch are released too. The claim query skips paused channels, so no worker can pick them up early, even after a crash or an expired lease. A 5-minute `Retry-After` therefore works with a 30 s lease.
 - When the pause ends, sending resumes at the normal spacing, not in a burst.
-- If consent is withdrawn before retrying an uncertain send, we don't resend and the status is `unknown`.
+- If consent is withdrawn or the address changes before retrying an uncertain send, we don't resend and the status is `unknown`.
 - 429s don't use up the 5 attempts, but every message has a 15-minute retry limit, counted from its first attempt.
-- If `Retry-After` is missing or invalid, use backoff. If it goes past the 15-minute limit, the message fails instead of retrying early.
-- If the last result was a timeout or dropped connection, the final status is `unknown`, not `failed`, because it may have been delivered.
-- A message is never sent to an old address. If the phone number or email changed after approval, that person is skipped.
-- Final statuses: `sent`, `failed`, `unknown`, `skipped_consent`. Step 7 decides how a changed address is shown.
+- If `Retry-After` is missing or invalid, use backoff. If it goes past the 15-minute limit, the message ends instead of retrying early.
+- If any attempt may have been accepted (timeout, dropped connection or worker crash) and no later attempt succeeds, the final status is `unknown`, not `failed`. `maybe_delivered` remembers this for the whole message: a clear refusal (429, 5xx or other 4xx) puts back its value from before that attempt, anything else leaves it true. A crash just before the request can therefore show `unknown` for a message that was never sent.
+- A message is never sent to an old address. If the phone number or email was changed or removed after approval, that person is skipped.
+- Final statuses: `sent`, `failed`, `unknown`, `skipped_consent`, `skipped_address`. If consent is withdrawn and the address changed too, it is `skipped_consent`. Both skipped statuses are only for messages that surely didn't arrive.
 
 **Mock provider**
 - Random latency, 5xx, occasional 429 periods (both `Retry-After` formats), and accept-then-drop. Rates are set by environment variables.
@@ -181,15 +181,15 @@ The order is 1, 2, 3, 4, 6, 7, 8, 5, editing the audience, 9. Step 5 was moved o
 
 **7. Sending and basic dashboard**. *See: the full flow working from brief to sent.*
 - Mock provider without faults, two workers with claims, leases, idempotency keys, consent recheck and the shared rate limit
-- Skip people whose address changed after approval
+- Skip people whose address changed after approval, and `maybe_delivered` with the `unknown` status, because a worker can already crash after sending
 - Live dashboard with status counts and send rate, and a list of campaigns
 
 **8. Reliability**. *See: the dashboard handling faults, and consent withdrawn mid-campaign.*
-- Provider faults, retries, 429 channel pause, `unknown` status
+- Provider faults, retries, 429 channel pause
 - Crash and multi-worker tests, metrics
 - Dashboard failures, retries, paused channels, consent list
 
-**After step 8:** "Refresh dates" on a draft older than 24 hours.
+**After step 8:** "Refresh dates" on a draft older than 24 hours, and a check that rejects requests with an unknown host name (finding 1 in `docs/AUDIT.md`).
 
 **5. Claude and evals**. *See: an eval report.*
 - Claude client behind the same interface, tested against a fake API server
@@ -366,13 +366,13 @@ Built in five parts, each reviewed and committed separately, with its tests.
 
 | Request | Result |
 |---|---|
-| `POST /api/campaigns` with `{brief}` | 201 with the draft. 422 for an empty or too long brief, or no usable rule, with the unsupported items. 429 over the cap. 502 if the AI gives two invalid answers, or a call fails or times out. After step 7, no usable rule gives 201 with a draft that has no rule |
+| `POST /api/campaigns` with `{brief}` | 201 with the draft. 422 for an empty or too long brief, or no usable rule, with the unsupported items. 429 over the cap. 502 if the AI gives two invalid answers, or a call fails or times out. After step 5, no usable rule gives 201 with a draft that has no rule |
 | `GET /api/campaigns/{id}` | The draft, its rule in plain words and its counts at `as_of`, using current consent |
 | `PUT /api/campaigns/{id}/unsupported/{index}` with `{ignored}` | Saves the "Continue without this" choice, or undoes it |
 
 - `POST` and `PUT` return the draft without counts, so a slow count can't make a saved draft look failed. Only `GET` counts.
 - Reading one brief can take 30 seconds in total, including the retry, so hanging calls can't block other briefs for long. A failed or timed-out call is not retried.
-- Other answers: 400 for a malformed request, 413 over 64 KB, 404 for an unknown campaign or item, 503 when counting takes too long.
+- Other answers: 400 for a malformed request, 413 over 128 KB, which leaves room to report texts that are too long, 404 for an unknown campaign or item, 503 when counting takes too long.
 - Cap: 10 briefs per minute and 2 at a time for the whole app, kept in memory and checked before the AI is called. Empty or too long briefs don't count. Over the cap, the answer has a `Retry-After`. When two briefs are already running it is always 5 seconds, because we can't know when one finishes. If login is added, a per-account limit goes in front and this one stays as the total cost limit.
 - Tests: channel default, nothing saved after a failure, the cap with parallel requests, saved choices, and a draft reopened later.
 
@@ -493,8 +493,8 @@ Approved on 2026-12-28. Built in four parts, each reviewed and committed separat
 - **Approval:** 20 parallel approvals create one set of messages; stale version returns 409
 - **Sending:** several workers with faults on → no duplicate deliveries and never over 100/s, measured by the provider
 - **429:** with a pause longer than the lease, no worker sends on that channel until it ends
-- **Recovery:** worker killed mid-send, accept-then-drop, both `Retry-After` formats
-- **Consent:** withdrawn after approval → not sent
+- **Recovery:** worker killed mid-send, both `Retry-After` formats, and accept-then-drop: followed by a success → `sent` with one delivery, followed by only refusals or the 15-minute limit → `unknown`. Only 5xx → `failed`
+- **Consent and address:** withdrawn or changed after approval → not sent and shown as skipped, or as `unknown` after an uncertain send or a crash
 - **Frontend:** component tests, plus one browser run of the full flow in a container
 
 `make eval` runs about 20 Turkish and English briefs, including injection and unsupported cases. It compares the resulting audience with the expected one and checks content rules. With the mock it only proves the pipeline works; real accuracy needs an API key.

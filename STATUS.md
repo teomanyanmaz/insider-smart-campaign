@@ -22,6 +22,7 @@ In this order. Step 5 was moved and keeps its number.
 
 - Step 7: Sending and basic dashboard
 - Step 8: Reliability
+- Host name check (finding 1 in docs/AUDIT.md)
 - Step 5: Claude and evals
 - Editing the audience (change the rule, or build it by hand)
 - Step 9: Finish
