@@ -139,51 +139,53 @@ A second approval finds it already approved and returns the same result.
 ## Build order
 Each step is a thin slice through database, backend and UI. It ends with something you can open in the browser, passing tests, and a state safe to commit. Stop after each step for the user's review. Each bullet is one commit, with its tests included.
 
-**1. Skeleton** (25 Dec). *See: a Vue page showing API and database health.*
+**1. Skeleton**. *See: a Vue page showing API and database health.*
 - Compose, Dockerfile, API with health checks, `make test` in Docker
 - Vue app served by the API, with basic layout and navigation
 
-**2. Audience, no AI yet** (25 Dec). *See: build a rule by hand and get live recipient counts.*
+**2. Audience, no AI yet**. *See: build a rule by hand and get live recipient counts.*
 - Groundwork: cross-origin protection, 405 for wrong methods instead of the web page, and a separate test database for each Go test package, because they run in parallel
 - Migrations and seed
 - Rule validation and SQL compiler, with one field list, locked date windows, the purchase check and the consent filter
 - Rule editor page with counts per channel
 
-**3. Brief to segment** (26 Dec). *See: type the example brief and get its rule and audience.*
+**3. Brief to segment**. *See: type the example brief and get its rule and audience.*
 - Brief checks and AI output validation
 - Calendar periods in segment rules and the rule editor
 - Mock AI for Turkish and English briefs
 - Campaign drafts: channel default, unsupported criteria, brief cap
 - Brief page
 
-**4. Content** (26 Dec). *See: SMS and email text streaming in, then edit it.*
+**4. Content**. *See: SMS and email text streaming in, then edit it.*
 - Streaming, content validation and link checks
 - Preview and edit page, with length and SMS part warnings. The rule and channels can be edited here too
+- Building the audience by hand: a brief without a usable rule is saved as a draft with no rule, and its page opens the rule editor from `/audience`. No rule never means everyone: the draft shows no counts and can't be approved until a valid rule is saved. Its date windows count from when the brief was submitted, and unsupported items still need "Continue without this"
+- One replacement text per campaign for users without a first name, such as "değerli müşterimiz". The AI suggests it in the brief's language, the marketer can edit it, and the length checks include it
 
-**5. Claude and evals** (27 Dec). *See: an eval report.*
+**5. Claude and evals**. *See: an eval report.*
 - Claude client behind the same interface, tested against a fake API server
 - Eval set and `make eval`
 
-**6. Approval** (27 Dec). *See: approve a campaign and its queued messages.*
+**6. Approval**. *See: approve a campaign and its queued messages.*
 - Approval transaction, repeated-approval safety, over-limit blocking
 - Only a draft can be changed. After approval, any change, including "Continue without this", gets 409
 - Approval page with broad-audience confirmation, and a warning that doesn't block when the same brief was approved recently
 - A warning when the data is older than 24 hours, and "Refresh dates"
 
-**7. Sending and basic dashboard** (28 Dec). *See: the full flow working from brief to sent.*
+**7. Sending and basic dashboard**. *See: the full flow working from brief to sent.*
 - Mock provider without faults, two workers with claims, leases, idempotency keys, consent recheck and the shared rate limit
 - Live dashboard with status counts and send rate
 
-**8. Reliability** (29 Dec). *See: the dashboard handling faults, and consent withdrawn mid-campaign.*
+**8. Reliability**. *See: the dashboard handling faults, and consent withdrawn mid-campaign.*
 - Provider faults, retries, 429 channel pause, `unknown` status
 - Crash and multi-worker tests, metrics
 - Dashboard failures, retries, paused channels, consent list
 
-**9. Finish** (29 Dec). *See: a fresh clone running with one command.*
+**9. Finish**. *See: a fresh clone running with one command.*
 - Browser test of the full flow, UI polish
 - README with limitations, final docs check, session exports
 
-30 December is buffer. If time runs short, step 9's UI polish goes first, never step 8. From step 7 on, the core flow always works end to end.
+If time runs short, step 9's UI polish goes first, never step 8. From step 7 on, the core flow always works end to end.
 
 ## Step 2 details
 Approved on 2026-12-26. Built in four parts, each reviewed and committed separately.
@@ -202,7 +204,7 @@ Approved on 2026-12-26. Built in four parts, each reviewed and committed separat
 | `orders` | `id`, `user_id`, `total_price` (TL, two decimals), `ordered_at` |
 
 - About 3% of users have no phone, 2% no email and 1% no first name. Consent is independent of that, so some allow a channel they can't be reached on.
-- Open: what `{{first_name}}` becomes when the name is empty, a fallback word or blocked approval. Decide in step 4.
+- When the name is empty, `{{first_name}}` becomes the campaign's replacement text. Built in step 4.
 - Both history tables are indexed on user and time.
 - `cmd/migrate` runs goose, then the seed. The API starts after it finishes.
 - `internal/seed` generates the users from a fixed random seed. `internal/store` inserts them in one transaction, only if `users` is empty.
@@ -338,14 +340,14 @@ Built in five parts, each reviewed and committed separately, with its tests.
 **4. Campaign drafts**
 - The `campaigns` table holds the brief, `as_of`, rule, channels and whether they came from the brief, unsupported items, AI source (`mock` or `claude`), status, version and creation time. Step 4 adds the content.
 - `as_of` is read from the database clock before the AI is called. No transaction is open during the call.
-- A draft is saved only when the AI returns a usable rule. Otherwise nothing is stored.
+- In step 3, a draft is saved only when the AI returns a usable rule. From step 4, a valid answer without a rule is saved too, so that the audience can be built by hand. A failed AI call never saves anything.
 - Stored rules are validated again each time they are read. If a rule is no longer valid, for example because a field was removed, the answer is a 500 that tells the marketer to create a new draft from the brief. The details only go to the log.
 - If the browser disconnects during the AI call, the call stops, nothing is saved and the slot is freed. The brief still counts toward the cap, because tokens may have been used.
 - Changing the brief creates a new draft with a new `as_of`. The old one is not changed.
 
 | Request | Result |
 |---|---|
-| `POST /api/campaigns` with `{brief}` | 201 with the draft. 422 for an empty or too long brief, or no usable rule, with the unsupported items. 429 over the cap. 502 if the AI gives two invalid answers, or a call fails or times out |
+| `POST /api/campaigns` with `{brief}` | 201 with the draft. 422 for an empty or too long brief, or no usable rule, with the unsupported items. 429 over the cap. 502 if the AI gives two invalid answers, or a call fails or times out. From step 4, no usable rule gives 201 with a draft that has no rule |
 | `GET /api/campaigns/{id}` | The draft, its rule in plain words and its counts at `as_of`, using current consent |
 | `PUT /api/campaigns/{id}/unsupported/{index}` with `{ignored}` | Saves the "Continue without this" choice, or undoes it |
 
@@ -365,7 +367,7 @@ Built in five parts, each reviewed and committed separately, with its tests.
 - Each unsupported item shows the brief's words and the backend's explanation, which already has examples where they help. The marketer can choose "Continue without this" for each item, and undo it. An answer with an older `version` than the one on screen is ignored.
 - The counts say what they leave out, such as "without: kadın". `channel`, `timing` and `consent` items are not listed there, because they never were part of the audience rule.
 - A note says that new orders and consent changes can still change the counts, while "Data as of" stays the same.
-- With no usable rule, the unsupported items are shown with the form, and the marketer edits the text there. Nothing can be continued.
+- With no usable rule, the unsupported items are shown with the form, and the marketer edits the text there. Nothing can be continued. From step 4, the campaign page opens instead, with the rule editor and "Edit brief".
 - If counting is too slow (503), the page says the draft is saved and offers "Try again". If a draft can no longer be used (500), it shows the backend's message and a link to a new campaign.
 - The menu gets "New campaign", and `/` opens `/campaigns/new` instead of System status.
 - Step 6 blocks approval while any item is still open.

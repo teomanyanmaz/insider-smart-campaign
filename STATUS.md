@@ -26,8 +26,6 @@ Next: step 4, content.
 ## Open decisions
 - Whether to test with the real Claude API.
 - Whether to add login or other bonuses, after the core works.
-- What `{{first_name}}` becomes when the name is empty. Decide in step 4.
-- Whether to offer building the audience by hand when a brief gives no usable rule. Decide in step 4.
 
 ## Known issues
 - README.md has setup steps. It still needs an architecture summary and limitations before delivery.

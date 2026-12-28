@@ -161,7 +161,11 @@ func (r *reader) read(at span) {
 			s.report(m.spans["show"], campaign.ReasonNotUnderstood)
 		}
 	}
-	for _, list := range [][]*regexp.Regexp{discount, storeCity, messagePhrases} {
+	phrases := [][]*regexp.Regexp{discount, storeCity, messagePhrases}
+	if !r.mentionsOrders(s) {
+		phrases = append(phrases, weekendOffer)
+	}
+	for _, list := range phrases {
 		for _, m := range r.takeAll(list, at) {
 			if owned := ownedAfter.FindStringIndex(r.folded[m.end:at.end]); owned != nil {
 				m.end += owned[1] // "50 TL kuponu olan".
@@ -231,6 +235,7 @@ func (r *reader) readWindows(s *sentence) {
 	// Holidays come before weekdays, so that "Black Friday" isn't a Friday.
 	for _, m := range r.takeAll(holiday, s.span) {
 		switch {
+		case r.occasion(s, m.span):
 		case !isMessageWord(word.FindString(r.folded[m.end:s.end])):
 			s.windows = append(s.windows, &window{span: m.span, problem: campaign.ReasonNoExactValue, holiday: true})
 		case r.bought(s, m.span):
@@ -244,7 +249,16 @@ func (r *reader) readWindows(s *sentence) {
 	for _, m := range r.takeAll(vagueWindow, s.span) {
 		s.windows = append(s.windows, &window{span: m.span, problem: campaign.ReasonNoExactValue})
 	}
-	for _, m := range r.takeAll(rollingWindow, s.span) {
+	rolling := r.takeAll(rollingWindow, s.span)
+	// "Haven't ordered in 90 days" means the last 90. "Ordered in 90 days" is
+	// unclear, so it is still reported.
+	for _, m := range r.find(bareWindow, s.span) {
+		if didNotOrder.MatchString(r.folded[s.start:m.start]) {
+			r.use(m.span)
+			rolling = append(rolling, m)
+		}
+	}
+	for _, m := range rolling {
 		count, ok := int64(1), true
 		if n := m.groups["n"]; n != "" {
 			count, ok = parseNumber(n)
@@ -280,6 +294,26 @@ func (r *reader) readWindows(s *sentence) {
 		return true
 	})
 	slices.SortFunc(s.windows, func(a, b *window) int { return cmp.Compare(a.start, b.start) })
+}
+
+// mentionsOrders reports whether a sentence says anything about orders or carts.
+// A holiday or weekend in it can then be when users bought something.
+func (r *reader) mentionsOrders(s *sentence) bool {
+	return aboutOrders.MatchString(r.folded[s.start:s.end])
+}
+
+// occasion reports whether a holiday is what the message is for, as in "Black
+// Friday için" or "for Christmas".
+func (r *reader) occasion(s *sentence, at span) bool {
+	after := r.folded[at.end:s.end]
+	if r.mentionsOrders(s) || isNoun(word.FindString(after)) {
+		return false
+	}
+	if m := occasionAfter.FindStringSubmatch(after); m != nil {
+		r.use(span{at.end, at.end + len(m[1])})
+		return true
+	}
+	return occasionBefore.MatchString(r.folded[s.start:at.start])
 }
 
 // ofTheMessage tells when our offer is, wherever it is in the sentence.
@@ -708,6 +742,24 @@ func (r *reader) readUnknownWords(s *sentence) {
 				r.use(at)
 				s.report(at, group.reason)
 			}
+		}
+	}
+
+	// Harmless words can still say who the users are: "ürünü olanlar".
+	for _, re := range described {
+		for _, m := range r.find(re, s.span) {
+			// "Geçerli olan kampanyamız" describes the offer.
+			if tone[word.FindString(m.text)] && isMessageWord(word.FindString(r.folded[m.end:s.end])) {
+				continue
+			}
+			r.use(m.span)
+			s.report(m.span, campaign.ReasonNotUnderstood)
+		}
+	}
+	for _, m := range r.find(describedAfterNoun, s.span) {
+		if endsWithPeople.MatchString(r.folded[s.start:m.start]) {
+			r.use(m.span)
+			s.report(m.span, campaign.ReasonNotUnderstood)
 		}
 	}
 

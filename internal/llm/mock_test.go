@@ -309,6 +309,70 @@ func TestWhatCantBeUsedIsReported(t *testing.T) {
 	}
 }
 
+// Everyday briefs that once gave no rule, next to similar ones that must still be
+// reported.
+func TestEverydayWordings(t *testing.T) {
+	izmir, everyone := []string{in(`"İzmir"`)}, []string{allUsersRule}
+	item := func(text string, reason campaign.Reason) []campaign.Unsupported {
+		return []campaign.Unsupported{{Text: text, Reason: reason}}
+	}
+	for _, e := range []example{
+		// "In 90 days" is only clear after "haven't ordered".
+		{"customers who haven't ordered in 90 days", []string{since("not_purchased", "90")}, nil, nil},
+		{"Email customers with no orders for two weeks", []string{since("not_purchased", "14")}, email, nil},
+		{"customers who haven't bought anything in a year", []string{since("not_purchased", "365")}, nil, nil},
+		{"customers who ordered in 90 days", nil, nil,
+			[]campaign.Unsupported{{Text: "ordered", Reason: vague}, {Text: "90 days", Reason: notUnderstood}}},
+
+		// A holiday is what the message is for, unless it can be when they bought.
+		{"Black Friday için tüm müşterilere SMS gönder", everyone, sms, nil},
+		{"Black Friday'e özel tüm müşterilere SMS gönder", everyone, sms, nil},
+		{"Bayrama özel İzmir'deki müşterilere SMS gönder", izmir, sms, nil},
+		{"Email all customers for Christmas", everyone, email, nil},
+		{"Black Friday için alışveriş yapan müşterilere SMS gönder", nil, sms,
+			[]campaign.Unsupported{{Text: "Black Friday", Reason: vague}, {Text: "alışveriş yapan", Reason: vague}}},
+		{"Send a discount for Christmas customers in Izmir", izmir, nil, item("Christmas", vague)},
+
+		// Harmless words that say who the users are.
+		{"Tüm müşterilere SMS gönder, ürünü olanlar", nil, sms, item("ürünü olanlar", notUnderstood)},
+		{"İzmir'deki ürünü olan müşterilere SMS gönder", izmir, sms, item("ürünü olan", notUnderstood)},
+		{"Email all customers with items", nil, email, item("with items", notUnderstood)},
+		{"Email all customers who get offers", nil, email, item("who get offers", notUnderstood)},
+		{"Email all customers that have products", nil, email, item("that have products", notUnderstood)},
+		{"Send all customers an email with our products", everyone, email, nil},
+
+		{"Email all customers who had an offer for Black Friday", nil, email, item("who had an offer", notUnderstood)},
+		{"Email all customers who get a 20% discount", nil, email,
+			[]campaign.Unsupported{{Text: "who get a", Reason: notUnderstood}, {Text: "20%", Reason: noData}}},
+		{"Email all customers who get weekend offers", nil, email, item("who get weekend", notUnderstood)},
+		{"Email all customers that have weekend deals", nil, email, item("that have weekend", notUnderstood)},
+		{"Hafta sonu indirimli tüm müşterilere SMS gönder", nil, sms, item("Hafta sonu", notUnderstood)},
+		{"İzmir'deki hafta sonu indirimli müşterilere SMS gönder", izmir, sms, item("hafta sonu indirimli", notUnderstood)},
+		{"Email weekend deals customers in Izmir", izmir, email, item("weekend deals", notUnderstood)},
+		{"Email our exclusive Izmir customers", izmir, email, item("exclusive", notUnderstood)},
+		{"Bu hafta geçerli olan kampanyamızı tüm müşterilere duyur", everyone, nil, nil},
+
+		// A holiday next to other words for ordering.
+		{"Email customers who never checked out for Black Friday", nil, email,
+			[]campaign.Unsupported{{Text: "never checked out", Reason: vague}, {Text: "Black Friday", Reason: vague}}},
+		{"Black Friday için hiç ödeme yapmayan müşterilere SMS gönder", nil, sms,
+			[]campaign.Unsupported{{Text: "Black Friday", Reason: vague}, {Text: "hiç ödeme yapmayan", Reason: vague}}},
+
+		// Words about the message.
+		{"Hafta sonu indirimini tüm müşterilere duyur", everyone, nil, nil},
+		{"Tüm müşterilere heyecanlı bir SMS gönder", everyone, sms, nil},
+		{"Tell all users about our new collection. Keep it short and exciting.", everyone, nil, nil},
+		{"İzmir'deki müşterilere kampanyamız hakkında email gönder", izmir, email, nil},
+		{"İzmir'deki müşterilere hafta sonu indirimi için SMS gönder", izmir, sms, nil},
+		{"Email all customers about our weekend deals", everyone, email, nil},
+		{"Email all weekend deal customers", nil, email, item("weekend deal", notUnderstood)},
+		{"Win back customers who haven't bought anything in 6 months", []string{since("not_purchased", "180")}, nil, nil},
+		{"İzmir'deki müşterilere hafta sonu gönder", izmir, nil, item("hafta sonu", notUnderstood)},
+	} {
+		check(t, e)
+	}
+}
+
 // Reading these without the "not" would reach exactly the wrong people.
 func TestExclusionsNeverTurnIntoTheOpposite(t *testing.T) {
 	izmir := []string{in(`"İzmir"`)}
@@ -330,6 +394,7 @@ func TestExclusionsNeverTurnIntoTheOpposite(t *testing.T) {
 		{"Write to not all customers", nil, "not all customers"},
 		{"Tüm kullanıcılara gönderme", nil, "Tüm kullanıcılara gönderme"},
 		{"en az 3 sipariş vermeyen müşteriler", nil, "en az 3 sipariş vermeyen"},
+		{"en az 3 sipariş vermemiş müşteriler", nil, "en az 3 sipariş vermemiş"},
 	} {
 		check(t, example{e.brief, e.conditions, nil, []campaign.Unsupported{{Text: e.reported, Reason: notUnderstood}}})
 	}

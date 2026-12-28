@@ -147,12 +147,23 @@ var holiday = patterns(
 		`(?:(?:kurban|ramazan|seker|cumhuriyet|zafer|cocuk|genclik|spor) )?bayram[a-z]*(?:'[a-z]+)?|ramazan[a-z]*`,
 	`(?:sevgililer|anneler|babalar) gunu[a-z]*|christmas|new year(?:'s)?(?: eve| day)?|eid|ramadan|valentine(?:'s)?(?: day)?`)
 
+// A holiday the message is for. The first group is the ending: "Black Friday'e özel".
+var (
+	occasionAfter  = regexp.MustCompile(`^((?:'?y?[ae])?)\s+(?:icin|ozel)\b`)
+	occasionBefore = regexp.MustCompile(`\b(?:for|about)\s+(?:the\s+)?$`)
+)
+
+// weekendOffer needs the offer, because "hafta sonu gönder" is a send time. It
+// leaves out "hafta sonu indirimli" and "who get weekend deals", which are people.
+var weekendOffer = patterns(`hafta sonu (?:indirim|kampanya|firsat|teklif)(?:l[ae]r)?(?:s?[iu])?(?:m[iu]z)?(?:n?[iuae])?`,
+	`about (?:(?:our|the|this) )?weekend (?:sales|deals|offers|discounts|campaigns)`)
+
 // "Bought Black Friday deals", "customers of our ..." and "indirimli ürünleri
 // satın alan" are about the users, even with words that are normally harmless.
 var (
 	boughtBefore = regexp.MustCompile(`\b(?:(?:bought|ordered|purchased|shopped)\s+(?:(?:with|using|on|for|in|from|at|during|through|via|items?|products?|something)\s+)*|` +
 		`(?:users|customers|people|members|shoppers|subscribers|buyers|clients|those|everyone|anyone)\s+(?:of|from|in)\s+|` +
-		`(?:who|if\s+they)\s+(?:(?:have|has|had|were|was|are|is|been|already|also|just|not|got|received|used|with)\s+)+)` +
+		`(?:who|if\s+they)\s+(?:(?:have|has|had|were|was|are|is|been|already|also|just|not|got|get|received|used|use|with)\s+)+)` +
 		`(?:(?:our|the|any|an?|some|unused|active)\s+)*$`)
 	// "Satın alan" needs an object, which can be a few words before it. Shopping
 	// doesn't: in "fırsatları hiç alışveriş yapmamış ..." the deals are ours.
@@ -228,6 +239,9 @@ var rollingWindow = patterns(
 	`(?:(?:in|within|over|during|for|throughout) )?(?:(?:the|this) )?(?:last|past|previous) {NUM} (?P<u>{UEN})s?`,
 	`(?:(?:in|within|over|during|for|throughout) )?(?:the (?:last|past|previous)|this past|past) (?P<u>{UEN})`)
 
+// bareWindow only counts after "haven't ordered", see didNotOrder.
+var bareWindow = patterns(`(?:in|for) (?:an?|{NUM}) (?P<u>{UEN})s?`)[0]
+
 var unitDays = map[string]int64{
 	"gun": 1, "hafta": 7, "ay": 30, "yil": 365, "sene": 365, "day": 1, "week": 7, "month": 30, "year": 365,
 }
@@ -297,6 +311,16 @@ var (
 	shortNotOrdered = patterns(`(?:yapma|verme|alma|etme)(?:y[ae]n|yip|mis)[a-z]*`)
 	shortOrdered    = patterns(`(?:yap|al)(?:an|ip|mis)[a-z]*|ver(?:en|ip|mis)[a-z]*`)
 	shortNot        = regexp.MustCompile(`\b(?:not|nothing)\s*$`)
+
+	// didNotOrder is a text that ends with "haven't ordered" or "no orders".
+	didNotOrder = func() *regexp.Regexp {
+		var all []string
+		for _, re := range notOrderedEnglish {
+			all = append(all, re.String())
+		}
+		return regexp.MustCompile(`(?:` + strings.Join(all, "|") + `)\s+$`)
+	}()
+	aboutOrders = regexp.MustCompile(`\b(?:odeme|check(?:ed|ing)?\s*out|alisveris|siparis|satin|al(?:an|mis|ip|ma)|sepet|harca|order|bought|buy|purchas|shopp|cart|basket|spen[dt])`)
 
 	notBefore     = regexp.MustCompile(`\b(?:(?:(?:have|has|had|did|do) )?(?:not|never)|no|without|(?:haven|hasn|hadn|didn|don|doesn)'?t)\s+$`)
 	boughtNothing = regexp.MustCompile(`^\s+alma(?:yan|yip|mis)`)
@@ -512,6 +536,16 @@ var noExactValue = patterns(
 	`(?:most )?(?:loyal|regular|frequent(?:ly)?|active|valuable|engaged)|inactive|high[ -]value|(?:big|high|top|heavy) spenders?|best|top|often|a lot|potential`,
 	`(?P<only>new|old) (?:users?|customers?|members?|people|shoppers?|subscribers?|buyers?|clients?)`)
 
+// Users described with words that are harmless elsewhere. "With" and "that" can
+// also be about the message, so those must come right after a word for people.
+var (
+	described = patterns(`[a-z']+ olan(?:lar[a-z]*)?`,
+		`who (?:have|has|had|get|give|use|welcome|offer|make) (?:(?:an?|any|the|our|valid) )*[a-z]+`)
+	describedAfterNoun = patterns(`that (?:have|has|had|get|give|use|welcome|offer|make) (?:(?:an?|any|the|our|valid) )*[a-z]+|` +
+		`with (?:(?:an?|any|the|our) )*(?:items?|products?)`)[0]
+	endsWithPeople = regexp.MustCompile(`\b(?:users|customers|people|members|shoppers|subscribers|buyers|clients|those|everyone|everybody|anyone)\s+$`)
+)
+
 var orWord = patterns(`or|veya|ya da|yahut`)[0]
 
 func wordSet(list string) map[string]bool {
@@ -532,12 +566,13 @@ var ordinary = wordSet(`
 	the a an to of and or who that which with have has had are is were was been be our all any every only just please also but in
 	from for by via on their them they they're we us you your live living located based both either then yet still now too so if should must
 	send write offer give thank thanks welcome tell let keep off percent message email sms item items product products
-	live lives make get including those these it this about regarding kitle kitlemiz hedef audience target segment`)
+	live lives make get including those these it this about regarding announcing hakkinda kitle kitlemiz hedef audience target segment`)
 
 // tone holds words about the message that could also describe people or what
 // they bought. They are reported next to those: "özel müşterilere".
 var tone = wordSet(`
 	samimi kisa uzun net sade sicak resmi eglenceli nazik tonda dille ton dil uslup ozel ucretsiz gecerli emoji kod kodu
+	heyecanli bedava exciting
 	short long friendly nice warm casual formal fun playful polite concise simple tone special valid emoji emojis
 	sale sales deal deals offers gift gifts season collection news newsletter opening
 	discount discounts coupon coupons code codes campaign promo promotion`)
