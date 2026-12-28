@@ -1,6 +1,7 @@
-// Types match internal/httpapi/campaign.go, internal/content/check.go, and draft.go and suggestion.go
-// in internal/campaign.
+// Types match campaign.go and stream.go in internal/httpapi, internal/content/check.go, and draft.go
+// and suggestion.go in internal/campaign.
 import { isBoolean, isCount, isListOf, isObject, isString, isTime, readBody } from './check'
+import { readEvents } from './events'
 
 const channels = ['sms', 'email'] as const
 const channelsSources = ['brief', 'default', 'marketer'] as const
@@ -86,10 +87,26 @@ export type OpenResult =
 
 export type SaveResult = { status: 'ok'; campaign: Campaign } | { status: 'failed'; message: string }
 
+/** "changed" means that the campaign is no longer at the version that was sent. */
+export type ChangeResult = SaveResult | { status: 'changed' }
+
+/** `reload` is true when the campaign may have texts that this page doesn't know. */
+export type WriteResult =
+  | { status: 'ok'; campaign: Campaign }
+  | { status: 'failed'; message: string; reload: boolean }
+
+/** Shows the texts while the AI writes them. */
+export interface WriteProgress {
+  /** An attempt begins. What was shown before is no longer valid. */
+  start: () => void
+  text: (field: TextField, text: string) => void
+}
+
 // Longer than the server's own time limits, so that its answer arrives.
 const CREATE_TIMEOUT_MS = 50_000
 const OPEN_TIMEOUT_MS = 15_000
 const SAVE_TIMEOUT_MS = 10_000
+const WRITE_TIMEOUT_MS = 80_000
 
 /** Never throws. An aborted request also returns "failed", so callers check their signal. */
 export async function createCampaign(brief: string, signal: AbortSignal): Promise<CreateResult> {
@@ -151,21 +168,106 @@ export async function setIgnored(
   return failed('This choice could not be saved. Try again.')
 }
 
+/** Never throws, like createCampaign. Saving the same texts twice is safe. */
+export async function saveTexts(
+  id: number, version: number, texts: Texts, signal: AbortSignal,
+): Promise<ChangeResult> {
+  const answer = await request('PUT', `${campaignPath(id)}/content`, { version, texts }, signal, SAVE_TIMEOUT_MS)
+  if (!answer) return failed('The server did not answer, so your changes may not be saved. Try again.')
+  const { response, body } = answer
+  if (response.status === 200 && isCampaign(body)) return { status: 'ok', campaign: body }
+  switch (response.status) {
+    case 409:
+      return { status: 'changed' }
+    case 413:
+    case 422:
+      return failed('A text is too long to save. Each one can have at most 5,000 characters.')
+    default:
+      return failed('Your changes could not be saved. Try again.')
+  }
+}
+
+/** Never throws, like createCampaign. Saving the same choice twice is safe. */
+export async function setChannels(
+  id: number, version: number, chosen: Channel[], signal: AbortSignal,
+): Promise<ChangeResult> {
+  const input = { version, channels: chosen }
+  const answer = await request('PUT', `${campaignPath(id)}/channels`, input, signal, SAVE_TIMEOUT_MS)
+  if (!answer) return failed('The server did not answer, so this choice may not be saved. Try again.')
+  if (answer.response.status === 200 && isCampaign(answer.body)) return { status: 'ok', campaign: answer.body }
+  if (answer.response.status === 409) return { status: 'changed' }
+  return failed('This choice could not be saved. Try again.')
+}
+
+/**
+ * Lets the AI write the texts of these channels. Never throws. Nothing is shown any more once the
+ * signal is aborted, which also stops the AI.
+ */
+export async function writeTexts(
+  id: number, wanted: Channel[], progress: WriteProgress, signal: AbortSignal,
+): Promise<WriteResult> {
+  // The answer can get lost after the texts were saved, so the campaign has to be read again.
+  const lost: WriteResult = {
+    ...failed('The connection was lost while the AI was writing. If the texts don’t appear, try again.'), reload: true,
+  }
+  try {
+    const response = await send('POST', `${campaignPath(id)}/content`, { channels: wanted }, signal, WRITE_TIMEOUT_MS)
+    if (response.status !== 200 || !response.body) return await explainRefusal(response)
+    for await (const { name, data } of readEvents(response.body)) {
+      if (signal.aborted) return lost
+      if (name === 'start') progress.start()
+      else if (name === 'text' && isObject(data) && isTextField(data.field) && isString(data.text)) {
+        progress.text(data.field, data.text)
+      } else if (name === 'done' && isCampaign(data)) return { status: 'ok', campaign: data }
+      else if (name === 'error' && isObject(data) && isString(data.error) && data.error !== '') {
+        return { ...failed(sentence(data.error)), reload: false }
+      } else return { ...failed('The server sent something unexpected. Try again.'), reload: true }
+    }
+  } catch {
+    // Handled like a stream that ends too early.
+  }
+  return lost
+}
+
+/** For an answer that came before the AI started. */
+async function explainRefusal(response: Response): Promise<WriteResult> {
+  const body = await readBody(response)
+  switch (response.status) {
+    case 404:
+      return { ...failed('This campaign does not exist.'), reload: false }
+    case 409:
+      // Only the server's own message says whether the texts are there or still being written.
+      if (isObject(body) && isString(body.error) && body.error !== '') {
+        return { ...failed(sentence(body.error)), reload: true }
+      }
+      break
+    case 429:
+      return { ...failed(`The AI is busy right now. Try again ${waitTime(response)}.`), reload: false }
+    case 503:
+      return { ...failed('The database took too long. Try again in a moment.'), reload: false }
+  }
+  return { ...failed('The AI could not start writing. Try again.'), reload: false }
+}
+
 /** Undefined when no complete answer arrived. */
 async function request(method: string, url: string, input: unknown, signal: AbortSignal, timeout: number) {
   try {
-    const response = await fetch(url, {
-      method,
-      ...(input !== undefined && {
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      }),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
-    })
+    const response = await send(method, url, input, signal, timeout)
     return { response, body: await readBody(response) }
   } catch {
     return undefined
   }
+}
+
+function send(method: string, url: string, input: unknown, signal: AbortSignal, timeout: number): Promise<Response> {
+  return fetch(url, {
+    method,
+    ...(input !== undefined && {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
+  })
 }
 
 const campaignPath = (id: string | number) => `/api/campaigns/${encodeURIComponent(id)}`

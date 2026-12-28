@@ -99,6 +99,9 @@ func (r *StreamReader) readStructure(b byte) {
 
 // currentField says which text a value belongs to.
 func (r *StreamReader) currentField() Field {
+	if len(r.open) > 2 {
+		return "" // Before the loop, which would be slow for thousands of levels.
+	}
 	for _, c := range r.open {
 		if c.list {
 			return ""

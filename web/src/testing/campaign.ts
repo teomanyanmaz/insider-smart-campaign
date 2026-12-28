@@ -69,6 +69,26 @@ export function later() {
   return { promise, answer }
 }
 
+/** What POST …/content returns. The test sends the events itself. */
+export function eventStream() {
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({ start: (c) => { controller = c } })
+  const bytes = (name: string, data: unknown) =>
+    new TextEncoder().encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`)
+  /** Waits until the page has shown it. */
+  const settle = async () => {
+    for (let i = 0; i < 3; i++) await flushPromises()
+  }
+  return {
+    response: new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
+    bytes,
+    raw: (piece: Uint8Array) => { controller.enqueue(piece); return settle() },
+    send: (name: string, data: unknown) => { controller.enqueue(bytes(name, data)); return settle() },
+    end: () => { controller.close(); return settle() },
+    breakOff: () => { controller.error(new TypeError('network error')); return settle() },
+  }
+}
+
 /** Opens the whole app at a path, with the real routes and browser history. */
 export async function visit(path: string, state: unknown = null) {
   window.history.replaceState(state, '', path)

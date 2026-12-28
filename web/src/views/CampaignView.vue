@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { openCampaign, setIgnored, type OpenedCampaign, type OpenResult, type Reason } from '../api/campaign'
+import {
+  openCampaign, setIgnored, type Campaign, type OpenedCampaign, type OpenResult, type Reason, type Texts,
+} from '../api/campaign'
 import type { PreviewResult } from '../api/segment'
+import { sameTexts } from '../campaign/text'
 import AudienceCounts from '../components/AudienceCounts.vue'
+import CampaignTexts from '../components/CampaignTexts.vue'
 import UnsupportedPart from '../components/UnsupportedPart.vue'
 
 const props = defineProps<{ id: string }>()
@@ -14,21 +18,71 @@ const campaign = ref<OpenedCampaign>()
 const failure = ref<Extract<OpenResult, { status: 'failed' }>>()
 const saving = ref(new Set<number>())
 const problems = ref(new Map<number, string>())
+// The texts that the lengths in `campaign` belong to. Saving doesn't return new ones.
+const measured = ref<Texts>()
+const measuringFailed = ref(false)
+const writeNow = ref(false)
 let requests = new AbortController()
+let measuring = new AbortController()
 
 async function load() {
   requests.abort()
+  measuring.abort()
   const mine = new AbortController()
   requests = mine
   campaign.value = undefined
   failure.value = undefined
+  measuringFailed.value = false
   saving.value.clear()
   problems.value.clear()
   const answer = await openCampaign(props.id, mine.signal)
   if (mine.signal.aborted) return // Another campaign was opened, or the page is gone.
-  if (answer.status === 'ok') campaign.value = answer.campaign
-  else failure.value = answer
+  if (answer.status === 'failed') {
+    failure.value = answer
+    return
+  }
+  writeNow.value = window.history.state?.write === true
+  // Only once: a reload or the Back button must not start the AI again.
+  if (writeNow.value) window.history.replaceState({ ...window.history.state, write: false }, '')
+  measured.value = answer.campaign.texts
+  campaign.value = answer.campaign
 }
+
+/** Reads the campaign again without hiding it, for new lengths or changes from another tab. */
+async function measure() {
+  measuring.abort()
+  const mine = new AbortController()
+  measuring = mine
+  measuringFailed.value = false
+  const answer = await openCampaign(props.id, mine.signal)
+  if (mine.signal.aborted || !campaign.value) return
+  if (answer.status === 'failed') {
+    measuringFailed.value = true
+    return
+  }
+  measured.value = answer.campaign.texts
+  const { audience, lengths } = answer.campaign
+  campaign.value = isNewer(answer.campaign) ? answer.campaign : { ...campaign.value, audience, lengths }
+}
+
+// An older version is a late answer, and would undo a newer change on screen.
+const isNewer = (answer: Campaign) => !!campaign.value && answer.version >= campaign.value.version
+
+function show(answer: Campaign) {
+  if (!campaign.value || !isNewer(answer)) return
+  const { audience, lengths } = campaign.value
+  campaign.value = { ...answer, audience, lengths }
+  if (measured.value && sameTexts(answer.texts, measured.value)) {
+    measuring.abort() // It would bring older ones.
+    measuringFailed.value = false
+  } else void measure()
+}
+
+const lengths = computed(() =>
+  campaign.value && measured.value && sameTexts(campaign.value.texts, measured.value)
+    ? campaign.value.lengths
+    : undefined,
+)
 
 function retry() {
   // The button that had the focus disappears.
@@ -44,12 +98,8 @@ async function choose(index: number, ignored: boolean) {
   const answer = await setIgnored(campaign.value.id, index, ignored, signal)
   if (signal.aborted) return
   saving.value.delete(index)
-  if (answer.status === 'failed') {
-    problems.value.set(index, answer.message)
-  } else if (answer.campaign.version >= campaign.value.version) {
-    // An older version is a late answer, and would undo a newer choice on screen.
-    campaign.value = { ...campaign.value, ...answer.campaign }
-  }
+  if (answer.status === 'failed') problems.value.set(index, answer.message)
+  else show(answer.campaign)
 }
 
 function editBrief() {
@@ -83,7 +133,10 @@ const sourceNames = { mock: 'Mock AI', claude: 'Claude' }
 
 watch(() => props.id, load, { immediate: true })
 onMounted(() => title.value?.focus()) // The button that led here is gone.
-onUnmounted(() => requests.abort())
+onUnmounted(() => {
+  requests.abort()
+  measuring.abort()
+})
 </script>
 
 <template>
@@ -145,6 +198,11 @@ onUnmounted(() => requests.abort())
         </UnsupportedPart>
       </ul>
     </section>
+
+    <CampaignTexts
+      :key="campaign.id" :campaign="campaign" :lengths="lengths" :measuring-failed="measuringFailed"
+      :write-now="writeNow" @changed="show" @reload="measure"
+    />
 
     <AudienceCounts :result="counts" :updating="false">
       <p v-if="leftOut" class="left-out" data-test="left-out">Counted without: {{ leftOut }}</p>

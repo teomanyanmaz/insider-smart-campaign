@@ -1,11 +1,11 @@
 # Status
 
-Last updated: 2026-12-27. Deadline: 2026-12-30.
+Last updated: 2026-12-28. Deadline: 2026-12-30.
 
 ## Current state
-Step 3 done: a brief typed at `/campaigns/new` becomes a draft with its rule, unsupported parts and live counts. All tests pass.
+Step 4 done: both texts stream into the campaign page and can be edited, checked and saved. Channels can be changed. All tests pass.
 
-Next: step 4, content.
+Next: step 5, Claude and evals.
 
 ## Done
 - Case brief read, open questions answered.
@@ -14,9 +14,9 @@ Next: step 4, content.
 - Step 1: Skeleton.
 - Step 2: Audience, no AI yet (groundwork, migrations and seed, segment rules, rule editor).
 - Step 3: Brief to segment (mock AI).
+- Step 4: Content (mock AI).
 
 ## Next
-4. Content
 5. Claude and evals
 6. Approval
 7. Sending and basic dashboard

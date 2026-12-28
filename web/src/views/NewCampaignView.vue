@@ -35,7 +35,7 @@ async function submit() {
   if (page.signal.aborted) return
   if (answer.status === 'ok') {
     // Still waiting, so the button stays disabled until the page changes.
-    await router.push(`/campaigns/${answer.campaign.id}`)
+    await router.push({ path: `/campaigns/${answer.campaign.id}`, state: { write: true } })
     return
   }
   result.value = answer

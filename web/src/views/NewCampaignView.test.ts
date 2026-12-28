@@ -25,6 +25,7 @@ test('creates a draft from the start page and opens it', async () => {
   expect(sent.map(({ call, body }) => [call, body])).toEqual([
     ['POST /api/campaigns', { brief: exampleBrief }],
     ['GET /api/campaigns/7', undefined],
+    ['POST /api/campaigns/7/content', { channels: ['sms', 'email'] }],
   ])
   expect(path()).toBe('/campaigns/7')
   expect(page.text()).toContain('1,200 of 5,000 users match.')
@@ -42,7 +43,7 @@ test('makes one draft when it is submitted twice', async () => {
 
   answer(reply(201, draft()))
   await flushPromises()
-  expect(sent.filter(({ call }) => call.startsWith('POST'))).toHaveLength(1)
+  expect(sent.filter(({ call }) => call === 'POST /api/campaigns')).toHaveLength(1)
 })
 
 test('waits longer than the 40 seconds the server can take', async () => {
