@@ -456,8 +456,10 @@ Approved on 2026-12-28. Built in four parts, each reviewed and committed separat
 
 **6b. Review**
 - One audience query for counts, lengths and fingerprint.
-- `GET /api/campaigns/{id}` adds the fingerprint, what blocks, what only informs, and the number to type.
-- The page counts again after every change.
+- For a draft, `GET /api/campaigns/{id}` adds a `review`: the fingerprint, the number of messages, what blocks, what only informs, and the number to type. An approved campaign has none.
+- The page shows it under "Before you approve". It checks again after every change, and never shows the review of an older version.
+- A selected channel with 0 recipients only informs. Its text is not sent, so a missing or faulty one doesn't block.
+- The message about dates older than 24 hours says that text edits are not copied to a new draft.
 
 **6c. Approve**
 - The `messages` table and the approval transaction, with the database's default isolation. "Repeatable read" makes parallel approvals fail with an error.
@@ -465,11 +467,11 @@ Approved on 2026-12-28. Built in four parts, each reviewed and committed separat
 
 | Request | Result |
 |---|---|
-| `POST /api/campaigns/{id}/approval` with `{version, audience, confirmed}` | 200 with the approved campaign. 409 with `changed`, `audience_changed` or `approved`. 422 with what blocks it. 503 if it takes too long |
+| `POST /api/campaigns/{id}/approval` with `{version, fingerprint, confirmed}` | 200 with the approved campaign. 409 with `changed`, `audience_changed` or `approved`. 422 with what blocks it. 503 if it takes too long |
 | `GET /api/campaigns/{id}/messages?after=` | 50 messages at a time, with masked addresses |
 
 **6d. Page**
-- The approval section, the typed number, and the approved campaign with its messages.
+- The approve button, the typed number, and the approved campaign with its messages.
 - Approving is off while texts are unsaved or the AI is writing.
 
 ## Verification

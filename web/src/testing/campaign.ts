@@ -38,6 +38,17 @@ export const opened = (changes = {}) => ({
     sms_parts: 0,
     subject: { limit: 80, recipients: 400, too_long: 0, longest: '' },
   },
+  review: review(),
+  ...changes,
+})
+
+/** What to know before approving, for a draft without texts. */
+export const review = (changes = {}) => ({
+  fingerprint: 'f1',
+  messages: { sms: 0, email: 400 },
+  confirm: null as number | null,
+  blockers: ['Email text: There is no email text yet.'],
+  infos: [] as { message: string; campaign_id: number | null }[],
   ...changes,
 })
 

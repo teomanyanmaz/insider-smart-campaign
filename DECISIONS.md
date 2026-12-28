@@ -114,8 +114,9 @@ Decided before building step 4.
 Decided before building step 6.
 
 - **The marketer types the total number of messages.** With both channels that is SMS and email added up, because that many messages go out. The number of people is lower and would hide this.
-- **A channel with 0 recipients doesn't block.** The page says that only the other channel will be sent. Blocking would stop a campaign that works.
+- **A channel with 0 recipients doesn't block.** The page says that only the other channel will be sent. Blocking would stop a campaign that works. Its text isn't sent to anyone, so a missing or faulty one doesn't block either.
 - **Approval compares the people, not only their number.** One person can leave the audience while another joins, and the count stays the same. The trade-off is that a small change between looking and clicking means looking again.
+- **The page never shows an old check.** After every change it asks the backend again, and shows nothing until the answer is there. Keeping the old one on screen would be calmer, but could say that nothing blocks when something does.
 - **Approving twice is safe, but only for the same version.** A lost answer can be repeated. A tab with older texts gets an error instead, because it would seem that those texts were approved.
 - **An approved campaign can't be changed, not even by the AI.** The database refuses every save, so it doesn't depend on the page. Edits that came too late stay on screen, so that they can be copied.
 - **A message is never sent to an old address.** The address is saved at approval, and someone who changed it since is skipped. Sending to the new one would change what was approved, and the old one may belong to someone else.

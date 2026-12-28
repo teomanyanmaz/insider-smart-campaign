@@ -22,7 +22,13 @@ const props = defineProps<{
   /** Write the missing texts right away, because the draft was just created. */
   writeNow: boolean
 }>()
-const emit = defineEmits<{ changed: [campaign: Campaign]; reload: [] }>()
+const emit = defineEmits<{
+  changed: [campaign: Campaign]
+  reload: []
+  /** A save failed, or only its answer got lost. */
+  failed: []
+  writing: [now: boolean]
+}>()
 const title = useTemplateRef<HTMLHeadingElement>('title')
 const page = new AbortController()
 
@@ -50,6 +56,7 @@ const texts = computed(() =>
 )
 
 const writing = computed(() => streamed.value !== undefined && !approved.value)
+watch(writing, (now) => emit('writing', now))
 const saving = ref(false)
 const busy = computed(() => writing.value || saving.value)
 const locked = computed(() => busy.value || approved.value)
@@ -124,6 +131,7 @@ async function save() {
     case 'failed':
       maybeSaved = cleanTexts(mine)
       problem.value = answer.message
+      emit('failed')
   }
 }
 
@@ -265,6 +273,7 @@ onUnmounted(() => {
     <LostEdits v-if="lost.length > 0 && edited" :texts="edited.texts" :fields="lost" @discard="discard" />
     <ChannelChoice
       v-if="!approved" :campaign="campaign" :locked="busy" @changed="emit('changed', $event)" @reload="emit('reload')"
+      @failed="emit('failed')"
     />
 
     <div v-if="missing.length > 0 && !writing && !approved" class="actions">

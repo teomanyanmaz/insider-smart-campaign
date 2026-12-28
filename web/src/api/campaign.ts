@@ -76,6 +76,24 @@ export interface OpenedCampaign extends Campaign {
     recipients: { sms: number; email: number }
   }
   lengths: { sms: Length; sms_parts: number; subject: Length }
+  /** Always there for a draft, and never once it is approved. */
+  review?: Review
+}
+
+/** What to know before approving. Only an empty `blockers` lets the campaign be approved. */
+export interface Review {
+  fingerprint: string
+  messages: { sms: number; email: number }
+  /** The number to type for a broad audience. */
+  confirm: number | null
+  blockers: string[]
+  infos: ReviewInfo[]
+}
+
+export interface ReviewInfo {
+  message: string
+  /** Another campaign that it is about. */
+  campaign_id: number | null
 }
 
 export type CreateResult =
@@ -375,6 +393,26 @@ function isOpenedCampaign(value: unknown): value is OpenedCampaign {
     isObject(value.lengths) &&
     isLength(value.lengths.sms) &&
     isCount(value.lengths.sms_parts) &&
-    isLength(value.lengths.subject)
+    isLength(value.lengths.subject) &&
+    ('review' in value ? isReview(value.review) : value.status === 'approved')
+  )
+}
+
+function isReview(value: unknown): value is Review {
+  return (
+    isObject(value) &&
+    isString(value.fingerprint) &&
+    isObject(value.messages) &&
+    isCount(value.messages.sms) &&
+    isCount(value.messages.email) &&
+    (value.confirm === null || isCount(value.confirm)) &&
+    isListOf(value.blockers, isString) &&
+    isListOf(value.infos, isReviewInfo)
+  )
+}
+
+function isReviewInfo(value: unknown): value is ReviewInfo {
+  return (
+    isObject(value) && isString(value.message) && (value.campaign_id === null || isCount(value.campaign_id))
   )
 }

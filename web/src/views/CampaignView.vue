@@ -7,6 +7,7 @@ import {
 import type { PreviewResult } from '../api/segment'
 import { sameTexts } from '../campaign/text'
 import AudienceCounts from '../components/AudienceCounts.vue'
+import CampaignReview from '../components/CampaignReview.vue'
 import CampaignTexts from '../components/CampaignTexts.vue'
 import UnsupportedPart from '../components/UnsupportedPart.vue'
 
@@ -24,12 +25,14 @@ const measuringFailed = ref(false)
 const writeNow = ref(false)
 let requests = new AbortController()
 let measuring = new AbortController()
-let isMeasuring = false
+const isMeasuring = ref(false)
+const isWriting = ref(false)
 
 async function load() {
   requests.abort()
   measuring.abort()
-  isMeasuring = false
+  isMeasuring.value = false
+  isWriting.value = false
   const mine = new AbortController()
   requests = mine
   campaign.value = undefined
@@ -50,16 +53,16 @@ async function load() {
   campaign.value = answer.campaign
 }
 
-/** Reads the campaign again without hiding it, for new lengths or changes from another tab. */
+/** Reads the campaign again without hiding it, for a new review or changes from another tab. */
 async function measure() {
   measuring.abort()
   const mine = new AbortController()
   measuring = mine
-  isMeasuring = true
+  isMeasuring.value = true
   measuringFailed.value = false
   const answer = await openCampaign(props.id, mine.signal)
   if (mine.signal.aborted || !campaign.value) return
-  isMeasuring = false
+  isMeasuring.value = false
   if (answer.status === 'failed') {
     measuringFailed.value = true
     return
@@ -75,11 +78,21 @@ const isNewer = (answer: Campaign) => !!campaign.value && answer.version >= camp
 function show(answer: Campaign) {
   if (!campaign.value || !isNewer(answer)) return
   const { audience, lengths } = campaign.value
-  campaign.value = { ...answer, audience, lengths }
-  // A running request could bring older numbers. It starts again instead of only being
-  // stopped, because it may be the one that shows an approval from another tab.
-  if (isMeasuring || !measured.value || !sameTexts(answer.texts, measured.value)) void measure()
-  else measuringFailed.value = false
+  // Every change can change what blocks the approval, so the old review never stays.
+  campaign.value = { ...answer, audience, lengths, review: undefined }
+  void measure()
+}
+
+// While the AI writes, the review would still complain about the texts that are on their way.
+const review = computed(() =>
+  isMeasuring.value || isWriting.value || measuringFailed.value ? undefined : campaign.value?.review,
+)
+
+/** After a failed save. It may have worked when only its answer got lost, so the review may be old. */
+function forgetReview() {
+  if (!campaign.value) return
+  campaign.value = { ...campaign.value, review: undefined }
+  if (isMeasuring.value) void measure() // The running request may have been answered before the save.
 }
 
 const lengths = computed(() =>
@@ -112,6 +125,7 @@ async function choose(index: number, ignored: boolean) {
       break
     case 'failed':
       problems.value.set(index, answer.message)
+      forgetReview()
   }
 }
 
@@ -221,7 +235,8 @@ onUnmounted(() => {
 
     <CampaignTexts
       :key="campaign.id" :campaign="campaign" :lengths="lengths" :measuring-failed="measuringFailed"
-      :write-now="writeNow" @changed="show" @reload="measure"
+      :write-now="writeNow" @changed="show" @reload="measure" @failed="forgetReview"
+      @writing="isWriting = $event"
     />
 
     <!-- Counted live, so after the approval these would not be the people who get the messages. -->
@@ -229,6 +244,10 @@ onUnmounted(() => {
       <p v-if="leftOut" class="left-out" data-test="left-out">Counted without: {{ leftOut }}</p>
       <p class="note">New orders and consent changes can still change these numbers.</p>
     </AudienceCounts>
+
+    <CampaignReview
+      v-if="!approved" :review="review" :checking="isMeasuring" :writing="isWriting" @reload="measure"
+    />
   </div>
 </template>
 

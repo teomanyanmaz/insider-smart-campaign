@@ -145,6 +145,39 @@ func TestCampaignResponses(t *testing.T) {
 	}
 }
 
+func TestTheReviewOfADraft(t *testing.T) {
+	rule, err := segment.Parse([]byte(`{"conditions": [{"field": "all_users", "op": "is", "value": true}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := campaign.Draft{NewDraft: campaign.NewDraft{Brief: "a", Rule: rule, Channels: []campaign.Channel{campaign.ChannelSMS}}}
+	for _, tt := range []struct {
+		name           string
+		review         campaign.Review
+		want, problems string
+	}{
+		{"nothing to say", campaign.Review{Fingerprint: "f", SMS: 1},
+			`{"fingerprint":"f","messages":{"sms":1,"email":0},"confirm":null,"blockers":[],"infos":[]}`, `[]`},
+		{"broad", campaign.Review{
+			SMS: 3, Email: 4, Broad: true, Blockers: []string{"b"}, Infos: []campaign.Info{{Message: "i"}, {Message: "j", CampaignID: 12}},
+			Problems: []content.Problem{{Field: content.FieldSMS, Message: "p"}},
+		}, `{"fingerprint":"","messages":{"sms":3,"email":4},"confirm":7,"blockers":["b"],` +
+			`"infos":[{"message":"i","campaign_id":null},{"message":"j","campaign_id":12}]}`, `[{"field":"sms","message":"p","warning":false}]`},
+		{"broad, but nobody can be reached", campaign.Review{Broad: true},
+			`{"fingerprint":"","messages":{"sms":0,"email":0},"confirm":null,"blockers":[],"infos":[]}`, `[]`},
+	} {
+		fake := &fakeCampaigns{draft: draft, audience: store.MeasuredAudience{Review: &tt.review}}
+		rec := sendTo(Campaigns{fake, fake, fake}, "GET", "/api/campaigns/7", "")
+		var got struct{ Review, Problems json.RawMessage }
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if string(got.Review) != tt.want || string(got.Problems) != tt.problems {
+			t.Errorf("%s: got %s with problems %s\nwant %s with %s", tt.name, got.Review, got.Problems, tt.want, tt.problems)
+		}
+	}
+}
+
 func TestCampaignErrors(t *testing.T) {
 	const create, open, item = "POST /api/campaigns", "GET /api/campaigns/7", "PUT /api/campaigns/7/unsupported/0"
 	const texts, channels = "PUT /api/campaigns/7/content", "PUT /api/campaigns/7/channels"

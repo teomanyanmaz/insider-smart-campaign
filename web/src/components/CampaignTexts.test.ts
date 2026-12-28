@@ -683,7 +683,7 @@ test('a text that isn’t sent has nothing to fix', async () => {
 })
 
 test('the numbers are fine again when the old texts come back', async () => {
-  const counts = [reply(200, written()), reply(503, { error: '' })]
+  const counts = [reply(200, written()), reply(503, { error: '' }), reply(200, written({ version: 4 }))]
   const answers = [savedAs({ texts: { ...texts, sms: 'other' } }), savedAs({ version: 4 })]
   server({ [open]: () => counts.shift()!, [save]: () => reply(200, answers.shift()) })
   const page = await visit('/campaigns/7')
@@ -724,7 +724,7 @@ test('adds and removes a channel, and keeps the text', async () => {
 
   await box(page, 'SMS').trigger('click')
   await flushPromises()
-  expect(sent.at(-1)).toMatchObject({ call: channels, body: { version: 2, channels: ['email', 'sms'] } })
+  expect(sent.filter(({ call }) => call === channels).at(-1)).toMatchObject({ body: { version: 2, channels: ['email', 'sms'] } })
   expect(ticked(page)).toEqual([true, true])
   expect(page.text()).not.toContain('Not selected')
 

@@ -381,7 +381,8 @@ func TestRecipientNames(t *testing.T) {
 		customer(6, func(u *seed.User) { u.FirstName, u.Phone, u.Email = "No address", "", "" }),
 		customer(7, func(u *seed.User) { u.FirstName, u.CreatedAt = "Too new", asOf.Add(time.Second) }),
 	}))
-	got, err := db.RecipientNames(t.Context(), parse(t, rule("city", "in", `["Van"]`)), asOf)
+	reach, err := db.ReadReach(t.Context(), parse(t, rule("city", "in", `["Van"]`)), asOf)
+	got := reach.Names()
 	want := []content.Name{{FirstName: "", SMS: 1}, {FirstName: "Can", SMS: 1, Email: 2}}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("got %+v, %v, want %+v", got, err, want)
@@ -419,11 +420,11 @@ func TestLengthsOnTheFullSeed(t *testing.T) {
 		if tooLong == 0 || tooLong == recipients {
 			t.Fatalf("%s: %d of %d are too long, which proves nothing", tt.rule, tooLong, recipients)
 		}
-		names, err := db.RecipientNames(t.Context(), parse(t, tt.rule), asOf)
+		reach, err := db.ReadReach(t.Context(), parse(t, tt.rule), asOf)
 		if err != nil {
 			t.Fatal(err)
 		}
-		sms, subject := texts.Measure(names)
+		sms, subject := texts.Measure(reach.Names())
 		if sms.Recipients != recipients || sms.TooLong != tooLong || subject.Recipients != emails {
 			t.Errorf("%s: %d of %d SMS too long and %d emails, want %d of %d and %d",
 				tt.rule, sms.TooLong, sms.Recipients, subject.Recipients, tooLong, recipients, emails)
@@ -461,8 +462,8 @@ func TestSlowCountIsStopped(t *testing.T) {
 		if _, err := tx.Exec(t.Context(), "LOCK TABLE users"); err != nil {
 			return err
 		}
-		if _, err := db.RecipientNames(t.Context(), parse(t, rule("all_users", "is", `true`)), asOf); !errors.Is(err, ErrTooSlow) {
-			t.Errorf("names: err = %v, want ErrTooSlow", err)
+		if _, err := db.ReadReach(t.Context(), parse(t, rule("all_users", "is", `true`)), asOf); !errors.Is(err, ErrTooSlow) {
+			t.Errorf("people: err = %v, want ErrTooSlow", err)
 		}
 		_, err := db.CountAudience(t.Context(), parse(t, rule("all_users", "is", `true`)), asOf)
 		return err

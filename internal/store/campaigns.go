@@ -82,6 +82,8 @@ type MeasuredAudience struct {
 	Audience
 	SMSLength, SubjectLength content.Length
 	SMSParts                 int // The most parts anyone gets.
+	// Review is nil once the campaign is approved, because it only helps to decide that.
+	Review *campaign.Review
 }
 
 // OpenCampaign returns a campaign and its audience, with the dates of the
@@ -93,17 +95,46 @@ func (s *Store) OpenCampaign(ctx context.Context, id int64) (campaign.Draft, Mea
 	if err != nil {
 		return campaign.Draft{}, MeasuredAudience{}, err
 	}
-	audience, err := s.CountAudience(ctx, draft.Rule, draft.AsOf)
+	reach, err := s.ReadReach(ctx, draft.Rule, draft.AsOf)
 	if err != nil {
 		return campaign.Draft{}, MeasuredAudience{}, fmt.Errorf("campaign %d: %w", id, err)
 	}
-	names, err := s.RecipientNames(ctx, draft.Rule, draft.AsOf)
-	if err != nil {
-		return campaign.Draft{}, MeasuredAudience{}, fmt.Errorf("campaign %d: %w", id, err)
+	names := reach.Names()
+	measured := MeasuredAudience{
+		Audience: Audience{
+			AsOf:         draft.AsOf,
+			TotalUsers:   reach.TotalUsers,
+			MatchedUsers: len(reach.People),
+			SMS:          reach.Count(campaign.ChannelSMS),
+			Email:        reach.Count(campaign.ChannelEmail),
+		},
+		SMSParts: draft.Texts.MostSMSParts(names),
 	}
-	measured := MeasuredAudience{Audience: audience, SMSParts: draft.Texts.MostSMSParts(names)}
 	measured.SMSLength, measured.SubjectLength = draft.Texts.Measure(names)
+	if draft.Status == campaign.StatusDraft {
+		sameBrief, err := s.sameBriefApproved(ctx, draft)
+		if err != nil {
+			return campaign.Draft{}, MeasuredAudience{}, fmt.Errorf("campaign %d: %w", id, err)
+		}
+		review := draft.Review(reach, sameBrief)
+		measured.Review = &review
+	}
 	return draft, measured, nil
+}
+
+// sameBriefApproved returns the newest other campaign with the same brief that
+// was approved in the last 7 days, or 0.
+func (s *Store) sameBriefApproved(ctx context.Context, draft campaign.Draft) (int64, error) {
+	var id int64
+	err := s.pool.QueryRow(ctx, `
+SELECT id FROM campaigns
+WHERE status = 'approved' AND brief = $1 AND id <> $2 AND approved_at > now() - interval '7 days'
+ORDER BY approved_at DESC, id DESC
+LIMIT 1`, draft.Brief, draft.ID).Scan(&id)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("look for the same brief: %w", err)
+	}
+	return id, nil
 }
 
 // SetIgnored saves whether the campaign goes on without an unsupported part of

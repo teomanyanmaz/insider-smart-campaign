@@ -61,13 +61,14 @@ test('saves "Continue without this", keeps the counts and can undo it', async ()
     const { ignored } = body as { ignored: boolean }
     return reply(200, draft({ version: ++version, unsupported: [item('kadın'), item('zengin', 'unknown_field', ignored)] }))
   })
+  const saved = () => sent.filter(({ call }) => call.startsWith('PUT')).at(-1)!
   const page = await visit('/campaigns/7')
   expect(page.text()).toContain('2 of 2 still open.')
   expect(parts(page)[1]!.text()).toContain('Explains zengin.')
 
   await choose(page, 1)
   await flushPromises()
-  expect(sent.at(-1)).toMatchObject({ call: 'PUT /api/campaigns/7/unsupported/1', body: { ignored: true } })
+  expect(saved()).toMatchObject({ call: 'PUT /api/campaigns/7/unsupported/1', body: { ignored: true } })
   expect(page.text()).toContain('1 of 2 still open.')
   expect(parts(page)[0]!.text()).toContain('Continue without this')
   expect(parts(page)[1]!.text()).toContain('Continuing without this.')
@@ -75,7 +76,7 @@ test('saves "Continue without this", keeps the counts and can undo it', async ()
 
   await choose(page, 1)
   await flushPromises()
-  expect(sent.at(-1)!.body).toEqual({ ignored: false })
+  expect(saved().body).toEqual({ ignored: false })
   expect(page.text()).toContain('2 of 2 still open.')
 })
 

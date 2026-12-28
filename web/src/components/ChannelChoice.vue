@@ -7,7 +7,7 @@ const props = defineProps<{
   /** True while the texts are written or saved, because both change the campaign. */
   locked: boolean
 }>()
-const emit = defineEmits<{ changed: [campaign: Campaign]; reload: [] }>()
+const emit = defineEmits<{ changed: [campaign: Campaign]; reload: []; failed: [] }>()
 
 const options: { channel: Channel; label: string }[] = [
   { channel: 'sms', label: 'SMS' },
@@ -44,6 +44,7 @@ async function toggle(channel: Channel) {
       break
     case 'failed':
       problem.value = answer.message
+      emit('failed')
   }
 }
 

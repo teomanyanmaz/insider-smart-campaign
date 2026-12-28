@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"insider-campaign/internal/content"
+	"insider-campaign/internal/campaign"
 	"insider-campaign/internal/segment"
 )
 
@@ -83,34 +83,49 @@ WHERE `+where, args...).Scan(&audience.TotalUsers, &audience.MatchedUsers, &audi
 	return audience, nil
 }
 
-// RecipientNames returns the different first names in the audience, with how
-// many people have each one. Go fills them into the texts and counts the
-// characters, because PostgreSQL could count some of them differently.
-func (s *Store) RecipientNames(ctx context.Context, rule segment.Rule, asOf time.Time) ([]content.Name, error) {
+// ReadReach returns everyone who matches the rule, with their addresses. Go
+// fills the names into the texts and counts the characters, because PostgreSQL
+// could count some of them differently. It is one query, so orders and consent
+// can't change between its numbers.
+func (s *Store) ReadReach(ctx context.Context, rule segment.Rule, asOf time.Time) (campaign.Reach, error) {
 	where, args, err := rule.Compile(asOf)
 	if err != nil {
-		return nil, err
+		return campaign.Reach{}, err
 	}
-	var names []content.Name
+	var reach campaign.Reach
 	err = s.readAudience(ctx, func(tx pgx.Tx) error {
+		// An address without consent isn't read, so nothing can use it by mistake.
+		// The join gives a row with the total also when nobody matches.
 		rows, err := tx.Query(ctx, `
-SELECT first_name,
-       count(*) FILTER (WHERE `+reachableBySMS+`),
-       count(*) FILTER (WHERE `+reachableByEmail+`)
-FROM users u
-WHERE (`+reachableBySMS+` OR `+reachableByEmail+`) AND (`+where+`)
-GROUP BY first_name
-ORDER BY first_name`, args...)
+WITH people AS (
+    SELECT u.id, u.first_name,
+           CASE WHEN `+reachableBySMS+` THEN u.phone END AS phone,
+           CASE WHEN `+reachableByEmail+` THEN u.email END AS email
+    FROM users u
+    WHERE `+where+`
+)
+SELECT now(), (SELECT count(*) FROM users WHERE created_at <= $1),
+       p.id, coalesce(p.first_name, ''), coalesce(p.phone, ''), coalesce(p.email, '')
+FROM (SELECT) AS always LEFT JOIN people p ON true
+ORDER BY p.id`, args...)
 		if err != nil {
 			return err
 		}
-		names, err = pgx.CollectRows(rows, pgx.RowToStructByPos[content.Name])
+		var id *int64
+		var person campaign.Person
+		_, err = pgx.ForEachRow(rows, []any{&reach.CountedAt, &reach.TotalUsers, &id, &person.FirstName, &person.Phone, &person.Email}, func() error {
+			if id != nil {
+				person.UserID = *id
+				reach.People = append(reach.People, person)
+			}
+			return nil
+		})
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("read recipient names: %w", err)
+		return campaign.Reach{}, fmt.Errorf("read audience: %w", err)
 	}
-	return names, nil
+	return reach, nil
 }
 
 // readAudience runs an audience query that can't change data and is stopped

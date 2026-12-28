@@ -92,6 +92,21 @@ type openedCampaign struct {
 	campaignResponse
 	Audience campaignAudience `json:"audience"`
 	Lengths  lengthsResponse  `json:"lengths"`
+	Review   *reviewResponse  `json:"review,omitempty"` // Only for a draft.
+}
+
+type reviewResponse struct {
+	Fingerprint string     `json:"fingerprint"`
+	Messages    recipients `json:"messages"`
+	// Confirm is the number to type for a broad audience, else null.
+	Confirm  *int           `json:"confirm"`
+	Blockers []string       `json:"blockers"`
+	Infos    []infoResponse `json:"infos"`
+}
+
+type infoResponse struct {
+	Message    string `json:"message"`
+	CampaignID *int64 `json:"campaign_id"`
 }
 
 type lengthsResponse struct {
@@ -127,10 +142,6 @@ func newCampaignResponse(d campaign.Draft) campaignResponse {
 	for i, item := range d.Unsupported {
 		items[i] = itemResponse{describeUnsupported(item.Unsupported), item.Ignored}
 	}
-	problems := []problemResponse{}
-	for _, problem := range d.Problems() {
-		problems = append(problems, problemResponse(problem))
-	}
 	return campaignResponse{
 		ID:             d.ID,
 		Brief:          d.Brief,
@@ -144,8 +155,35 @@ func newCampaignResponse(d campaign.Draft) campaignResponse {
 		Version:        d.Version,
 		CreatedAt:      d.CreatedAt,
 		Texts:          textsResponse{d.Texts.SMS, emailResponse(d.Texts.Email), d.Texts.Fallback},
-		Problems:       problems,
+		Problems:       newProblemsResponse(d.Problems()),
 	}
+}
+
+func newProblemsResponse(found []content.Problem) []problemResponse {
+	problems := make([]problemResponse, len(found))
+	for i, problem := range found {
+		problems[i] = problemResponse(problem)
+	}
+	return problems
+}
+
+func newReviewResponse(r campaign.Review) *reviewResponse {
+	response := &reviewResponse{
+		Fingerprint: r.Fingerprint,
+		Messages:    recipients{SMS: r.SMS, Email: r.Email},
+		Blockers:    append([]string{}, r.Blockers...),
+		Infos:       make([]infoResponse, len(r.Infos)),
+	}
+	if messages := r.Messages(); r.Broad && messages > 0 {
+		response.Confirm = &messages
+	}
+	for i, info := range r.Infos {
+		response.Infos[i].Message = info.Message
+		if info.CampaignID != 0 {
+			response.Infos[i].CampaignID = &info.CampaignID
+		}
+	}
+	return response
 }
 
 func handleCreateCampaign(drafter Drafter) http.HandlerFunc {
@@ -177,15 +215,25 @@ func handleOpenCampaign(campaigns CampaignStore) http.HandlerFunc {
 			writeCampaignError(w, r, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, openedCampaign{newCampaignResponse(draft), campaignAudience{
-			TotalUsers:   audience.TotalUsers,
-			MatchedUsers: audience.MatchedUsers,
-			Recipients:   recipients{SMS: audience.SMS, Email: audience.Email},
-		}, lengthsResponse{
-			SMS:      lengthResponse(audience.SMSLength),
-			SMSParts: audience.SMSParts,
-			Subject:  lengthResponse(audience.SubjectLength),
-		}})
+		opened := openedCampaign{
+			campaignResponse: newCampaignResponse(draft),
+			Audience: campaignAudience{
+				TotalUsers:   audience.TotalUsers,
+				MatchedUsers: audience.MatchedUsers,
+				Recipients:   recipients{SMS: audience.SMS, Email: audience.Email},
+			},
+			Lengths: lengthsResponse{
+				SMS:      lengthResponse(audience.SMSLength),
+				SMSParts: audience.SMSParts,
+				Subject:  lengthResponse(audience.SubjectLength),
+			},
+		}
+		if audience.Review != nil {
+			opened.Review = newReviewResponse(*audience.Review)
+			// The review knows who gets which text, so a text that nobody gets has no problems.
+			opened.Problems = newProblemsResponse(audience.Review.Problems)
+		}
+		writeJSON(w, http.StatusOK, opened)
 	}
 }
 
