@@ -131,6 +131,51 @@ test.each([
   expect(page.text()).toContain('1 of 2 still open.')
 })
 
+test('an approved campaign shows no live counts and no choices', async () => {
+  stubServer(() => reply(200, opened({ status: 'approved', unsupported: [item('a', 'unknown_field', true)] })))
+  const page = await visit('/campaigns/7')
+  expect(page.get('h1').text()).toBe('Approved campaign')
+  expect(page.text()).toContain('can’t be changed any more')
+  expect(page.find('[data-test=audience]').exists()).toBe(false)
+  expect(parts(page)[0]!.text()).toContain('Continuing without this.')
+  expect(parts(page)[0]!.find('button').exists()).toBe(false)
+})
+
+test('undoing a choice after the approval shows the approved campaign', async () => {
+  let campaign = opened({ unsupported: [item('a', 'unknown_field', true)] })
+  const sent = stubServer((call) =>
+    call.startsWith('GET')
+      ? reply(200, campaign)
+      : reply(409, { error: 'this campaign is already approved', code: 'approved' }))
+  const page = await visit('/campaigns/7')
+  campaign = { ...campaign, status: 'approved', version: 2 }
+  await choose(page, 0)
+  await flushPromises()
+  expect(sent.filter(({ call }) => call.startsWith('PUT'))).toHaveLength(1)
+  expect(page.get('h1').text()).toBe('Approved campaign')
+  expect(document.activeElement).toBe(page.get('h1').element)
+  expect(page.find('[role=alert]').exists()).toBe(false)
+})
+
+test('a late answer to an earlier choice doesn’t hide the approval', async () => {
+  const unsupported = [item('a'), item('b')]
+  const answers = [later(), later()]
+  const reads = [reply(200, opened({ unsupported }))]
+  const reload = later()
+  let put = 0
+  stubServer((call) => (call.startsWith('GET') ? (reads.shift() ?? reload.promise) : answers[put++]!.promise))
+  const page = await visit('/campaigns/7')
+  await choose(page, 0)
+  await choose(page, 1)
+  // The first choice was saved, then another tab approved the campaign.
+  answers[1]!.answer(reply(409, { error: '', code: 'approved' }))
+  await flushPromises()
+  reads.push(reply(200, opened({ unsupported, status: 'approved', version: 3 })))
+  answers[0]!.answer(reply(200, draft({ version: 2, unsupported: [item('a', 'unknown_field', true), item('b')] })))
+  await flushPromises()
+  expect(page.get('h1').text()).toBe('Approved campaign')
+})
+
 test('edits the brief in a new draft, and Back returns to the old one', async () => {
   stubServer((call) => {
     if (call.startsWith('POST')) return reply(201, draft({ id: 8 }))

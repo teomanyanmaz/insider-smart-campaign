@@ -92,6 +92,18 @@ func TestAnErrorAfterTheStartIsAnEvent(t *testing.T) {
 	}
 }
 
+func TestAnApprovalDuringTheWritingHasACode(t *testing.T) {
+	rec := post(writerFunc(func(_ context.Context, progress campaign.Progress) (campaign.Draft, error) {
+		show(t, progress, restart)
+		return campaign.Draft{}, fmt.Errorf("change campaign 7: %w", campaign.ErrApproved)
+	}))
+	want := "event: start\ndata: {}\n\nevent: error\n" +
+		`data: {"error":"this campaign is already approved","code":"approved"}` + "\n\n"
+	if rec.Body.String() != want {
+		t.Errorf("got %s\nwant %s", rec.Body, want)
+	}
+}
+
 func TestWrongMethodOnTheContent(t *testing.T) {
 	rec := sendTo(Campaigns{}, "DELETE", "/api/campaigns/7/content", "")
 	if rec.Code != 405 || rec.Header().Get("Allow") != "POST, PUT" {

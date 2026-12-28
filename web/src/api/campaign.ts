@@ -6,6 +6,7 @@ import { readEvents } from './events'
 const channels = ['sms', 'email'] as const
 const channelsSources = ['brief', 'default', 'marketer'] as const
 const sources = ['mock', 'claude'] as const
+const statuses = ['draft', 'approved'] as const
 const textFields = ['sms', 'subject', 'body', 'first_name_fallback'] as const
 const reasons = [
   'unknown_field', 'no_exact_value', 'either_or', 'separate_groups', 'channel', 'timing', 'consent', 'not_understood',
@@ -14,6 +15,7 @@ const reasons = [
 export type Channel = (typeof channels)[number]
 export type ChannelsSource = (typeof channelsSources)[number]
 export type Source = (typeof sources)[number]
+export type Status = (typeof statuses)[number]
 export type TextField = (typeof textFields)[number]
 export type Reason = (typeof reasons)[number]
 
@@ -59,7 +61,8 @@ export interface Campaign {
   channels_source: ChannelsSource
   unsupported: UnsupportedItem[]
   ai_source: Source
-  status: string
+  /** Only a draft can be changed. */
+  status: Status
   version: number
   created_at: string
   texts: Texts
@@ -85,12 +88,16 @@ export type OpenResult =
   | { status: 'ok'; campaign: OpenedCampaign }
   | { status: 'failed'; message: string; next: 'retry' | 'new' | 'either' }
 
-export type SaveResult = { status: 'ok'; campaign: Campaign } | { status: 'failed'; message: string }
+/** "approved" means that nothing was saved, because the campaign can't be changed any more. */
+export type SaveResult =
+  | { status: 'ok'; campaign: Campaign }
+  | { status: 'approved' }
+  | { status: 'failed'; message: string }
 
 /** "changed" means that the campaign is no longer at the version that was sent. */
 export type ChangeResult = SaveResult | { status: 'changed' }
 
-/** `reload` is true when the campaign may have texts that this page doesn't know. */
+/** `reload` is true when the campaign may have changed in a way that this page doesn't know. */
 export type WriteResult =
   | { status: 'ok'; campaign: Campaign }
   | { status: 'failed'; message: string; reload: boolean }
@@ -165,6 +172,7 @@ export async function setIgnored(
   const answer = await request('PUT', `${campaignPath(id)}/unsupported/${index}`, { ignored }, signal, SAVE_TIMEOUT_MS)
   if (!answer) return failed('The server did not answer, so this choice may not be saved. Try again.')
   if (answer.response.status === 200 && isCampaign(answer.body)) return { status: 'ok', campaign: answer.body }
+  if (answer.response.status === 409 && saysApproved(answer.body)) return { status: 'approved' }
   return failed('This choice could not be saved. Try again.')
 }
 
@@ -178,7 +186,7 @@ export async function saveTexts(
   if (response.status === 200 && isCampaign(body)) return { status: 'ok', campaign: body }
   switch (response.status) {
     case 409:
-      return { status: 'changed' }
+      return { status: saysApproved(body) ? 'approved' : 'changed' }
     case 413:
     case 422:
       return failed('A text is too long to save. Each one can have at most 5,000 characters.')
@@ -195,7 +203,7 @@ export async function setChannels(
   const answer = await request('PUT', `${campaignPath(id)}/channels`, input, signal, SAVE_TIMEOUT_MS)
   if (!answer) return failed('The server did not answer, so this choice may not be saved. Try again.')
   if (answer.response.status === 200 && isCampaign(answer.body)) return { status: 'ok', campaign: answer.body }
-  if (answer.response.status === 409) return { status: 'changed' }
+  if (answer.response.status === 409) return { status: saysApproved(answer.body) ? 'approved' : 'changed' }
   return failed('This choice could not be saved. Try again.')
 }
 
@@ -220,7 +228,7 @@ export async function writeTexts(
         progress.text(data.field, data.text)
       } else if (name === 'done' && isCampaign(data)) return { status: 'ok', campaign: data }
       else if (name === 'error' && isObject(data) && isString(data.error) && data.error !== '') {
-        return { ...failed(sentence(data.error)), reload: false }
+        return { ...failed(sentence(data.error)), reload: saysApproved(data) }
       } else return { ...failed('The server sent something unexpected. Try again.'), reload: true }
     }
   } catch {
@@ -228,6 +236,9 @@ export async function writeTexts(
   }
   return lost
 }
+
+/** All conflicts have the same status, so only the code says what happened. */
+const saysApproved = (body: unknown) => isObject(body) && body.code === 'approved'
 
 /** For an answer that came before the AI started. */
 async function explainRefusal(response: Response): Promise<WriteResult> {
@@ -293,6 +304,7 @@ function isOneOf<T extends string>(options: readonly T[]) {
 const isChannel = isOneOf(channels)
 const isChannelsSource = isOneOf(channelsSources)
 const isSource = isOneOf(sources)
+const isStatus = isOneOf(statuses)
 const isReason = isOneOf(reasons)
 const isTextField = isOneOf(textFields)
 
@@ -341,7 +353,7 @@ function isCampaign(value: unknown): value is Campaign {
     isChannelsSource(value.channels_source) &&
     isListOf(value.unsupported, isUnsupportedItem) &&
     isSource(value.ai_source) &&
-    isString(value.status) &&
+    isStatus(value.status) &&
     isCount(value.version) &&
     isTime(value.created_at) &&
     isTexts(value.texts) &&

@@ -110,33 +110,26 @@ func (s *Store) OpenCampaign(ctx context.Context, id int64) (campaign.Draft, Mea
 // the brief. It changes only that one item in a single statement, so two tabs
 // can't undo each other's choices. The version stays when nothing changes.
 func (s *Store) SetIgnored(ctx context.Context, id int64, index int32, ignored bool) (campaign.Draft, error) {
-	ctx, cancel := context.WithTimeout(ctx, campaignTimeout)
-	defer cancel()
-	draft, err := scanCampaign(s.pool.QueryRow(ctx, `
-UPDATE campaigns
-SET unsupported = jsonb_set(unsupported, ARRAY[($2::int)::text, 'ignored'], to_jsonb($3::boolean)),
-    version = version + CASE WHEN unsupported->$2::int->'ignored' = to_jsonb($3::boolean) THEN 0 ELSE 1 END
-WHERE id = $1 AND $2::int BETWEEN 0 AND jsonb_array_length(unsupported) - 1
-RETURNING `+campaignColumns, id, index, ignored))
-	if err != nil {
-		return campaign.Draft{}, fmt.Errorf("change campaign %d: %w", id, err)
-	}
-	return draft, nil
+	return s.updateDraft(ctx, id, campaign.ErrNotFound, `
+    unsupported = jsonb_set(unsupported, ARRAY[($2::int)::text, 'ignored'], to_jsonb($3::boolean)),
+    version = version + CASE WHEN unsupported->$2::int->'ignored' = to_jsonb($3::boolean) THEN 0 ELSE 1 END`,
+		`$2::int BETWEEN 0 AND jsonb_array_length(unsupported) - 1`, index, ignored)
 }
 
 // SaveTexts replaces the texts of a draft. It returns campaign.ErrChanged when
-// the draft is no longer at the version the marketer was editing.
+// the draft is no longer at the version the marketer was editing. A draft that
+// already has these texts is fine, so a request whose answer got lost can be
+// repeated.
 func (s *Store) SaveTexts(ctx context.Context, id int64, version int32, texts content.Texts) (campaign.Draft, error) {
 	texts, err := texts.Clean()
 	if err != nil {
 		return campaign.Draft{}, fmt.Errorf("save texts: %w", err)
 	}
-	return s.updateVersion(ctx, `
-UPDATE campaigns
-SET sms_text = $3, email_subject = $4, email_body = $5, first_name_fallback = $6,
-    version = version + CASE WHEN (sms_text, email_subject, email_body, first_name_fallback) = ($3, $4, $5, $6) THEN 0 ELSE 1 END
-WHERE id = $1 AND (version = $2 OR (sms_text, email_subject, email_body, first_name_fallback) = ($3, $4, $5, $6))
-RETURNING `+campaignColumns, id, version, texts.SMS, texts.Email.Subject, texts.Email.Body, texts.Fallback)
+	const same = `(sms_text, email_subject, email_body, first_name_fallback) = ($3, $4, $5, $6)`
+	return s.updateDraft(ctx, id, campaign.ErrChanged, `
+    sms_text = $3, email_subject = $4, email_body = $5, first_name_fallback = $6,
+    version = version + CASE WHEN `+same+` THEN 0 ELSE 1 END`,
+		`version = $2 OR `+same, version, texts.SMS, texts.Email.Subject, texts.Email.Body, texts.Fallback)
 }
 
 // FillTexts saves the texts the AI wrote, but keeps every text that somebody
@@ -153,21 +146,13 @@ func (s *Store) FillTexts(ctx context.Context, id int64, texts content.Texts) (c
 		newEmail = `(email_subject = '' AND email_body = '' AND ($3 <> '' OR $4 <> ''))`
 		newText  = `(` + newSMS + ` OR ` + newEmail + `)`
 	)
-	ctx, cancel := context.WithTimeout(ctx, campaignTimeout)
-	defer cancel()
-	draft, err := scanCampaign(s.pool.QueryRow(ctx, `
-UPDATE campaigns
-SET sms_text = CASE WHEN `+newSMS+` THEN $2 ELSE sms_text END,
+	return s.updateDraft(ctx, id, campaign.ErrNotFound, `
+    sms_text = CASE WHEN `+newSMS+` THEN $2 ELSE sms_text END,
     email_subject = CASE WHEN `+newEmail+` THEN $3 ELSE email_subject END,
     email_body = CASE WHEN `+newEmail+` THEN $4 ELSE email_body END,
     first_name_fallback = CASE WHEN `+newText+` AND first_name_fallback = '' THEN $5 ELSE first_name_fallback END,
-    version = version + CASE WHEN `+newText+` THEN 1 ELSE 0 END
-WHERE id = $1
-RETURNING `+campaignColumns, id, texts.SMS, texts.Email.Subject, texts.Email.Body, texts.Fallback))
-	if err != nil {
-		return campaign.Draft{}, fmt.Errorf("fill texts of campaign %d: %w", id, err)
-	}
-	return draft, nil
+    version = version + CASE WHEN `+newText+` THEN 1 ELSE 0 END`,
+		`true`, texts.SMS, texts.Email.Subject, texts.Email.Body, texts.Fallback)
 }
 
 // SetChannels saves which channels the marketer chose, like SaveTexts. Choosing
@@ -179,29 +164,35 @@ func (s *Store) SetChannels(ctx context.Context, id int64, version int32, chosen
 	}
 	// The AI may have named the same channels in another order.
 	const same = `(channels @> $3::text[] AND channels <@ $3::text[])`
-	return s.updateVersion(ctx, `
-UPDATE campaigns
-SET channels = CASE WHEN `+same+` THEN channels ELSE $3::text[] END,
+	return s.updateDraft(ctx, id, campaign.ErrChanged, `
+    channels = CASE WHEN `+same+` THEN channels ELSE $3::text[] END,
     channels_source = CASE WHEN `+same+` THEN channels_source ELSE $4 END,
-    version = version + CASE WHEN `+same+` THEN 0 ELSE 1 END
-WHERE id = $1 AND (version = $2 OR `+same+`)
-RETURNING `+campaignColumns, id, version, channels, campaign.ChannelsMarketer)
+    version = version + CASE WHEN `+same+` THEN 0 ELSE 1 END`,
+		`version = $2 OR `+same, version, channels, campaign.ChannelsMarketer)
 }
 
-// updateVersion runs an update that only matches the version the marketer saw,
-// or a campaign that already has the new values. So a request whose answer got
-// lost can be repeated.
-func (s *Store) updateVersion(ctx context.Context, update string, id int64, version int32, values ...any) (campaign.Draft, error) {
+// updateDraft changes a campaign if it is still a draft and the condition
+// holds. Every change goes through here, so none can forget that an approved
+// campaign is final. The values start at $2. When an existing draft doesn't
+// meet the condition, it returns the refused error.
+func (s *Store) updateDraft(ctx context.Context, id int64, refused error, set, condition string, values ...any) (campaign.Draft, error) {
 	ctx, cancel := context.WithTimeout(ctx, campaignTimeout)
 	defer cancel()
-	draft, err := scanCampaign(s.pool.QueryRow(ctx, update, append([]any{id, version}, values...)...))
+	// One statement: it waits for a running approval and then checks the status again.
+	draft, err := scanCampaign(s.pool.QueryRow(ctx,
+		"UPDATE campaigns SET "+set+" WHERE id = $1 AND status = 'draft' AND ("+condition+") RETURNING "+campaignColumns,
+		append([]any{id}, values...)...))
 	if errors.Is(err, campaign.ErrNotFound) {
-		var exists bool
-		checkErr := s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT FROM campaigns WHERE id = $1)", id).Scan(&exists)
-		if checkErr != nil {
+		var status campaign.Status
+		checkErr := s.pool.QueryRow(ctx, "SELECT status FROM campaigns WHERE id = $1", id).Scan(&status)
+		switch {
+		case errors.Is(checkErr, pgx.ErrNoRows): // There is no such campaign.
+		case checkErr != nil:
 			err = checkErr
-		} else if exists {
-			err = campaign.ErrChanged
+		case status != campaign.StatusDraft:
+			err = campaign.ErrApproved
+		default:
+			err = refused
 		}
 	}
 	if err != nil {

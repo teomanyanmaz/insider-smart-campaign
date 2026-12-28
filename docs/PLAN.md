@@ -38,8 +38,8 @@ Libraries: `pgx`, `goose`, `anthropic-sdk-go`, Prometheus client, and the standa
 ## Data
 - `users`: name, unique email, unique phone, city, consent per channel. Email, phone and first name can be missing
 - `cart_events`, `orders`: shopping history
-- `campaigns`: brief, channels, rule (JSON), `as_of` date, content, unsupported criteria, status, `version`
-- `messages`: one row per recipient and channel; this is also the queue. Holds rendered text, status, attempts, next attempt time and lease. `UNIQUE (campaign_id, user_id, channel)`
+- `campaigns`: brief, channels, rule (JSON), `as_of` date, content, unsupported criteria, status, `version`, and at approval the time, total users and matched users
+- `messages`: one row per recipient and channel; this is also the queue. Holds a UUID, the address, rendered text, status, attempts, next attempt time and lease. `UNIQUE (campaign_id, user_id, channel)`
 - `channel_limits`: next free send slot and `paused_until` per channel
 - `mock_provider` schema: accepted idempotency keys, used only by the mock provider
 
@@ -57,15 +57,15 @@ Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed 
 - The UI shows the rule in plain words, matched users, and recipients per channel after consent. Our code writes that description from the validated rule, not Claude.
 
 **Broad audiences need extra confirmation**
-- Applies to `all users` and to any rule matching more than 50% of users (configurable). Otherwise a rule like "order count ≥ 0" would reach everyone without the check.
-- The marketer types the recipient count to confirm. The backend enforces it, and any change to the campaign clears it.
+- Applies to `all users` and to any rule matching more than 50% of users (a constant). Otherwise a rule like "order count ≥ 0" would reach everyone without the check.
+- The marketer types the total number of messages to confirm, SMS and email added up. The backend enforces it. The number is only sent with the approval and never stored. The page empties the field when the campaign or its audience changes.
 
 **Date windows are locked, purchases are not**
 - `as_of` is saved when the brief is submitted. "Last 7 days" always means the 7 days before `as_of`, however long approval takes.
 - Users and carts count only up to `as_of`, so nobody drops out because time passed.
 - Purchases are checked until approval, but a purchase after `as_of` can only remove someone, never add them. So "abandoned cart", "not purchased" and upper limits on orders or spending see new purchases. "Purchased" and lower limits stop at `as_of`.
 - Consent always uses the current value. A recipient needs both consent and an address for the channel.
-- The UI shows "Data as of …", warns after 24 hours, and offers "Refresh dates", which moves the window and recalculates the audience for review.
+- The UI shows "Data as of …", warns after 24 hours, and suggests a new draft. After step 8, "Refresh dates" moves the window and recalculates the audience for review.
 - Trade-off: someone who buys between approval and sending still gets the message, because the audience is fixed at approval.
 
 **Channels**
@@ -102,10 +102,15 @@ Tests use a mock LLM that returns malicious output on purpose, so they check our
 
 **Approval (one transaction)**
 1. Lock the campaign and check that the version and audience match what the marketer saw. This differs after an edit, a new purchase, a consent change or a user data change. If it does, return 409 and refresh.
-2. Validate the stored rule and content again. Block on unresolved unsupported criteria, unknown variables, new links, empty audience, missing broad-audience confirmation, or any over-limit message. For over-limit, show the count and the longest example.
-3. Insert all messages and mark the campaign approved.
+2. Validate the stored rule and content again, and check everything under "Blocks" below. For over-limit, show the count and the longest example.
+3. Insert all messages and mark the campaign approved. This is final, there is no undo.
 
-A second approval finds it already approved and returns the same result.
+- **Same audience:** counts can stay the same while the people change. So we compare a fingerprint of user, channel, address and first name, for the selected channels only.
+- **One query** reads the audience and gives the counts, lengths, fingerprint and messages, so they can't disagree. Orders after that moment don't count, and consent is checked again before sending.
+- **Repeated approval:** with the version that was approved, it returns the same result. With any other version it gets 409, because that tab showed something else.
+- **Blocks:** open unsupported items, unknown variables, new links, missing texts, texts over their limit, no recipients at all, and a broad audience without the typed number.
+- **Only informs:** a percentage that isn't in the brief, a selected channel with 0 recipients ("The SMS channel has 0 recipients, so only emails will be sent"), data older than 24 hours, and the same brief approved in the last 7 days, with a link to that campaign.
+- **Numbers after approval** come from the messages and from the totals saved at approval, not from a new count.
 
 **Sending**
 1. A worker claims a small batch with `FOR UPDATE SKIP LOCKED` and a 30 s lease. The lease only covers active sending, never waiting. If the worker crashes, another takes over after it expires.
@@ -123,10 +128,11 @@ A second approval finds it already approved and returns the same result.
 - **429 and leases:** no worker waits while holding a message. In one transaction, the worker sets the channel's `paused_until`, returns the message to the queue with its next attempt at that time, and clears the lease. Unsent messages in its batch are released too. The claim query skips paused channels, so no worker can pick them up early, even after a crash or an expired lease. A 5-minute `Retry-After` therefore works with a 30 s lease.
 - When the pause ends, sending resumes at the normal spacing, not in a burst.
 - If consent is withdrawn before retrying an uncertain send, we don't resend and the status is `unknown`.
-- 429s don't use up the 5 attempts, but every message has a 15-minute retry limit.
+- 429s don't use up the 5 attempts, but every message has a 15-minute retry limit, counted from its first attempt.
 - If `Retry-After` is missing or invalid, use backoff. If it goes past the 15-minute limit, the message fails instead of retrying early.
 - If the last result was a timeout or dropped connection, the final status is `unknown`, not `failed`, because it may have been delivered.
-- Final statuses: `sent`, `failed`, `unknown`, `skipped_consent`.
+- A message is never sent to an old address. If the phone number or email changed after approval, that person is skipped.
+- Final statuses: `sent`, `failed`, `unknown`, `skipped_consent`. Step 7 decides how a changed address is shown.
 
 **Mock provider**
 - Random latency, 5xx, occasional 429 periods (both `Retry-After` formats), and accept-then-drop. Rates are set by environment variables.
@@ -168,12 +174,14 @@ The order is 1, 2, 3, 4, 6, 7, editing the audience, 8, 5, 9. Step 5 was moved o
 **6. Approval**. *See: approve a campaign and its queued messages.*
 - Approval transaction, repeated-approval safety, over-limit blocking
 - Only a draft can be changed. After approval, any change, including "Continue without this", gets 409
-- Approval page with broad-audience confirmation, and a warning that doesn't block when the same brief was approved recently
-- A warning when the data is older than 24 hours, and "Refresh dates"
+- A section on the campaign page with broad-audience confirmation, and a warning that doesn't block when the same brief was approved recently
+- A warning when the data is older than 24 hours
+- The approved campaign with its fixed numbers and queued messages
 
 **7. Sending and basic dashboard**. *See: the full flow working from brief to sent.*
 - Mock provider without faults, two workers with claims, leases, idempotency keys, consent recheck and the shared rate limit
-- Live dashboard with status counts and send rate
+- Skip people whose address changed after approval
+- Live dashboard with status counts and send rate, and a list of campaigns
 
 **After step 7: editing the audience.** *See: a brief without an audience becoming a usable campaign.*
 - The rule of a draft can be edited on its page
@@ -183,6 +191,8 @@ The order is 1, 2, 3, 4, 6, 7, editing the audience, 8, 5, 9. Step 5 was moved o
 - Provider faults, retries, 429 channel pause, `unknown` status
 - Crash and multi-worker tests, metrics
 - Dashboard failures, retries, paused channels, consent list
+
+**After step 8:** "Refresh dates" on a draft older than 24 hours.
 
 **5. Claude and evals**. *See: an eval report.*
 - Claude client behind the same interface, tested against a fake API server
@@ -408,7 +418,7 @@ Built in four parts (1, 2a, 2b and 3), each reviewed and committed separately, w
 
 - Opening a draft also returns its problems and how long the SMS and the subject get with real names. Both are worked out each time and never stored, because names and consent change.
 - Saving returns the problems but no lengths, so that a slow audience query can't make a saved text look failed. The page opens the draft again to get them.
-- Sending the same change again after a lost connection is safe and doesn't give 409.
+- Sending the same change again after a lost connection is safe and doesn't give 409, as long as the campaign is a draft.
 - The page shows whether the channels came from the brief, the default or the marketer.
 - The stream uses the SSE format but not the browser's `EventSource`, which only sends GET and reconnects by itself.
 - JSON is read as it arrives, also when a piece ends in the middle of a letter or an escape code. Streamed text is provisional: only the complete, checked answer is saved.
@@ -430,6 +440,37 @@ Built in four parts (1, 2a, 2b and 3), each reviewed and committed separately, w
 - The editor saves with the version its texts were loaded from. "Continue without this" and other changes on the page also return a newer version, and using that one could overwrite edits from another tab.
 - Tests: pieces arriving bit by bit, leaving the page, failure and retry, two tabs, a stale save, both limits, adding and removing a channel, and unsaved changes.
 - Final check: run the example brief in the browser, watch both texts appear, edit them and go over 160 characters.
+
+## Step 6 details
+Approved on 2026-12-28. Built in four parts, each reviewed and committed separately, with its tests.
+
+**Done when:** a draft shows what blocks it, can be approved once, and then shows its queued messages. All tests pass without an API key.
+
+**Not in this step:** sending, workers, the dashboard, the real Claude client, editing the rule, and "Refresh dates".
+
+**6a. Lock**
+- `campaigns` allows the status `approved` and gets the approval time, total users and matched users.
+- Every save requires a draft: texts, channels, "Continue without this", and the AI's texts, also when it finishes after the approval.
+- A 409 has a `code`, so the page knows what happened: `changed`, `approved`, `written` or `writing`. The error event of the text stream has it too.
+- An approved campaign is read-only on its page. Edits that weren't saved in time stay visible to copy.
+
+**6b. Review**
+- One audience query for counts, lengths and fingerprint.
+- `GET /api/campaigns/{id}` adds the fingerprint, what blocks, what only informs, and the number to type.
+- The page counts again after every change.
+
+**6c. Approve**
+- The `messages` table and the approval transaction, with the database's default isolation. "Repeatable read" makes parallel approvals fail with an error.
+- Approval may take 10 seconds, and the browser waits 15. In a trial, 10,000 messages took 0.4 to 0.6 seconds.
+
+| Request | Result |
+|---|---|
+| `POST /api/campaigns/{id}/approval` with `{version, audience, confirmed}` | 200 with the approved campaign. 409 with `changed`, `audience_changed` or `approved`. 422 with what blocks it. 503 if it takes too long |
+| `GET /api/campaigns/{id}/messages?after=` | 50 messages at a time, with masked addresses |
+
+**6d. Page**
+- The approval section, the typed number, and the approved campaign with its messages.
+- Approving is off while texts are unsaved or the AI is writing.
 
 ## Verification
 `make test` runs everything in Docker with no API key:

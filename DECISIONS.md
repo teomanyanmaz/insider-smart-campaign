@@ -109,3 +109,15 @@ Decided before building step 4.
 - **The live counter and the preview use the longest text the server measured.** It holds a real name from the audience. The exact number of people over the limit comes from the server after saving, because the browser doesn't get all the names.
 - **`{{first_name}}` is the only variable.** The case asks for variables like it, and each new one can be missing or too long for some users. Others can be added to the list later.
 - **Editing the audience comes after step 7.** This covers changing the rule and building it by hand. The flow from brief to sending works without it, so that comes first. Until then, a brief without an audience has to be reworded.
+
+## Approval
+Decided before building step 6.
+
+- **The marketer types the total number of messages.** With both channels that is SMS and email added up, because that many messages go out. The number of people is lower and would hide this.
+- **A channel with 0 recipients doesn't block.** The page says that only the other channel will be sent. Blocking would stop a campaign that works.
+- **Approval compares the people, not only their number.** One person can leave the audience while another joins, and the count stays the same. The trade-off is that a small change between looking and clicking means looking again.
+- **Approving twice is safe, but only for the same version.** A lost answer can be repeated. A tab with older texts gets an error instead, because it would seem that those texts were approved.
+- **An approved campaign can't be changed, not even by the AI.** The database refuses every save, so it doesn't depend on the page. Edits that came too late stay on screen, so that they can be copied.
+- **A message is never sent to an old address.** The address is saved at approval, and someone who changed it since is skipped. Sending to the new one would change what was approved, and the old one may belong to someone else.
+- **"Approved recently" means the same brief within 7 days.** Comparing the recipients would also find edited briefs, but is more work for a warning that doesn't block.
+- **"Refresh dates" comes after step 8.** It only helps drafts older than 24 hours, and a new draft does the same. The warning comes in step 6.

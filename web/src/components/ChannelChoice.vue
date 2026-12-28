@@ -38,6 +38,10 @@ async function toggle(channel: Channel) {
       problem.value = 'The campaign was changed in the meantime, so this choice was not saved. Check the channels, then choose again.'
       emit('reload')
       break
+    case 'approved':
+      problem.value = 'This campaign is already approved, so this choice was not saved.'
+      emit('reload')
+      break
     case 'failed':
       problem.value = answer.message
   }

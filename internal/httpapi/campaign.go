@@ -320,44 +320,53 @@ func writeCampaignError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusTooManyRequests, "the AI is busy right now, try again shortly")
 		return
 	}
-	status, message := explainCampaignError(r, err)
-	writeError(w, status, message)
+	status, code, message := explainCampaignError(r, err)
+	writeJSON(w, status, errorResponse{message, code})
+}
+
+// errorResponse has a code when the page must act on the reason, because all
+// conflicts have the same status.
+type errorResponse struct {
+	Error string `json:"error"`
+	Code  string `json:"code,omitempty"`
 }
 
 // clientErrors are caused by the request, so they are explained and not logged.
 var clientErrors = []struct {
 	err    error
 	status int
+	code   string
 }{
-	{campaign.ErrEmptyBrief, http.StatusUnprocessableEntity},
-	{campaign.ErrBriefTooLong, http.StatusUnprocessableEntity},
-	{campaign.ErrInvalidChannels, http.StatusUnprocessableEntity},
-	{content.ErrTextTooLong, http.StatusUnprocessableEntity},
-	{campaign.ErrNotFound, http.StatusNotFound},
-	{campaign.ErrChanged, http.StatusConflict},
-	{campaign.ErrWritten, http.StatusConflict},
-	{campaign.ErrWriting, http.StatusConflict},
+	{campaign.ErrEmptyBrief, http.StatusUnprocessableEntity, ""},
+	{campaign.ErrBriefTooLong, http.StatusUnprocessableEntity, ""},
+	{campaign.ErrInvalidChannels, http.StatusUnprocessableEntity, ""},
+	{content.ErrTextTooLong, http.StatusUnprocessableEntity, ""},
+	{campaign.ErrNotFound, http.StatusNotFound, ""},
+	{campaign.ErrChanged, http.StatusConflict, "changed"},
+	{campaign.ErrApproved, http.StatusConflict, "approved"},
+	{campaign.ErrWritten, http.StatusConflict, "written"},
+	{campaign.ErrWriting, http.StatusConflict, "writing"},
 }
 
 // explainCampaignError returns what to tell the marketer, and logs the errors
 // that are ours.
-func explainCampaignError(r *http.Request, err error) (status int, message string) {
+func explainCampaignError(r *http.Request, err error) (status int, code, message string) {
 	for _, client := range clientErrors {
 		if errors.Is(err, client.err) {
-			return client.status, client.err.Error()
+			return client.status, client.code, client.err.Error()
 		}
 	}
 	slog.Error("campaign request", "method", r.Method, "path", r.URL.Path, "error", err)
 	switch {
 	// Checked before the timeouts, because the AI can also run out of time.
 	case errors.Is(err, campaign.ErrAIFailed):
-		return http.StatusBadGateway, "the AI could not read the brief, try again"
+		return http.StatusBadGateway, "", "the AI could not read the brief, try again"
 	case errors.Is(err, campaign.ErrWriteFailed):
-		return http.StatusBadGateway, "the AI could not write the texts, try again"
+		return http.StatusBadGateway, "", "the AI could not write the texts, try again"
 	case errors.Is(err, campaign.ErrUnusable):
-		return http.StatusInternalServerError, "this draft can no longer be used, create a new one from the brief"
+		return http.StatusInternalServerError, "", "this draft can no longer be used, create a new one from the brief"
 	case errors.Is(err, store.ErrTooSlow), errors.Is(err, context.DeadlineExceeded):
-		return http.StatusServiceUnavailable, "the database took too long, try again"
+		return http.StatusServiceUnavailable, "", "the database took too long, try again"
 	}
-	return http.StatusInternalServerError, "something went wrong, try again"
+	return http.StatusInternalServerError, "", "something went wrong, try again"
 }

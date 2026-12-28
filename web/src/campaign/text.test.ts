@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { cleanLine, cleanText, countFilled, fill, nameIn } from './text'
+import { cleanLine, cleanText, countFilled, fill, lostEdits, nameIn } from './text'
 
 // The results match Clean in internal/content/clean.go.
 test.each([
@@ -45,4 +45,19 @@ test.each([
   ['a shorter text', 'Merhaba {{first_name}}!', 'Mer', undefined],
 ])('finds the name again: %s', (_, text, filled, want) => {
   expect(nameIn(text, filled)).toBe(want)
+})
+
+const texts = (changes = {}) => ({ sms: 's', email: { subject: 'k', body: 'b' }, first_name_fallback: 'f', ...changes })
+test.each([
+  ['nothing edited', texts(), texts(), []],
+  ['nothing edited, but changed in another tab', texts(), texts({ sms: 'theirs' }), []],
+  ['an edit that was saved in time', texts({ sms: 'mine ' }), texts({ sms: 'mine' }), []],
+  ['an edit that came too late', texts({ sms: 'mine' }), texts(), ['sms']],
+  ['an emptied text', texts({ sms: '' }), texts(), ['sms']],
+  ['an edit next to one from another tab', texts({ email: { subject: 'mine', body: 'b' } }),
+    texts({ sms: 'theirs', email: { subject: 'k', body: 'theirs' } }), ['subject']],
+  ['everything', { sms: '1', email: { subject: '2', body: '3' }, first_name_fallback: '4' }, texts(),
+    ['sms', 'subject', 'body', 'first_name_fallback']],
+])('finds the edits that an approval missed: %s', (_, edited, approved, want) => {
+  expect(lostEdits(edited, texts(), approved)).toEqual(want)
 })

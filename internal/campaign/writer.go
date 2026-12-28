@@ -78,8 +78,9 @@ func NewWriter(ai TextAI, store TextStore) *Writer {
 
 // Write asks the AI for the texts of these channels, shows them while they
 // arrive and saves the checked result. Before the first call to progress it
-// can return ErrInvalidChannels, ErrNotFound, ErrWriting, ErrWritten or a
-// *LimitError, and later ErrWriteFailed.
+// can return ErrInvalidChannels, ErrNotFound, ErrApproved, ErrWriting,
+// ErrWritten or a *LimitError. Later it can return ErrWriteFailed, or
+// ErrApproved when the campaign was approved while the AI was writing.
 func (w *Writer) Write(ctx context.Context, id int64, channels []Channel, progress Progress) (Draft, error) {
 	channels, err := OrderChannels(channels)
 	if err != nil {
@@ -95,6 +96,9 @@ func (w *Writer) Write(ctx context.Context, id int64, channels []Channel, progre
 	draft, err := w.store.ReadDraft(ctx, id)
 	if err != nil {
 		return Draft{}, err
+	}
+	if draft.Status == StatusApproved {
+		return Draft{}, ErrApproved // The store would refuse the texts, but only after the AI was paid.
 	}
 	wanted := content.Wanted{SMS: slices.Contains(channels, ChannelSMS), Email: slices.Contains(channels, ChannelEmail)}
 	if wanted.SMS && draft.Texts.HasSMS() || wanted.Email && draft.Texts.HasEmail() {

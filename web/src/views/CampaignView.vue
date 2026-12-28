@@ -24,10 +24,12 @@ const measuringFailed = ref(false)
 const writeNow = ref(false)
 let requests = new AbortController()
 let measuring = new AbortController()
+let isMeasuring = false
 
 async function load() {
   requests.abort()
   measuring.abort()
+  isMeasuring = false
   const mine = new AbortController()
   requests = mine
   campaign.value = undefined
@@ -53,9 +55,11 @@ async function measure() {
   measuring.abort()
   const mine = new AbortController()
   measuring = mine
+  isMeasuring = true
   measuringFailed.value = false
   const answer = await openCampaign(props.id, mine.signal)
   if (mine.signal.aborted || !campaign.value) return
+  isMeasuring = false
   if (answer.status === 'failed') {
     measuringFailed.value = true
     return
@@ -72,10 +76,10 @@ function show(answer: Campaign) {
   if (!campaign.value || !isNewer(answer)) return
   const { audience, lengths } = campaign.value
   campaign.value = { ...answer, audience, lengths }
-  if (measured.value && sameTexts(answer.texts, measured.value)) {
-    measuring.abort() // It would bring older ones.
-    measuringFailed.value = false
-  } else void measure()
+  // A running request could bring older numbers. It starts again instead of only being
+  // stopped, because it may be the one that shows an approval from another tab.
+  if (isMeasuring || !measured.value || !sameTexts(answer.texts, measured.value)) void measure()
+  else measuringFailed.value = false
 }
 
 const lengths = computed(() =>
@@ -98,8 +102,17 @@ async function choose(index: number, ignored: boolean) {
   const answer = await setIgnored(campaign.value.id, index, ignored, signal)
   if (signal.aborted) return
   saving.value.delete(index)
-  if (answer.status === 'failed') problems.value.set(index, answer.message)
-  else show(answer.campaign)
+  switch (answer.status) {
+    case 'ok':
+      show(answer.campaign)
+      break
+    case 'approved':
+      problems.value.set(index, 'This campaign is already approved, so this choice was not saved.')
+      void measure()
+      break
+    case 'failed':
+      problems.value.set(index, answer.message)
+  }
 }
 
 function editBrief() {
@@ -131,6 +144,12 @@ const channelsSourceNames = {
 }
 const sourceNames = { mock: 'Mock AI', claude: 'Claude' }
 
+const approved = computed(() => campaign.value?.status === 'approved')
+watch(() => campaign.value?.status, (now, before) => {
+  // Another tab approved it, so the button that had the focus disappeared.
+  if (before === 'draft' && now === 'approved') title.value?.focus()
+}, { flush: 'post' })
+
 watch(() => props.id, load, { immediate: true })
 onMounted(() => title.value?.focus()) // The button that led here is gone.
 onUnmounted(() => {
@@ -140,7 +159,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <h1 ref="title" tabindex="-1">Campaign draft</h1>
+  <h1 ref="title" tabindex="-1">{{ approved ? 'Approved campaign' : 'Campaign draft' }}</h1>
+  <p v-if="approved">This campaign can’t be changed any more.</p>
   <div v-if="failure" role="alert">
     <p class="problem">{{ failure.message }}</p>
     <div class="actions">
@@ -188,13 +208,13 @@ onUnmounted(() => {
             <span v-if="item.ignored">Continuing without this.</span>
             <!-- Not disabled while saving, because that would lose the focus. -->
             <button
-              type="button" class="button" :aria-disabled="saving.has(index)" :aria-describedby="`part-${index}`"
+              v-if="!approved" type="button" class="button" :aria-disabled="saving.has(index)" :aria-describedby="`part-${index}`"
               @click="choose(index, !item.ignored)"
             >
               {{ item.ignored ? 'Undo' : 'Continue without this' }}
             </button>
           </div>
-          <p v-if="problems.has(index)" class="problem" role="alert">{{ problems.get(index) }}</p>
+          <p v-if="problems.has(index) && !approved" class="problem" role="alert">{{ problems.get(index) }}</p>
         </UnsupportedPart>
       </ul>
     </section>
@@ -204,7 +224,8 @@ onUnmounted(() => {
       :write-now="writeNow" @changed="show" @reload="measure"
     />
 
-    <AudienceCounts :result="counts" :updating="false">
+    <!-- Counted live, so after the approval these would not be the people who get the messages. -->
+    <AudienceCounts v-if="!approved" :result="counts" :updating="false">
       <p v-if="leftOut" class="left-out" data-test="left-out">Counted without: {{ leftOut }}</p>
       <p class="note">New orders and consent changes can still change these numbers.</p>
     </AudienceCounts>

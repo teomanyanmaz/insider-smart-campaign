@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import {
   openCampaign, saveTexts, writeTexts,
   type Campaign, type Channel, type OpenedCampaign, type TextField, type TextProblem, type Texts,
 } from '../api/campaign'
 import {
-  cleanLine, cleanTexts, fill, hasText, MAX_SMS_LENGTH, MAX_SUBJECT_LENGTH, nameIn, readText, sameTexts, withText,
+  cleanLine, cleanTexts, fill, hasText, lostEdits, MAX_SMS_LENGTH, MAX_SUBJECT_LENGTH, nameIn, readText, sameTexts,
+  withText,
 } from '../campaign/text'
 import CampaignTextField from './CampaignTextField.vue'
 import ChannelChoice from './ChannelChoice.vue'
+import LostEdits from './LostEdits.vue'
 
 const props = defineProps<{
   campaign: Campaign
@@ -24,19 +26,33 @@ const emit = defineEmits<{ changed: [campaign: Campaign]; reload: [] }>()
 const title = useTemplateRef<HTMLHeadingElement>('title')
 const page = new AbortController()
 
-// The fields show what the AI is writing, else the marketer's edits, else what is saved.
+const approved = computed(() => props.campaign.status === 'approved')
+
+// Another tab can approve the campaign while the AI is writing here.
+const writer = new AbortController()
+watch(approved, (now) => { if (now) writer.abort() })
+
+// The fields show what the AI is writing, else the marketer's edits, else what is saved. An
+// approved campaign always shows what is saved, and edits that came too late are listed apart.
 const streamed = ref<Texts>()
 const edited = ref<{ texts: Texts; from: Texts; version: number }>()
-// Edits that were undone don't count. Otherwise they would hide newer texts.
-const edits = computed(() =>
-  edited.value && !sameTexts(edited.value.texts, edited.value.from) ? edited.value : undefined,
+const lost = computed(() =>
+  approved.value && edited.value ? lostEdits(edited.value.texts, edited.value.from, props.campaign.texts) : [],
 )
+// Edits that were undone don't count. Otherwise they would hide newer texts.
+const edits = computed(() => {
+  if (!edited.value || sameTexts(edited.value.texts, edited.value.from)) return undefined
+  return approved.value && lost.value.length === 0 ? undefined : edited.value
+})
 const unsaved = computed(() => edits.value !== undefined)
-const texts = computed(() => streamed.value ?? edits.value?.texts ?? props.campaign.texts)
+const texts = computed(() =>
+  approved.value ? props.campaign.texts : (streamed.value ?? edits.value?.texts ?? props.campaign.texts),
+)
 
-const writing = computed(() => streamed.value !== undefined)
+const writing = computed(() => streamed.value !== undefined && !approved.value)
 const saving = ref(false)
 const busy = computed(() => writing.value || saving.value)
+const locked = computed(() => busy.value || approved.value)
 const conflict = ref(false)
 const problem = ref('')
 const news = ref('')
@@ -49,7 +65,7 @@ const status = computed(() => {
 })
 
 function edit(field: TextField, value: string) {
-  if (busy.value) return
+  if (locked.value) return
   const { texts: saved, version } = props.campaign
   const current = edits.value ?? { texts: saved, from: saved, version }
   edited.value = { ...current, texts: withText(current.texts, field, value) }
@@ -60,7 +76,7 @@ function edit(field: TextField, value: string) {
 let maybeSaved: Texts | undefined
 
 async function save() {
-  if (!edits.value || busy.value) return
+  if (!edits.value || locked.value) return
   const { texts: mine, from, version } = edits.value
   const { id } = props.campaign
   saving.value = true
@@ -77,6 +93,10 @@ async function save() {
     if (page.signal.aborted) return
     if (latest.status === 'ok') {
       emit('changed', latest.campaign)
+      if (latest.campaign.status === 'approved') {
+        saving.value = false
+        return // The page now shows the approved campaign, with these edits next to it.
+      }
       // Only something else changed, such as the channels.
       if (usable(latest.campaign)) answer = await saveTexts(id, latest.campaign.version, mine, page.signal)
       if (page.signal.aborted) return
@@ -95,6 +115,11 @@ async function save() {
       break
     case 'changed':
       conflict.value = true
+      break
+    case 'approved':
+      // Only visible when the approved campaign can't be loaded.
+      problem.value = 'This campaign is already approved, so your changes were not saved.'
+      emit('reload')
       break
     case 'failed':
       maybeSaved = cleanTexts(mine)
@@ -131,7 +156,7 @@ const shown = (channel: Channel) =>
 const selected = (channel: Channel) => props.campaign.channels.includes(channel)
 
 async function write() {
-  if (busy.value || unsaved.value || missing.value.length === 0) return
+  if (locked.value || unsaved.value || missing.value.length === 0) return
   const wanted = missing.value
   const second = hasOther.value
   const before = props.campaign.texts
@@ -149,9 +174,10 @@ async function write() {
       if (!streamed.value || !expected(field)) return
       streamed.value = withText(streamed.value, field, readText(streamed.value, field) + text)
     },
-  }, page.signal)
+  }, AbortSignal.any([page.signal, writer.signal]))
   if (page.signal.aborted) return
   streamed.value = undefined
+  if (writer.signal.aborted) return // The approved campaign is already on screen.
   if (answer.status === 'ok') {
     emit('changed', answer.campaign)
     news.value = second
@@ -196,6 +222,7 @@ const preview = computed(() => {
 const previewTitle = (name?: string) => (name ? `Preview for “${name}”` : 'Preview without a first name')
 
 function problemsOf(field: TextField): TextProblem[] {
+  if (approved.value) return [] // Nothing can be fixed any more.
   if (writing.value) return [] // They belong to the texts from before.
   const found = props.campaign.problems.filter((p) => p.field === field)
   // Like the server's problems, only for channels that are sent.
@@ -235,11 +262,12 @@ onUnmounted(() => {
 <template>
   <section class="card" aria-labelledby="texts-title" :aria-busy="busy">
     <h2 id="texts-title" ref="title" tabindex="-1">Texts</h2>
+    <LostEdits v-if="lost.length > 0 && edited" :texts="edited.texts" :fields="lost" @discard="discard" />
     <ChannelChoice
-      :campaign="campaign" :locked="busy" @changed="emit('changed', $event)" @reload="emit('reload')"
+      v-if="!approved" :campaign="campaign" :locked="busy" @changed="emit('changed', $event)" @reload="emit('reload')"
     />
 
-    <div v-if="missing.length > 0 && !writing" class="actions">
+    <div v-if="missing.length > 0 && !writing && !approved" class="actions">
       <button
         type="button" class="button" :aria-disabled="busy || unsaved" aria-describedby="write-note"
         @click="startWriting"
@@ -259,7 +287,7 @@ onUnmounted(() => {
         <p v-if="!selected('sms')" class="note">Not selected, so this text is kept but not sent.</p>
         <CampaignTextField
           id="sms" label="SMS text" :rows="4" :limit="MAX_SMS_LENGTH" :name="smsName"
-          :model-value="texts.sms" :readonly="busy" :problems="problemsOf('sms')"
+          :model-value="texts.sms" :readonly="locked" :problems="problemsOf('sms')"
           @update:model-value="edit('sms', $event)"
         />
         <p v-if="smsParts > 1" class="note" data-test="sms-parts">
@@ -276,12 +304,12 @@ onUnmounted(() => {
         <p v-if="!selected('email')" class="note">Not selected, so this text is kept but not sent.</p>
         <CampaignTextField
           id="subject" label="Subject" :limit="MAX_SUBJECT_LENGTH" :name="emailName"
-          :model-value="texts.email.subject" :readonly="busy" :problems="problemsOf('subject')"
+          :model-value="texts.email.subject" :readonly="locked" :problems="problemsOf('subject')"
           @update:model-value="edit('subject', $event)"
         />
         <CampaignTextField
           id="body" label="Email text" :rows="9"
-          :model-value="texts.email.body" :readonly="busy" :problems="problemsOf('body')"
+          :model-value="texts.email.body" :readonly="locked" :problems="problemsOf('body')"
           @update:model-value="edit('body', $event)"
         />
         <div v-if="hasText(texts, 'email') && !writing" class="preview" data-test="email-preview">
@@ -293,19 +321,21 @@ onUnmounted(() => {
 
       <CampaignTextField
         id="fallback" label="Replacement for a missing first name"
-        :model-value="texts.first_name_fallback" :readonly="busy" :problems="problemsOf('first_name_fallback')"
+        :model-value="texts.first_name_fallback" :readonly="locked" :problems="problemsOf('first_name_fallback')"
         @update:model-value="edit('first_name_fallback', $event)"
       />
 
-      <div class="actions">
+      <div v-if="!approved" class="actions">
         <button type="submit" class="button" :aria-disabled="busy || !unsaved">Save texts</button>
         <span role="status" data-test="texts-status">{{ status }}</span>
       </div>
-      <p v-if="unsaved && campaign.problems.length > 0" class="note">Problems are checked again when you save.</p>
+      <p v-if="unsaved && !approved && campaign.problems.length > 0" class="note">
+        Problems are checked again when you save.
+      </p>
     </form>
 
-    <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
-    <div v-if="conflict && unsaved" role="alert">
+    <p v-if="problem && !approved" class="problem" role="alert">{{ problem }}</p>
+    <div v-if="conflict && unsaved && !approved" role="alert">
       <p class="problem">
         These texts were changed in another tab, so yours are not saved. Copy what you want to keep, then load the
         newest texts.

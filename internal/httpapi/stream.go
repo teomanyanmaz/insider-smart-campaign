@@ -82,8 +82,8 @@ func handleWriteTexts(writer TextWriter) http.HandlerFunc {
 			writeCampaignError(w, r, err)
 			return
 		case r.Context().Err() == nil:
-			_, message := explainCampaignError(r, err)
-			err = stream.send("error", map[string]string{"error": message})
+			_, code, message := explainCampaignError(r, err)
+			err = stream.send("error", errorResponse{message, code})
 		}
 		if err != nil {
 			return // The browser is gone. What was saved is there when it comes back.

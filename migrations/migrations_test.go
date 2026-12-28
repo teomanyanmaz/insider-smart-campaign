@@ -64,4 +64,13 @@ func TestOldDraftsGetEmptyTexts(t *testing.T) {
 	if want := []row{{"named", "brief", ""}, {"default", "default", ""}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
+
+	migrate("00004_campaign_approval.sql")
+	var drafts int
+	if err := tx.QueryRow(t.Context(), "SELECT count(*) FROM campaigns WHERE status = 'draft' AND approved_at IS NULL").Scan(&drafts); err != nil {
+		t.Fatal(err)
+	}
+	if drafts != 2 {
+		t.Errorf("%d of 2 old drafts are still drafts", drafts)
+	}
 }

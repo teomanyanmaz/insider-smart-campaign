@@ -205,6 +205,30 @@ func TestCampaignErrors(t *testing.T) {
 	}
 }
 
+// The page does something else for each of these, and the status is the same.
+func TestConflictsHaveACode(t *testing.T) {
+	routes := []struct{ method, target, body string }{
+		{"PUT", "/api/campaigns/7/content", `{"version": 1, "texts": {"sms": "", "email": {"subject": "", "body": ""}, "first_name_fallback": ""}}`},
+		{"PUT", "/api/campaigns/7/channels", `{"version": 1, "channels": ["sms"]}`},
+		{"PUT", "/api/campaigns/7/unsupported/0", `{"ignored": true}`},
+		{"POST", "/api/campaigns/7/content", `{"channels": ["sms"]}`},
+	}
+	for err, want := range map[error]string{
+		campaign.ErrChanged:  `{"error":"the campaign was changed in the meantime","code":"changed"}`,
+		campaign.ErrApproved: `{"error":"this campaign is already approved","code":"approved"}`,
+		campaign.ErrWritten:  `{"error":"this text is already written","code":"written"}`,
+		campaign.ErrWriting:  `{"error":"the texts of this campaign are being written","code":"writing"}`,
+	} {
+		for _, route := range routes {
+			fake := &fakeCampaigns{err: fmt.Errorf("change campaign 7: %w", err)}
+			rec := sendTo(Campaigns{fake, fake, fake}, route.method, route.target, route.body)
+			if got := strings.TrimSpace(rec.Body.String()); rec.Code != 409 || got != want {
+				t.Errorf("%s %s: got %d %s, want 409 %s", route.method, route.target, rec.Code, got, want)
+			}
+		}
+	}
+}
+
 func TestInvalidCampaignRequestsStopEarly(t *testing.T) {
 	const item, texts, channels = "/api/campaigns/7/unsupported/0", "/api/campaigns/7/content", "/api/campaigns/7/channels"
 	const allTexts = `{"sms": "", "email": {"subject": "", "body": ""}, "first_name_fallback": ""}`

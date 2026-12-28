@@ -84,6 +84,19 @@ export function sameTexts(a: Texts, b: Texts): boolean {
   )
 }
 
+/**
+ * The edited texts that are missing from `approved`. One that was only changed in another tab is
+ * not listed, and neither is an edit that was saved in time.
+ */
+export function lostEdits(edited: Texts, from: Texts, approved: Texts): TextField[] {
+  const fields: TextField[] = ['sms', 'subject', 'body', 'first_name_fallback']
+  const saved = cleanTexts(edited)
+  return fields.filter(
+    (field) =>
+      readText(edited, field) !== readText(from, field) && readText(saved, field) !== readText(approved, field),
+  )
+}
+
 /** Half an email counts as one, like on the server. */
 export function hasText(texts: Texts, channel: Channel): boolean {
   return channel === 'sms' ? texts.sms !== '' : texts.email.subject !== '' || texts.email.body !== ''

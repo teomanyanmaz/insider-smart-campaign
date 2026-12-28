@@ -472,6 +472,145 @@ test('a newer version with other texts is not used for saving', async () => {
   expect(alerts(page)).toContain('changed in another tab')
 })
 
+const alreadyApproved = async () => reply(409, { error: 'this campaign is already approved', code: 'approved' })
+const approved = (changes = {}) => written({ status: 'approved', version: 5, ...changes })
+const lostEdits = (page: VueWrapper) => page.find('[data-test=lost-edits]')
+const count = (sent: { call: string }[], wanted: string) => sent.filter(({ call }) => call === wanted).length
+
+test('an approved campaign can only be read', async () => {
+  const problems = [{ field: 'sms', message: '30% is not in the brief.', warning: true }]
+  const sent = server({
+    [open]: () => reply(200, approved({
+      texts: { ...texts, email: noText }, channels: ['sms', 'email'], channels_source: 'marketer', problems,
+      lengths: lengths({ too_long: 3 }),
+    })),
+  })
+  const page = await visit('/campaigns/7', { write: true })
+  for (const id of ['sms', 'subject', 'body', 'fallback']) expect(field(page, id).readOnly).toBe(true)
+  expect(values(page)).toEqual([texts.sms, '', '', 'dostum'])
+  // A browser refuses to type here, but the form must not depend on that.
+  await page.get('#sms').setValue('mine')
+  await saveTexts(page)
+  expect(lostEdits(page).exists()).toBe(false)
+  expect(page.findAll('button').map((b) => b.text())).toEqual(['Edit brief'])
+  expect(page.find('fieldset').exists()).toBe(false)
+  expect(page.text()).not.toContain('To fix')
+  expect(page.text()).not.toContain('is not in the brief')
+  expect(alerts(page)).toBe('')
+  expect(sent.map(({ call }) => call)).toEqual([open]) // The AI isn't started either.
+})
+
+test.each([
+  ['at once', alreadyApproved],
+  ['when it looks for the reason', async () => reply(409, { error: '', code: 'changed' })],
+])('keeps edits on screen when another tab approved the campaign: %s', async (_, answer) => {
+  const confirm = vi.fn(() => false)
+  vi.stubGlobal('confirm', confirm)
+  let campaign = written()
+  const sent = server({ [open]: () => reply(200, campaign), [save]: answer })
+  const page = await visit('/campaigns/7')
+  await page.get('#sms').setValue('mine <b>')
+  // Only the status changed, so the texts alone don't show that saving again is useless.
+  campaign = approved()
+  await saveTexts(page)
+  expect(count(sent, save)).toBe(1)
+  expect(page.get('h1').text()).toBe('Approved campaign')
+  expect(document.activeElement).toBe(page.get('h1').element)
+  expect(field(page, 'sms').value).toBe(texts.sms)
+  expect(lostEdits(page).text()).toContain('mine <b>')
+  expect(lostEdits(page).findAll('dt').map((e) => e.text())).toEqual(['Your SMS text'])
+  expect(alerts(page)).not.toContain('another tab')
+
+  await click(page, 'Edit brief')
+  expect(confirm).toHaveBeenCalledTimes(1)
+  await click(page, 'Discard my changes')
+  expect(lostEdits(page).exists()).toBe(false)
+  await click(page, 'Edit brief')
+  expect(confirm).toHaveBeenCalledTimes(1)
+  expect(path()).toBe('/campaigns/new')
+})
+
+test('a save whose answer got lost before the approval is not called lost', async () => {
+  let campaign = written()
+  const answers = [async () => { throw new TypeError('network error') }, alreadyApproved]
+  server({ [open]: () => reply(200, campaign), [save]: () => answers.shift()!() })
+  const page = await visit('/campaigns/7')
+  await page.get('#sms').setValue('mine ')
+  await saveTexts(page)
+  campaign = approved({ texts: { ...texts, sms: 'mine' } })
+  await saveTexts(page)
+  expect(page.get('h1').text()).toBe('Approved campaign')
+  expect(field(page, 'sms').value).toBe('mine')
+  expect(alerts(page)).toBe('')
+})
+
+test('says so when the approved campaign can’t be loaded', async () => {
+  let answer = () => reply(200, written())
+  server({ [open]: () => answer(), [save]: alreadyApproved })
+  const page = await visit('/campaigns/7')
+  await page.get('#sms').setValue('mine')
+  answer = () => reply(503, { error: '' })
+  await saveTexts(page)
+  expect(alerts(page)).toContain('already approved, so your changes were not saved')
+  expect(field(page, 'sms').value).toBe('mine')
+
+  answer = () => reply(200, approved())
+  await click(page, 'Try again')
+  expect(lostEdits(page).text()).toContain('mine')
+})
+
+test('a channel choice after the approval shows the approved campaign', async () => {
+  let campaign = written()
+  const sent = server({ [open]: () => reply(200, campaign), [channels]: alreadyApproved })
+  const page = await visit('/campaigns/7')
+  campaign = approved()
+  await box(page, 'SMS').trigger('click')
+  await flushPromises()
+  expect(count(sent, channels)).toBe(1)
+  expect(page.get('h1').text()).toBe('Approved campaign')
+  expect(alerts(page)).toBe('')
+})
+
+test('an approval while the AI writes shows the approved campaign', async () => {
+  const stream = eventStream()
+  let campaign = opened()
+  server({ [open]: () => reply(200, campaign), [write]: () => stream.response })
+  const page = await visit('/campaigns/7', { write: true })
+  await stream.send('start', {})
+  await stream.send('text', { field: 'sms', text: 'from the AI' })
+  campaign = approved({ texts: { ...texts, sms: '' } })
+  await stream.send('error', { error: 'this campaign is already approved', code: 'approved' })
+  expect(page.get('h1').text()).toBe('Approved campaign')
+  expect(field(page, 'sms').value).toBe('')
+  expect(field(page, 'body').value).toBe(texts.email.body)
+})
+
+test('an approval noticed elsewhere on the page stops the AI and hides its unfinished text', async () => {
+  const stream = eventStream()
+  const unsupported = [item('kadın', 'unknown_field', true)]
+  const withoutSMS = { texts: { ...texts, sms: '' }, unsupported }
+  let campaign = written(withoutSMS)
+  const sent = server({
+    [open]: () => reply(200, campaign),
+    [write]: () => stream.response,
+    'PUT /api/campaigns/7/unsupported/0': alreadyApproved,
+  })
+  const page = await visit('/campaigns/7', { write: true })
+  await stream.send('start', {})
+  await stream.send('text', { field: 'sms', text: 'unfinished' })
+  expect(field(page, 'sms').value).toBe('unfinished')
+
+  campaign = approved(withoutSMS)
+  await click(page, 'Undo')
+  expect(page.get('h1').text()).toBe('Approved campaign')
+  expect(field(page, 'sms').value).toBe('')
+  expect(sent.find(({ call }) => call === write)!.signal.aborted).toBe(true)
+  await stream.send('text', { field: 'sms', text: ' more' })
+  expect(field(page, 'sms').value).toBe('')
+  expect(alerts(page)).toBe('')
+  expect(count(sent, open)).toBe(2)
+})
+
 test.each([
   ['sms', 160, 'Merhaba Muhammed'],
   ['subject', 80, 'Merhaba Alexandra'],

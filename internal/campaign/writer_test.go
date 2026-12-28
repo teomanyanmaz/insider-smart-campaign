@@ -257,6 +257,24 @@ func TestRefusedBeforeTheAIIsCalled(t *testing.T) {
 	}
 }
 
+func TestAnApprovedCampaignCostsNoAICall(t *testing.T) {
+	store, ai, page := newFakeTexts(), &scriptedAI{answers: []string{goodTexts}}, &screen{}
+	store.draft.Status = StatusApproved // Without texts, so only the status can refuse it.
+	_, err := NewWriter(ai, store).Write(t.Context(), 7, both, page)
+	if !errors.Is(err, ErrApproved) || len(ai.requests) > 0 || page.starts > 0 || len(store.saved) > 0 {
+		t.Errorf("err = %v after %d calls and %d starts", err, len(ai.requests), page.starts)
+	}
+}
+
+func TestApprovedWhileTheAIWrites(t *testing.T) {
+	store := newFakeTexts()
+	store.saveErr = ErrApproved
+	_, err := NewWriter(&scriptedAI{answers: []string{goodTexts}}, store).Write(t.Context(), 7, both, &screen{})
+	if !errors.Is(err, ErrApproved) || errors.Is(err, ErrWriteFailed) {
+		t.Errorf("err = %v, want ErrApproved", err)
+	}
+}
+
 func TestAFailedSaveIsNotBlamedOnTheAI(t *testing.T) {
 	store, down := newFakeTexts(), errors.New("connection refused")
 	store.saveErr = down

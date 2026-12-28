@@ -22,6 +22,8 @@ var (
 	ErrNotFound = errors.New("campaign or item not found")
 	// ErrChanged means the campaign is not the one the marketer was looking at.
 	ErrChanged = errors.New("the campaign was changed in the meantime")
+	// ErrApproved means the campaign can't be changed any more.
+	ErrApproved = errors.New("this campaign is already approved")
 	// ErrInvalidChannels means no channel, an unknown one or one named twice.
 	ErrInvalidChannels = errors.New("choose SMS, email or both")
 	// ErrUnusable means a stored campaign no longer passes the checks.
@@ -61,8 +63,11 @@ const (
 // Status is how far a campaign is.
 type Status string
 
-// StatusDraft is a campaign that waits for approval.
-const StatusDraft Status = "draft"
+const (
+	// StatusDraft is a campaign that waits for approval. Only drafts can be changed.
+	StatusDraft    Status = "draft"
+	StatusApproved Status = "approved"
+)
 
 // Item is an unsupported part of the brief and what the marketer chose.
 type Item struct {
