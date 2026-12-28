@@ -45,6 +45,11 @@ func (f *fakeCampaigns) SetIgnored(_ context.Context, id int64, index int32, ign
 	return f.draft, f.err
 }
 
+func (f *fakeCampaigns) Write(_ context.Context, id int64, channels []campaign.Channel, _ campaign.Progress) (campaign.Draft, error) {
+	f.calls = append(f.calls, fmt.Sprintf("write %d %q", id, channels))
+	return f.draft, f.err
+}
+
 func (f *fakeCampaigns) SaveTexts(_ context.Context, id int64, version int32, texts content.Texts) (campaign.Draft, error) {
 	f.calls = append(f.calls, fmt.Sprintf("save %d v%d %q", id, version, texts))
 	return f.draft, f.err
@@ -130,7 +135,7 @@ func TestCampaignResponses(t *testing.T) {
 	}
 	for _, tt := range tests {
 		fake := &fakeCampaigns{draft: tt.draft, audience: audience}
-		rec := sendTo(Campaigns{fake, fake}, tt.method, tt.target, tt.body)
+		rec := sendTo(Campaigns{fake, fake, fake}, tt.method, tt.target, tt.body)
 		if got := strings.TrimSpace(rec.Body.String()); rec.Code != tt.status || got != tt.want {
 			t.Errorf("%s %s: got %d %s\nwant %d %s", tt.method, tt.target, rec.Code, got, tt.status, tt.want)
 		}
@@ -143,6 +148,7 @@ func TestCampaignResponses(t *testing.T) {
 func TestCampaignErrors(t *testing.T) {
 	const create, open, item = "POST /api/campaigns", "GET /api/campaigns/7", "PUT /api/campaigns/7/unsupported/0"
 	const texts, channels = "PUT /api/campaigns/7/content", "PUT /api/campaigns/7/channels"
+	const write = "POST /api/campaigns/7/content"
 	secret := errors.New("secret-host refused")
 	aiFailed := func(err error) error { return fmt.Errorf("%w: %w", campaign.ErrAIFailed, err) }
 	tests := []struct {
@@ -175,14 +181,20 @@ func TestCampaignErrors(t *testing.T) {
 		{"texts not saved", texts, secret, 500, `something went wrong`, ""},
 		{"channels of a changed campaign", channels, campaign.ErrChanged, 409, `changed in the meantime`, ""},
 		{"invalid channels", channels, campaign.ErrInvalidChannels, 422, `"error":"choose SMS, email or both"`, ""},
+		{"writing for no channel", write, campaign.ErrInvalidChannels, 422, `choose SMS, email or both`, ""},
+		{"writing for an unknown campaign", write, campaign.ErrNotFound, 404, `not found`, ""},
+		{"already written", write, campaign.ErrWritten, 409, `"error":"this text is already written"`, ""},
+		{"being written", write, campaign.ErrWriting, 409, `"error":"the texts of this campaign are being written"`, ""},
+		{"too many texts", write, &campaign.LimitError{RetryAfter: 5 * time.Second}, 429, `try again`, "5"},
+		{"writing without a database", write, secret, 500, `something went wrong`, ""},
 	}
 	for _, tt := range tests {
 		fake := &fakeCampaigns{err: tt.err}
 		method, target, _ := strings.Cut(tt.route, " ")
 		body := map[string]string{create: `{"brief": "hi"}`, item: `{"ignored": true}`,
 			texts:    `{"version": 1, "texts": {"sms": "", "email": {"subject": "", "body": ""}, "first_name_fallback": ""}}`,
-			channels: `{"version": 1, "channels": ["sms"]}`}[tt.route]
-		rec := sendTo(Campaigns{fake, fake}, method, target, body)
+			channels: `{"version": 1, "channels": ["sms"]}`, write: `{"channels": ["sms"]}`}[tt.route]
+		rec := sendTo(Campaigns{fake, fake, fake}, method, target, body)
 		if rec.Code != tt.status || !strings.Contains(rec.Body.String(), tt.want) || rec.Header().Get("Retry-After") != tt.retryAfter {
 			t.Errorf("%s: got %d %s, Retry-After %q, want %d with %s, %q",
 				tt.name, rec.Code, rec.Body, rec.Header().Get("Retry-After"), tt.status, tt.want, tt.retryAfter)
@@ -232,6 +244,11 @@ func TestInvalidCampaignRequestsStopEarly(t *testing.T) {
 		{"texts of no campaign", "PUT", "/api/campaigns/new/content", `{"version": 1, "texts": ` + allTexts + `}`, 404},
 		{"reading the texts alone", "GET", texts, ``, 405},
 
+		{"writing without channels", "POST", texts, `{}`, 400},
+		{"writing with null channels", "POST", texts, `{"channels": null}`, 400},
+		{"writing with own instructions", "POST", texts, `{"channels": ["sms"], "brief": "other"}`, 400},
+		{"writing for no campaign", "POST", "/api/campaigns/new/content", `{"channels": ["sms"]}`, 404},
+
 		{"channels without a version", "PUT", channels, `{"channels": ["sms"]}`, 400},
 		{"no channels", "PUT", channels, `{"version": 1}`, 400},
 		{"null channels", "PUT", channels, `{"version": 1, "channels": null}`, 400},
@@ -242,7 +259,7 @@ func TestInvalidCampaignRequestsStopEarly(t *testing.T) {
 	}
 	for _, tt := range tests {
 		fake := &fakeCampaigns{}
-		rec := sendTo(Campaigns{fake, fake}, tt.method, tt.target, tt.body)
+		rec := sendTo(Campaigns{fake, fake, fake}, tt.method, tt.target, tt.body)
 		if rec.Code != tt.status || !strings.Contains(rec.Body.String(), `"error"`) || len(fake.calls) > 0 {
 			t.Errorf("%s: got %d %s after %q, want %d and no calls", tt.name, rec.Code, rec.Body, fake.calls, tt.status)
 		}

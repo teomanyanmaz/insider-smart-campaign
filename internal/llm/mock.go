@@ -1,4 +1,4 @@
-// Package llm holds the AI that reads briefs.
+// Package llm holds the AI that reads briefs and writes texts.
 package llm
 
 import (
@@ -10,19 +10,24 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"insider-campaign/internal/campaign"
 	"insider-campaign/internal/segment"
 )
 
-// Mock reads briefs without an API key, by looking for phrases it knows. Its
-// answers go through the same checks as Claude's.
+// Mock works without an API key. It reads briefs by looking for phrases it
+// knows, and writes texts from templates. Its answers go through the same checks
+// as Claude's.
 //
 // Every word it doesn't know is reported, unless it is on a list of harmless
 // words. That flags too much sometimes, but guessing which words are about the
 // audience let descriptions through without a warning.
-type Mock struct{}
+type Mock struct {
+	// Delay before every piece of a text, so that it streams like a real AI.
+	Delay time.Duration
+}
 
 // SuggestSegment ignores the problems, because it always gives the same answer
 // to the same brief.

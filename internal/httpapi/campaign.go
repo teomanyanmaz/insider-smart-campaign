@@ -24,6 +24,11 @@ type Drafter interface {
 	Create(ctx context.Context, brief string) (campaign.Draft, error)
 }
 
+// TextWriter lets the AI write texts and shows them meanwhile. Tests replace it.
+type TextWriter interface {
+	Write(ctx context.Context, id int64, channels []campaign.Channel, progress campaign.Progress) (campaign.Draft, error)
+}
+
 // CampaignStore reads and changes saved campaigns. Tests replace it.
 type CampaignStore interface {
 	OpenCampaign(ctx context.Context, id int64) (campaign.Draft, store.MeasuredAudience, error)
@@ -35,6 +40,7 @@ type CampaignStore interface {
 // Campaigns is what the campaign routes need.
 type Campaigns struct {
 	Drafter Drafter
+	Writer  TextWriter
 	Store   CampaignStore
 }
 
@@ -311,37 +317,47 @@ func writeCampaignError(w http.ResponseWriter, r *http.Request, err error) {
 	if limited, ok := errors.AsType[*campaign.LimitError](err); ok {
 		// Rounded up, because retrying a moment too early fails again.
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(limited.RetryAfter.Seconds()))))
-		writeError(w, http.StatusTooManyRequests, "too many briefs right now, try again shortly")
+		writeError(w, http.StatusTooManyRequests, "the AI is busy right now, try again shortly")
 		return
 	}
-	switch {
-	case errors.Is(err, campaign.ErrEmptyBrief), errors.Is(err, campaign.ErrBriefTooLong):
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	case errors.Is(err, campaign.ErrNotFound):
-		writeError(w, http.StatusNotFound, campaign.ErrNotFound.Error())
-		return
-	case errors.Is(err, campaign.ErrChanged):
-		writeError(w, http.StatusConflict, campaign.ErrChanged.Error())
-		return
-	case errors.Is(err, campaign.ErrInvalidChannels):
-		writeError(w, http.StatusUnprocessableEntity, campaign.ErrInvalidChannels.Error())
-		return
-	case errors.Is(err, content.ErrTextTooLong):
-		writeError(w, http.StatusUnprocessableEntity, content.ErrTextTooLong.Error())
-		return
-	}
+	status, message := explainCampaignError(r, err)
+	writeError(w, status, message)
+}
 
+// clientErrors are caused by the request, so they are explained and not logged.
+var clientErrors = []struct {
+	err    error
+	status int
+}{
+	{campaign.ErrEmptyBrief, http.StatusUnprocessableEntity},
+	{campaign.ErrBriefTooLong, http.StatusUnprocessableEntity},
+	{campaign.ErrInvalidChannels, http.StatusUnprocessableEntity},
+	{content.ErrTextTooLong, http.StatusUnprocessableEntity},
+	{campaign.ErrNotFound, http.StatusNotFound},
+	{campaign.ErrChanged, http.StatusConflict},
+	{campaign.ErrWritten, http.StatusConflict},
+	{campaign.ErrWriting, http.StatusConflict},
+}
+
+// explainCampaignError returns what to tell the marketer, and logs the errors
+// that are ours.
+func explainCampaignError(r *http.Request, err error) (status int, message string) {
+	for _, client := range clientErrors {
+		if errors.Is(err, client.err) {
+			return client.status, client.err.Error()
+		}
+	}
 	slog.Error("campaign request", "method", r.Method, "path", r.URL.Path, "error", err)
 	switch {
 	// Checked before the timeouts, because the AI can also run out of time.
 	case errors.Is(err, campaign.ErrAIFailed):
-		writeError(w, http.StatusBadGateway, "the AI could not read the brief, try again")
+		return http.StatusBadGateway, "the AI could not read the brief, try again"
+	case errors.Is(err, campaign.ErrWriteFailed):
+		return http.StatusBadGateway, "the AI could not write the texts, try again"
 	case errors.Is(err, campaign.ErrUnusable):
-		writeError(w, http.StatusInternalServerError, "this draft can no longer be used, create a new one from the brief")
+		return http.StatusInternalServerError, "this draft can no longer be used, create a new one from the brief"
 	case errors.Is(err, store.ErrTooSlow), errors.Is(err, context.DeadlineExceeded):
-		writeError(w, http.StatusServiceUnavailable, "the database took too long, try again")
-	default:
-		writeError(w, http.StatusInternalServerError, "something went wrong, try again")
+		return http.StatusServiceUnavailable, "the database took too long, try again"
 	}
+	return http.StatusInternalServerError, "something went wrong, try again"
 }

@@ -46,7 +46,12 @@ func run() error {
 	defer pool.Close()
 
 	db := store.New(pool)
-	campaigns := httpapi.Campaigns{Drafter: campaign.NewDrafter(llm.Mock{}, campaign.SourceMock, db), Store: db}
+	ai := llm.Mock{Delay: 40 * time.Millisecond}
+	campaigns := httpapi.Campaigns{
+		Drafter: campaign.NewDrafter(ai, campaign.SourceMock, db),
+		Writer:  campaign.NewWriter(ai, db),
+		Store:   db,
+	}
 	server := &http.Server{
 		Addr:              ":8080",
 		Handler:           httpapi.New(pool, db, campaigns, os.DirFS(webDir)),

@@ -109,6 +109,11 @@ func Parse(data []byte) (Rule, error) {
 	return rule, nil
 }
 
+// Uses reports whether a condition of the rule is about this field.
+func (r Rule) Uses(field string) bool {
+	return slices.ContainsFunc(r.conditions, func(c condition) bool { return c.field == field })
+}
+
 // MarshalJSON writes the rule in the format that Parse reads. An unparsed rule
 // is refused, so that it is never stored.
 func (r Rule) MarshalJSON() ([]byte, error) {

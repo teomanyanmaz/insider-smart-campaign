@@ -206,6 +206,88 @@ func TestOnlyOneOfManyTabsWins(t *testing.T) {
 	}
 }
 
+func TestFillTextsKeepsWhatIsThere(t *testing.T) {
+	db := New(testdb.Pool(t))
+	ai := content.Texts{SMS: "ai sms", Email: content.Email{Subject: "ai subject", Body: "ai body"}, Fallback: "ai name"}
+	onlyEmail := content.Texts{Email: ai.Email, Fallback: "ai name"}
+	for _, tt := range []struct {
+		name               string
+		stored, fill, want content.Texts
+		changed            bool
+	}{
+		{"nothing yet", content.Texts{}, ai, ai, true},
+		{"SMS typed meanwhile", content.Texts{SMS: "mine"}, ai, content.Texts{SMS: "mine", Email: ai.Email, Fallback: "ai name"}, true},
+		{"only a subject typed", content.Texts{Email: content.Email{Subject: "mine"}}, ai,
+			content.Texts{SMS: "ai sms", Email: content.Email{Subject: "mine"}, Fallback: "ai name"}, true},
+		{"only a body typed", content.Texts{Email: content.Email{Body: "mine"}}, ai,
+			content.Texts{SMS: "ai sms", Email: content.Email{Body: "mine"}, Fallback: "ai name"}, true},
+		{"email added later", content.Texts{SMS: "mine", Fallback: "my name"}, onlyEmail,
+			content.Texts{SMS: "mine", Email: ai.Email, Fallback: "my name"}, true},
+		{"everything typed meanwhile", written, ai, written, false},
+		{"everything typed, without a replacement", content.Texts{SMS: "mine", Email: ai.Email}, ai, content.Texts{SMS: "mine", Email: ai.Email}, false},
+		{"only SMS asked", content.Texts{}, content.Texts{SMS: "ai sms", Fallback: "ai name"}, content.Texts{SMS: "ai sms", Fallback: "ai name"}, true},
+	} {
+		saved := save(t, db, newDraft(t, rule("all_users", "is", "true")))
+		before, err := db.SaveTexts(t.Context(), saved.ID, 1, tt.stored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := db.FillTexts(t.Context(), saved.ID, tt.fill)
+		if err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		if got.Texts != tt.want || (got.Version == before.Version+1) != tt.changed || got.Version > before.Version+1 {
+			t.Errorf("%s: got version %d after %d with %+v\nwant %+v", tt.name, got.Version, before.Version, got.Texts, tt.want)
+		}
+		if opened, _ := mustOpen(t, db, saved.ID); !reflect.DeepEqual(opened, got) {
+			t.Errorf("%s: returned %+v, but stored %+v", tt.name, got, opened)
+		}
+	}
+}
+
+func TestFillTextsChecksItsInput(t *testing.T) {
+	db := New(testdb.Pool(t))
+	saved := save(t, db, newDraft(t, rule("all_users", "is", "true")))
+	if _, err := db.FillTexts(t.Context(), saved.ID+1000, written); !errors.Is(err, campaign.ErrNotFound) {
+		t.Errorf("unknown campaign: err = %v", err)
+	}
+	if _, err := db.FillTexts(t.Context(), saved.ID, content.Texts{SMS: strings.Repeat("a", content.MaxTextLength+1)}); !errors.Is(err, content.ErrTextTooLong) {
+		t.Errorf("huge text: err = %v", err)
+	}
+	got, err := db.FillTexts(t.Context(), saved.ID, content.Texts{SMS: "a\u200bb\x00", Fallback: "c\nd"})
+	if want := (content.Texts{SMS: "ab", Fallback: "c d"}); err != nil || got.Texts != want {
+		t.Errorf("got %+v, %v, want %+v", got.Texts, err, want)
+	}
+}
+
+// Whoever is first, an edit is never lost to the AI.
+func TestAnEditDuringWritingWins(t *testing.T) {
+	db := New(testdb.Pool(t))
+	mine := content.Texts{SMS: "mine", Email: content.Email{Subject: "mine", Body: "mine"}, Fallback: "mine"}
+	for range 20 {
+		saved := save(t, db, newDraft(t, rule("all_users", "is", "true")))
+		var group sync.WaitGroup
+		var editErr error
+		group.Go(func() { _, editErr = db.SaveTexts(t.Context(), saved.ID, 1, mine) })
+		group.Go(func() {
+			if _, err := db.FillTexts(t.Context(), saved.ID, written); err != nil {
+				t.Error(err)
+			}
+		})
+		group.Wait()
+		want := mine
+		if editErr != nil { // The AI was first, so the marketer is told to look again.
+			want = written
+			if !errors.Is(editErr, campaign.ErrChanged) {
+				t.Error(editErr)
+			}
+		}
+		if opened, _ := mustOpen(t, db, saved.ID); opened.Texts != want || opened.Version != 2 {
+			t.Errorf("stored %+v at version %d, want %+v", opened.Texts, opened.Version, want)
+		}
+	}
+}
+
 func TestLengthsFollowNamesAndConsent(t *testing.T) {
 	member := func(id int64, name string) seed.User {
 		return customer(id, func(u *seed.User) { u.CreatedAt, u.FirstName = draftDate.Add(-day), name })

@@ -130,22 +130,14 @@ func TestParseRefusesBadAnswers(t *testing.T) {
 		{"repeated key", answer(`"sms"`, `"sms": "a", "sms"`), both, "JSON format"},
 		{"wrong type", answer(`"değerli müşterimiz"`, `5`), both, "JSON format"},
 		{"invalid UTF-8", answer("Merhaba", "Merhaba\xff"), both, "JSON format"},
-		{"too large", `{"sms": "` + strings.Repeat("a", maxOutputBytes) + `"}`, both, "larger than"},
+		{"too large", `{"sms": "` + strings.Repeat("a", MaxOutputBytes) + `"}`, both, "larger than"},
 
 		{"no email", `{"sms": "a", "first_name_fallback": "b"}`, both, "email is missing"},
 		{"email not wanted", goodAnswer, Wanted{SMS: true}, "email was not asked for"},
 		{"SMS not wanted", goodAnswer, Wanted{Email: true}, "sms was not asked for"},
 		{"invisible SMS", `{"sms": " \u200b", "first_name_fallback": "b"}`, Wanted{SMS: true}, "sms is empty"},
 		{"empty email", `{"email": {}, "first_name_fallback": "b"}`, Wanted{Email: true}, "email is empty"},
-		{"no subject", answer(`"{{first_name}}, %30 indirim"`, `""`), both, "subject: The email has no subject."},
-		{"no fallback", answer("değerli müşterimiz", ""), both, "first_name_fallback is missing"},
-
-		{"unknown variable", answer("Merhaba {{first_name}}", "Merhaba {{last_name}}"), both, "sms: “{{last_name}}” is not a variable"},
-		{"new link", answer("🛒", "evil.example/win"), both, "body: “evil.example/win” looks like a link"},
-		{"link split over the fallback", `{"sms": "{{first_name}}com/kazan", "first_name_fallback": "evil."}`, Wanted{SMS: true}, "sms: “evil.com/kazan” looks like a link"},
 		{"text over 5,000", answer("🛒", strings.Repeat("a", MaxTextLength)), both, "longer than 5000"},
-		{"SMS over 160", answer("%30 indirim!", strings.Repeat("a", 110)), both, "sms: 161 characters"},
-		{"subject over 80", answer(`%30 indirim"`, strings.Repeat("a", 61)+`"`), both, "subject: 81 characters"},
 	} {
 		got, problems := Parse([]byte(tt.data), tt.wanted, exampleBrief)
 		if got != (Texts{}) {
@@ -153,6 +145,42 @@ func TestParseRefusesBadAnswers(t *testing.T) {
 		}
 		if !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, tt.problem) }) {
 			t.Errorf("%s: %q is not in %q", tt.name, tt.problem, problems)
+		}
+	}
+}
+
+// The marketer can fix these, so the texts come with the problem.
+func TestParseReturnsFixableTexts(t *testing.T) {
+	good, _ := Parse([]byte(goodAnswer), both, exampleBrief)
+	onlySMS := Wanted{SMS: true}
+	for _, tt := range []struct {
+		name, old, new string // The change to a good answer.
+		wanted         Wanted
+		change         func(*Texts)
+		problem        string
+	}{
+		{"no subject", `"{{first_name}}, %30 indirim"`, `""`, both,
+			func(t *Texts) { t.Email.Subject = "" }, "subject: The email has no subject."},
+		{"no fallback", "değerli müşterimiz", "", both, func(t *Texts) { t.Fallback = "" }, "first_name_fallback is missing"},
+		{"unknown variable", "Merhaba {{first_name}}, sepetin", "Merhaba {{last_name}}, sepetin", both,
+			func(t *Texts) { t.SMS = "Merhaba {{last_name}}, sepetin seni bekliyor. %30 indirim!" }, "sms: “{{last_name}}” is not a variable"},
+		{"new link", "🛒", "evil.example/win", both,
+			func(t *Texts) { t.Email.Body = strings.Replace(t.Email.Body, "🛒", "evil.example/win", 1) }, "body: “evil.example/win” looks like a link"},
+		{"link split over the fallback", goodAnswer, `{"sms": "{{first_name}}com/kazan", "first_name_fallback": "evil."}`, onlySMS,
+			func(t *Texts) { *t = Texts{SMS: "{{first_name}}com/kazan", Fallback: "evil."} }, "sms: “evil.com/kazan” looks like a link"},
+		{"SMS over 160", "%30 indirim!", strings.Repeat("a", 110), both,
+			func(t *Texts) { t.SMS = strings.Replace(t.SMS, "%30 indirim!", strings.Repeat("a", 110), 1) }, "sms: 161 characters"},
+		{"subject over 80", `%30 indirim"`, strings.Repeat("a", 61) + `"`, both,
+			func(t *Texts) { t.Email.Subject = "{{first_name}}, " + strings.Repeat("a", 61) }, "subject: 81 characters"},
+	} {
+		want := good
+		tt.change(&want)
+		got, problems := Parse([]byte(strings.Replace(goodAnswer, tt.old, tt.new, 1)), tt.wanted, exampleBrief)
+		if got != want {
+			t.Errorf("%s: got %+q\nwant %+q", tt.name, got, want)
+		}
+		if len(problems) == 0 || !strings.Contains(problems[0], tt.problem) {
+			t.Errorf("%s: got %q, want %q first", tt.name, problems, tt.problem)
 		}
 	}
 }

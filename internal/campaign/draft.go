@@ -142,7 +142,7 @@ type Drafter struct {
 	ai     SegmentAI
 	source Source
 	store  DraftStore
-	limit  briefLimit
+	limit  callLimit
 }
 
 // NewDrafter returns a Drafter that reads briefs with ai.

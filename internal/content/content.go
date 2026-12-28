@@ -16,7 +16,8 @@ const (
 	MaxTextLength = 5000
 )
 
-const maxOutputBytes = 64 << 10
+// MaxOutputBytes is the largest answer that is read from the AI.
+const MaxOutputBytes = 64 << 10
 
 // ErrTextTooLong means that a text is over MaxTextLength.
 var ErrTextTooLong = errors.New("a text is too long")
@@ -76,10 +77,11 @@ type Wanted struct {
 }
 
 // Parse reads the AI's answer. It returns every problem it finds, so that one
-// retry can fix all of them. With any problem there are no texts.
+// retry can fix all of them. A broken answer gives no texts. An answer with
+// problems that the marketer can fix gives both.
 func Parse(data []byte, wanted Wanted, brief string) (Texts, []string) {
-	if len(data) > maxOutputBytes {
-		return Texts{}, []string{fmt.Sprintf("the answer is larger than %d bytes", maxOutputBytes)}
+	if len(data) > MaxOutputBytes {
+		return Texts{}, []string{fmt.Sprintf("the answer is larger than %d bytes", MaxOutputBytes)}
 	}
 	var output struct {
 		SMS   *string `json:"sms"`
@@ -123,6 +125,7 @@ func Parse(data []byte, wanted Wanted, brief string) (Texts, []string) {
 	if output.Email != nil && !texts.HasEmail() {
 		problems = append(problems, "email is empty")
 	}
+	broken := len(problems) > 0
 	if texts.Fallback == "" {
 		problems = append(problems, "first_name_fallback is missing")
 	}
@@ -142,8 +145,8 @@ func Parse(data []byte, wanted Wanted, brief string) (Texts, []string) {
 				part.name, n, part.length.Limit))
 		}
 	}
-	if len(problems) > 0 {
+	if broken {
 		return Texts{}, problems
 	}
-	return texts, nil
+	return texts, problems
 }

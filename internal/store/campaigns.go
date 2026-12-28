@@ -66,6 +66,17 @@ RETURNING `+campaignColumns,
 	return saved, nil
 }
 
+// ReadDraft returns a campaign without its audience.
+func (s *Store) ReadDraft(ctx context.Context, id int64) (campaign.Draft, error) {
+	ctx, cancel := context.WithTimeout(ctx, campaignTimeout)
+	defer cancel()
+	draft, err := scanCampaign(s.pool.QueryRow(ctx, "SELECT "+campaignColumns+" FROM campaigns WHERE id = $1", id))
+	if err != nil {
+		return campaign.Draft{}, fmt.Errorf("read campaign %d: %w", id, err)
+	}
+	return draft, nil
+}
+
 // MeasuredAudience is an audience and how long the texts get for the people in it.
 type MeasuredAudience struct {
 	Audience
@@ -78,9 +89,9 @@ type MeasuredAudience struct {
 func (s *Store) OpenCampaign(ctx context.Context, id int64) (campaign.Draft, MeasuredAudience, error) {
 	ctx, cancel := context.WithTimeout(ctx, campaignTimeout+2*s.audienceTimeout)
 	defer cancel()
-	draft, err := scanCampaign(s.pool.QueryRow(ctx, "SELECT "+campaignColumns+" FROM campaigns WHERE id = $1", id))
+	draft, err := s.ReadDraft(ctx, id)
 	if err != nil {
-		return campaign.Draft{}, MeasuredAudience{}, fmt.Errorf("read campaign %d: %w", id, err)
+		return campaign.Draft{}, MeasuredAudience{}, err
 	}
 	audience, err := s.CountAudience(ctx, draft.Rule, draft.AsOf)
 	if err != nil {
@@ -126,6 +137,37 @@ SET sms_text = $3, email_subject = $4, email_body = $5, first_name_fallback = $6
     version = version + CASE WHEN (sms_text, email_subject, email_body, first_name_fallback) = ($3, $4, $5, $6) THEN 0 ELSE 1 END
 WHERE id = $1 AND (version = $2 OR (sms_text, email_subject, email_body, first_name_fallback) = ($3, $4, $5, $6))
 RETURNING `+campaignColumns, id, version, texts.SMS, texts.Email.Subject, texts.Email.Body, texts.Fallback)
+}
+
+// FillTexts saves the texts the AI wrote, but keeps every text that somebody
+// else saved in the meantime. Half an email counts as one, so that the two
+// halves always belong together. It is a single statement, so nothing can be
+// saved between the check and the write.
+func (s *Store) FillTexts(ctx context.Context, id int64, texts content.Texts) (campaign.Draft, error) {
+	texts, err := texts.Clean()
+	if err != nil {
+		return campaign.Draft{}, fmt.Errorf("fill texts: %w", err)
+	}
+	const (
+		newSMS   = `(sms_text = '' AND $2 <> '')`
+		newEmail = `(email_subject = '' AND email_body = '' AND ($3 <> '' OR $4 <> ''))`
+		newText  = `(` + newSMS + ` OR ` + newEmail + `)`
+	)
+	ctx, cancel := context.WithTimeout(ctx, campaignTimeout)
+	defer cancel()
+	draft, err := scanCampaign(s.pool.QueryRow(ctx, `
+UPDATE campaigns
+SET sms_text = CASE WHEN `+newSMS+` THEN $2 ELSE sms_text END,
+    email_subject = CASE WHEN `+newEmail+` THEN $3 ELSE email_subject END,
+    email_body = CASE WHEN `+newEmail+` THEN $4 ELSE email_body END,
+    first_name_fallback = CASE WHEN `+newText+` AND first_name_fallback = '' THEN $5 ELSE first_name_fallback END,
+    version = version + CASE WHEN `+newText+` THEN 1 ELSE 0 END
+WHERE id = $1
+RETURNING `+campaignColumns, id, texts.SMS, texts.Email.Subject, texts.Email.Body, texts.Fallback))
+	if err != nil {
+		return campaign.Draft{}, fmt.Errorf("fill texts of campaign %d: %w", id, err)
+	}
+	return draft, nil
 }
 
 // SetChannels saves which channels the marketer chose, like SaveTexts. Choosing

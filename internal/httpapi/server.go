@@ -25,7 +25,11 @@ func New(db Pinger, audiences AudienceCounter, campaigns Campaigns, web fs.FS) h
 	mux.Handle("/api/segment/preview", allow(http.MethodPost, handleSegmentPreview(audiences)))
 	mux.Handle("/api/campaigns", allow(http.MethodPost, handleCreateCampaign(campaigns.Drafter)))
 	mux.Handle("/api/campaigns/{id}", allow(http.MethodGet, handleOpenCampaign(campaigns.Store)))
-	mux.Handle("/api/campaigns/{id}/content", allow(http.MethodPut, handleSaveTexts(campaigns.Store)))
+	mux.Handle("POST /api/campaigns/{id}/content", handleWriteTexts(campaigns.Writer))
+	mux.Handle("PUT /api/campaigns/{id}/content", handleSaveTexts(campaigns.Store))
+	mux.HandleFunc("/api/campaigns/{id}/content", func(w http.ResponseWriter, _ *http.Request) {
+		writeNotAllowed(w, "POST, PUT")
+	})
 	mux.Handle("/api/campaigns/{id}/channels", allow(http.MethodPut, handleSetChannels(campaigns.Store)))
 	mux.Handle("/api/campaigns/{id}/unsupported/{index}", allow(http.MethodPut, handleSetIgnored(campaigns.Store)))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
@@ -52,12 +56,16 @@ func allow(method string, next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != method && !(method == http.MethodGet && r.Method == http.MethodHead) {
-			w.Header().Set("Allow", allowed)
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			writeNotAllowed(w, allowed)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func writeNotAllowed(w http.ResponseWriter, allowed string) {
+	w.Header().Set("Allow", allowed)
+	writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 }
 
 // serveApp serves static files. Paths without a file extension fall back to

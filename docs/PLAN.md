@@ -410,7 +410,7 @@ Built in four parts (1, 2a, 2b and 3), each reviewed and committed separately, w
 - The page shows whether the channels came from the brief, the default or the marketer.
 - The stream uses the SSE format but not the browser's `EventSource`, which only sends GET and reconnects by itself.
 - JSON is read as it arrives, also when a piece ends in the middle of a letter or an escape code. Streamed text is provisional: only the complete, checked answer is saved.
-- An invalid answer gets one retry, and the page clears the first text. If the second answer is broken too, such as invalid JSON or a missing text, nothing is saved. If it only has a problem the marketer can fix, such as an SMS over the limit, it is saved with that problem.
+- An invalid answer gets one retry, and the page clears the first text. If the second answer is broken too, such as invalid JSON or a missing text, nothing is saved. If it only has a problem the marketer can fix, such as an SMS over the limit, it is saved with that problem. If only the second answer is broken or fails, the first one is saved with its problem.
 - Reading an answer stops at 64 KB, and writing can take 60 seconds in total, including the retry.
 - If the browser disconnects, the AI call stops and nothing is saved.
 - An existing text is never overwritten by the AI, not even one that was saved in another tab while it was writing. There is no "Write again", but emptying a text brings the button back.
