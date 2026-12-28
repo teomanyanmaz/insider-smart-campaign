@@ -71,6 +71,26 @@ func TestMeasureWithoutRecipients(t *testing.T) {
 	}
 }
 
+func TestMostSMSParts(t *testing.T) {
+	long := strings.Repeat("a", 80)
+	for _, tt := range []struct {
+		name  string
+		texts Texts
+		names []Name
+		want  int
+	}{
+		{"no text", Texts{Fallback: "ş"}, []Name{{"Ali", 1, 1}}, 0},
+		{"a short name with ş costs more than a long one", Texts{SMS: long + Variable}, []Name{{"Ayşe", 1, 0}, {"Alexandra", 1, 0}}, 2},
+		{"nobody with ş gets an SMS", Texts{SMS: long + Variable}, []Name{{"Ayşe", 0, 1}, {"Alexandra", 1, 0}}, 1},
+		{"the replacement has ş", Texts{SMS: long + Variable, Fallback: "arkadaş"}, []Name{{"", 1, 0}, {"Ali", 1, 0}}, 2},
+		{"nobody can be reached", Texts{SMS: long + Variable, Fallback: "arkadaş"}, nil, 2},
+	} {
+		if got := tt.texts.MostSMSParts(tt.names); got != tt.want {
+			t.Errorf("%s: got %d, want %d", tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestSMSParts(t *testing.T) {
 	repeat := strings.Repeat
 	for _, tt := range []struct {

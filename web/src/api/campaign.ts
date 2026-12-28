@@ -1,14 +1,19 @@
-// Types match internal/httpapi/campaign.go, and draft.go and suggestion.go in internal/campaign.
+// Types match internal/httpapi/campaign.go, internal/content/check.go, and draft.go and suggestion.go
+// in internal/campaign.
 import { isBoolean, isCount, isListOf, isObject, isString, isTime, readBody } from './check'
 
 const channels = ['sms', 'email'] as const
+const channelsSources = ['brief', 'default', 'marketer'] as const
 const sources = ['mock', 'claude'] as const
+const textFields = ['sms', 'subject', 'body', 'first_name_fallback'] as const
 const reasons = [
   'unknown_field', 'no_exact_value', 'either_or', 'separate_groups', 'channel', 'timing', 'consent', 'not_understood',
 ] as const
 
 export type Channel = (typeof channels)[number]
+export type ChannelsSource = (typeof channelsSources)[number]
 export type Source = (typeof sources)[number]
+export type TextField = (typeof textFields)[number]
 export type Reason = (typeof reasons)[number]
 
 /** `text` is copied from the brief, `explanation` is written by our server. */
@@ -22,18 +27,42 @@ export interface UnsupportedItem extends Unsupported {
   ignored: boolean
 }
 
+/** Plain text, also the email. A text that isn't written yet is empty. */
+export interface Texts {
+  sms: string
+  email: { subject: string; body: string }
+  first_name_fallback: string
+}
+
+/** Blocks approval, unless it is only a warning. */
+export interface TextProblem {
+  field: TextField
+  message: string
+  warning: boolean
+}
+
+/** `longest` is the longest text that anyone gets, with the name filled in. */
+export interface Length {
+  limit: number
+  recipients: number
+  too_long: number
+  longest: string
+}
+
 export interface Campaign {
   id: number
   brief: string
   as_of: string
   description: string[]
   channels: Channel[]
-  channels_from_brief: boolean
+  channels_source: ChannelsSource
   unsupported: UnsupportedItem[]
   ai_source: Source
   status: string
   version: number
   created_at: string
+  texts: Texts
+  problems: TextProblem[]
 }
 
 export interface OpenedCampaign extends Campaign {
@@ -42,6 +71,7 @@ export interface OpenedCampaign extends Campaign {
     matched_users: number
     recipients: { sms: number; email: number }
   }
+  lengths: { sms: Length; sms_parts: number; subject: Length }
 }
 
 export type CreateResult =
@@ -159,8 +189,10 @@ function isOneOf<T extends string>(options: readonly T[]) {
 }
 
 const isChannel = isOneOf(channels)
+const isChannelsSource = isOneOf(channelsSources)
 const isSource = isOneOf(sources)
 const isReason = isOneOf(reasons)
+const isTextField = isOneOf(textFields)
 
 function isUnsupported(value: unknown): value is Unsupported {
   return isObject(value) && isString(value.text) && isReason(value.reason) && isString(value.explanation)
@@ -168,6 +200,31 @@ function isUnsupported(value: unknown): value is Unsupported {
 
 function isUnsupportedItem(value: unknown): value is UnsupportedItem {
   return isUnsupported(value) && 'ignored' in value && isBoolean(value.ignored)
+}
+
+function isTexts(value: unknown): value is Texts {
+  return (
+    isObject(value) &&
+    isString(value.sms) &&
+    isObject(value.email) &&
+    isString(value.email.subject) &&
+    isString(value.email.body) &&
+    isString(value.first_name_fallback)
+  )
+}
+
+function isTextProblem(value: unknown): value is TextProblem {
+  return isObject(value) && isTextField(value.field) && isString(value.message) && isBoolean(value.warning)
+}
+
+function isLength(value: unknown): value is Length {
+  return (
+    isObject(value) &&
+    isCount(value.limit) &&
+    isCount(value.recipients) &&
+    isCount(value.too_long) &&
+    isString(value.longest)
+  )
 }
 
 function isCampaign(value: unknown): value is Campaign {
@@ -179,12 +236,14 @@ function isCampaign(value: unknown): value is Campaign {
     isListOf(value.description, isString) &&
     isListOf(value.channels, isChannel) &&
     value.channels.length > 0 &&
-    isBoolean(value.channels_from_brief) &&
+    isChannelsSource(value.channels_source) &&
     isListOf(value.unsupported, isUnsupportedItem) &&
     isSource(value.ai_source) &&
     isString(value.status) &&
     isCount(value.version) &&
-    isTime(value.created_at)
+    isTime(value.created_at) &&
+    isTexts(value.texts) &&
+    isListOf(value.problems, isTextProblem)
   )
 }
 
@@ -197,6 +256,11 @@ function isOpenedCampaign(value: unknown): value is OpenedCampaign {
     isCount(value.audience.matched_users) &&
     isObject(value.audience.recipients) &&
     isCount(value.audience.recipients.sms) &&
-    isCount(value.audience.recipients.email)
+    isCount(value.audience.recipients.email) &&
+    'lengths' in value &&
+    isObject(value.lengths) &&
+    isLength(value.lengths.sms) &&
+    isCount(value.lengths.sms_parts) &&
+    isLength(value.lengths.subject)
   )
 }

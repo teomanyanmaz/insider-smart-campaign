@@ -83,6 +83,24 @@ func SMSParts(text string) int {
 	return parts
 }
 
+// MostSMSParts is the most parts any recipient gets. That isn't always the
+// longest SMS, because a short name with "ş" can cost more than a long one.
+func (t Texts) MostSMSParts(names []Name) int {
+	if !t.HasSMS() {
+		return 0
+	}
+	most := 0
+	for _, name := range names {
+		if name.SMS > 0 {
+			most = max(most, SMSParts(Fill(t.SMS, name.FirstName, t.Fallback)))
+		}
+	}
+	if most == 0 { // Nobody can be reached.
+		return SMSParts(Fill(t.SMS, "", t.Fallback))
+	}
+	return most
+}
+
 func gsmSize(r rune) int {
 	switch {
 	case strings.ContainsRune(gsmLetters, r):

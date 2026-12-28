@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
+	"insider-campaign/internal/content"
 	"insider-campaign/internal/segment"
 )
 
@@ -18,6 +20,10 @@ var (
 	ErrAIFailed = errors.New("the AI could not read the brief")
 	// ErrNotFound means there is no such campaign, or no such item in it.
 	ErrNotFound = errors.New("campaign or item not found")
+	// ErrChanged means the campaign is not the one the marketer was looking at.
+	ErrChanged = errors.New("the campaign was changed in the meantime")
+	// ErrInvalidChannels means no channel, an unknown one or one named twice.
+	ErrInvalidChannels = errors.New("choose SMS, email or both")
 	// ErrUnusable means a stored campaign no longer passes the checks.
 	ErrUnusable = errors.New("the stored campaign is not valid")
 )
@@ -42,6 +48,16 @@ const (
 	SourceClaude Source = "claude"
 )
 
+// ChannelsSource says who chose the channels of a campaign.
+type ChannelsSource string
+
+const (
+	ChannelsFromBrief ChannelsSource = "brief"
+	// ChannelsDefault means the brief named none.
+	ChannelsDefault  ChannelsSource = "default"
+	ChannelsMarketer ChannelsSource = "marketer"
+)
+
 // Status is how far a campaign is.
 type Status string
 
@@ -61,10 +77,10 @@ type NewDraft struct {
 	AsOf     time.Time
 	Rule     segment.Rule
 	Channels []Channel
-	// ChannelsFromBrief is false when the brief named none and got the default.
-	ChannelsFromBrief bool
-	Unsupported       []Item
-	Source            Source
+	// ChannelsSource says who chose the channels.
+	ChannelsSource ChannelsSource
+	Unsupported    []Item
+	Source         Source
 }
 
 // Draft is a saved campaign.
@@ -74,6 +90,43 @@ type Draft struct {
 	Status    Status
 	Version   int // Goes up with every change.
 	CreatedAt time.Time
+	Texts     content.Texts // Empty until they are written.
+}
+
+// Problems is everything wrong with the texts of the selected channels, except
+// for their lengths. Those depend on who receives them.
+func (d Draft) Problems() []content.Problem {
+	// A removed channel keeps its text, but that must not block approval.
+	sent := d.Texts
+	if !slices.Contains(d.Channels, ChannelSMS) {
+		sent.SMS = ""
+	}
+	if !slices.Contains(d.Channels, ChannelEmail) {
+		sent.Email = content.Email{}
+	}
+	problems := content.Check(sent, d.Brief)
+	if slices.Contains(d.Channels, ChannelSMS) && !d.Texts.HasSMS() {
+		problems = append(problems, content.Problem{Field: content.FieldSMS, Message: "There is no SMS text yet."})
+	}
+	if slices.Contains(d.Channels, ChannelEmail) && !d.Texts.HasEmail() {
+		problems = append(problems, content.Problem{Field: content.FieldBody, Message: "There is no email text yet."})
+	}
+	return problems
+}
+
+// OrderChannels checks a choice of channels and puts them in a fixed order, so
+// that the same choice is always stored the same way.
+func OrderChannels(chosen []Channel) ([]Channel, error) {
+	var ordered []Channel
+	for _, channel := range []Channel{ChannelSMS, ChannelEmail} {
+		if slices.Contains(chosen, channel) {
+			ordered = append(ordered, channel)
+		}
+	}
+	if len(ordered) == 0 || len(ordered) != len(chosen) {
+		return nil, ErrInvalidChannels
+	}
+	return ordered, nil
 }
 
 // DraftStore saves drafts. The interface keeps this package independent of the
@@ -126,15 +179,15 @@ func (d *Drafter) Create(ctx context.Context, rawBrief string) (Draft, error) {
 	}
 
 	draft := NewDraft{
-		Brief:             brief,
-		AsOf:              asOf,
-		Rule:              *suggestion.Rule,
-		Channels:          suggestion.Channels,
-		ChannelsFromBrief: len(suggestion.Channels) > 0,
-		Source:            d.source,
+		Brief:          brief,
+		AsOf:           asOf,
+		Rule:           *suggestion.Rule,
+		Channels:       suggestion.Channels,
+		ChannelsSource: ChannelsFromBrief,
+		Source:         d.source,
 	}
-	if !draft.ChannelsFromBrief {
-		draft.Channels = []Channel{ChannelEmail}
+	if len(draft.Channels) == 0 {
+		draft.Channels, draft.ChannelsSource = []Channel{ChannelEmail}, ChannelsDefault
 	}
 	for _, unsupported := range suggestion.Unsupported {
 		draft.Unsupported = append(draft.Unsupported, Item{Unsupported: unsupported})

@@ -18,19 +18,27 @@ export const draft = (changes = {}) => ({
   as_of: '2026-12-26T12:00:00Z',
   description: ['Lives in İstanbul', 'Abandoned a cart in the last 30 days'],
   channels: ['email'],
-  channels_from_brief: false,
+  channels_source: 'default',
   unsupported: [] as ReturnType<typeof item>[],
   ai_source: 'mock',
   status: 'draft',
   version: 1,
   created_at: '2026-12-26T12:00:01Z',
+  texts: { sms: '', email: { subject: '', body: '' }, first_name_fallback: '' },
+  problems: [{ field: 'body', message: 'There is no email text yet.', warning: false }],
   ...changes,
 })
 
 /** What GET returns. */
 export const opened = (changes = {}) => ({
-  ...draft(changes),
+  ...draft(),
   audience: { total_users: 5000, matched_users: 1200, recipients: { sms: 600, email: 400 } },
+  lengths: {
+    sms: { limit: 160, recipients: 600, too_long: 0, longest: '' },
+    sms_parts: 0,
+    subject: { limit: 80, recipients: 400, too_long: 0, longest: '' },
+  },
+  ...changes,
 })
 
 export const reply = (status: number, body: unknown, headers = {}) =>

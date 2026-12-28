@@ -74,6 +74,11 @@ const leftOut = computed(() =>
 )
 
 const channelNames = { sms: 'SMS', email: 'Email' }
+const channelsSourceNames = {
+  brief: 'From the brief',
+  default: 'Default, because the brief doesn’t ask for SMS or email',
+  marketer: 'Chosen by you',
+}
 const sourceNames = { mock: 'Mock AI', claude: 'Claude' }
 
 watch(() => props.id, load, { immediate: true })
@@ -104,11 +109,7 @@ onUnmounted(() => requests.abort())
           <dt>Channels</dt>
           <dd data-test="channels">
             {{ campaign.channels.map((channel) => channelNames[channel]).join(' and ') }}
-            <span class="note">{{
-              campaign.channels_from_brief
-                ? 'From the brief'
-                : 'Default, because the brief doesn’t ask for SMS or email'
-            }}</span>
+            <span class="note">{{ channelsSourceNames[campaign.channels_source] }}</span>
           </dd>
         </div>
         <div>

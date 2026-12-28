@@ -95,6 +95,8 @@ Decided before building step 4.
 - **Text is streamed over a normal POST request, not `EventSource`.** `EventSource` only sends GET, which our protection against other websites doesn't cover. It also reconnects by itself, which could start a second AI call. The dashboard only reads data, so it still uses it.
 - **Edits are saved with a button.** Autosave needs no click, but sends many requests and makes it unclear which version is saved. The page warns about unsaved changes.
 - **Texts over the limit can be saved, but not approved.** Blocking the save would lose work that is almost finished.
+- **An AI text with a fixable problem is saved after the retry.** An SMS of 165 characters is shown with its problem and blocks approval. Throwing it away would also lose a good email that came with it. A broken answer still saves nothing.
+- **Problems are never stored.** They are worked out each time, because names and consent change and an old "fits" could be wrong.
 - **Our Go code counts the characters, not PostgreSQL.** The database returns the different first names in the audience and how many people have each. Counting in SQL sends less data, but it could count some characters differently from what is sent.
 - **Any web or email address a phone could make clickable counts as a link.** That includes "evil.com" without "https", and also "başladı.Hemen" and "👉shop.com". Those only miss a space, and the message says how to fix it. Phone numbers are not checked, so a wrong one can only be caught by the marketer.
 - **`{{first_name}}` is the only variable.** The case asks for variables like it, and each new one can be missing or too long for some users. Others can be added to the list later.

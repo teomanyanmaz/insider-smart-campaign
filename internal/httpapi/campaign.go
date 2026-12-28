@@ -11,12 +11,13 @@ import (
 	"time"
 
 	"insider-campaign/internal/campaign"
+	"insider-campaign/internal/content"
 	"insider-campaign/internal/store"
 )
 
-// maxCampaignBody leaves room for a brief that is too long, so that the
-// marketer reads "too long" and not a technical error.
-const maxCampaignBody = 64 << 10
+// maxCampaignBody leaves room for texts that are too long, so that the marketer
+// reads "too long" and not a technical error.
+const maxCampaignBody = 128 << 10
 
 // Drafter turns a brief into a saved draft. Tests replace it.
 type Drafter interface {
@@ -25,8 +26,10 @@ type Drafter interface {
 
 // CampaignStore reads and changes saved campaigns. Tests replace it.
 type CampaignStore interface {
-	OpenCampaign(ctx context.Context, id int64) (campaign.Draft, store.Audience, error)
+	OpenCampaign(ctx context.Context, id int64) (campaign.Draft, store.MeasuredAudience, error)
 	SetIgnored(ctx context.Context, id int64, index int32, ignored bool) (campaign.Draft, error)
+	SaveTexts(ctx context.Context, id int64, version int32, texts content.Texts) (campaign.Draft, error)
+	SetChannels(ctx context.Context, id int64, version int32, channels []campaign.Channel) (campaign.Draft, error)
 }
 
 // Campaigns is what the campaign routes need.
@@ -36,17 +39,36 @@ type Campaigns struct {
 }
 
 type campaignResponse struct {
-	ID                int64              `json:"id"`
-	Brief             string             `json:"brief"`
-	AsOf              time.Time          `json:"as_of"`
-	Description       []string           `json:"description"`
-	Channels          []campaign.Channel `json:"channels"`
-	ChannelsFromBrief bool               `json:"channels_from_brief"`
-	Unsupported       []itemResponse     `json:"unsupported"`
-	AISource          campaign.Source    `json:"ai_source"`
-	Status            campaign.Status    `json:"status"`
-	Version           int                `json:"version"`
-	CreatedAt         time.Time          `json:"created_at"`
+	ID             int64                   `json:"id"`
+	Brief          string                  `json:"brief"`
+	AsOf           time.Time               `json:"as_of"`
+	Description    []string                `json:"description"`
+	Channels       []campaign.Channel      `json:"channels"`
+	ChannelsSource campaign.ChannelsSource `json:"channels_source"`
+	Unsupported    []itemResponse          `json:"unsupported"`
+	AISource       campaign.Source         `json:"ai_source"`
+	Status         campaign.Status         `json:"status"`
+	Version        int                     `json:"version"`
+	CreatedAt      time.Time               `json:"created_at"`
+	Texts          textsResponse           `json:"texts"`
+	Problems       []problemResponse       `json:"problems"`
+}
+
+type textsResponse struct {
+	SMS      string        `json:"sms"`
+	Email    emailResponse `json:"email"`
+	Fallback string        `json:"first_name_fallback"`
+}
+
+type emailResponse struct {
+	Subject string `json:"subject"`
+	Body    string `json:"body"`
+}
+
+type problemResponse struct {
+	Field   content.Field `json:"field"`
+	Message string        `json:"message"`
+	Warning bool          `json:"warning"`
 }
 
 type unsupportedResponse struct {
@@ -63,6 +85,20 @@ type itemResponse struct {
 type openedCampaign struct {
 	campaignResponse
 	Audience campaignAudience `json:"audience"`
+	Lengths  lengthsResponse  `json:"lengths"`
+}
+
+type lengthsResponse struct {
+	SMS      lengthResponse `json:"sms"`
+	SMSParts int            `json:"sms_parts"`
+	Subject  lengthResponse `json:"subject"`
+}
+
+type lengthResponse struct {
+	Limit      int    `json:"limit"`
+	Recipients int    `json:"recipients"`
+	TooLong    int    `json:"too_long"`
+	Longest    string `json:"longest"`
 }
 
 type campaignAudience struct {
@@ -85,18 +121,24 @@ func newCampaignResponse(d campaign.Draft) campaignResponse {
 	for i, item := range d.Unsupported {
 		items[i] = itemResponse{describeUnsupported(item.Unsupported), item.Ignored}
 	}
+	problems := []problemResponse{}
+	for _, problem := range d.Problems() {
+		problems = append(problems, problemResponse(problem))
+	}
 	return campaignResponse{
-		ID:                d.ID,
-		Brief:             d.Brief,
-		AsOf:              d.AsOf,
-		Description:       d.Rule.Describe(d.AsOf),
-		Channels:          d.Channels,
-		ChannelsFromBrief: d.ChannelsFromBrief,
-		Unsupported:       items,
-		AISource:          d.Source,
-		Status:            d.Status,
-		Version:           d.Version,
-		CreatedAt:         d.CreatedAt,
+		ID:             d.ID,
+		Brief:          d.Brief,
+		AsOf:           d.AsOf,
+		Description:    d.Rule.Describe(d.AsOf),
+		Channels:       d.Channels,
+		ChannelsSource: d.ChannelsSource,
+		Unsupported:    items,
+		AISource:       d.Source,
+		Status:         d.Status,
+		Version:        d.Version,
+		CreatedAt:      d.CreatedAt,
+		Texts:          textsResponse{d.Texts.SMS, emailResponse(d.Texts.Email), d.Texts.Fallback},
+		Problems:       problems,
 	}
 }
 
@@ -133,7 +175,78 @@ func handleOpenCampaign(campaigns CampaignStore) http.HandlerFunc {
 			TotalUsers:   audience.TotalUsers,
 			MatchedUsers: audience.MatchedUsers,
 			Recipients:   recipients{SMS: audience.SMS, Email: audience.Email},
+		}, lengthsResponse{
+			SMS:      lengthResponse(audience.SMSLength),
+			SMSParts: audience.SMSParts,
+			Subject:  lengthResponse(audience.SubjectLength),
 		}})
+	}
+}
+
+func handleSaveTexts(campaigns CampaignStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			writeCampaignError(w, r, campaign.ErrNotFound)
+			return
+		}
+		// A missing text must not count as an emptied one.
+		var input struct {
+			Version int32 `json:"version"`
+			Texts   struct {
+				SMS   *string `json:"sms"`
+				Email struct {
+					Subject *string `json:"subject"`
+					Body    *string `json:"body"`
+				} `json:"email"`
+				Fallback *string `json:"first_name_fallback"`
+			} `json:"texts"`
+		}
+		if !readJSON(w, r, &input) {
+			return
+		}
+		texts := input.Texts
+		if input.Version < 1 || texts.SMS == nil || texts.Email.Subject == nil || texts.Email.Body == nil || texts.Fallback == nil {
+			writeError(w, http.StatusBadRequest, "the request is not valid")
+			return
+		}
+		draft, err := campaigns.SaveTexts(r.Context(), id, input.Version, content.Texts{
+			SMS:      *texts.SMS,
+			Email:    content.Email{Subject: *texts.Email.Subject, Body: *texts.Email.Body},
+			Fallback: *texts.Fallback,
+		})
+		if err != nil {
+			writeCampaignError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, newCampaignResponse(draft))
+	}
+}
+
+func handleSetChannels(campaigns CampaignStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			writeCampaignError(w, r, campaign.ErrNotFound)
+			return
+		}
+		var input struct {
+			Version  int32              `json:"version"`
+			Channels []campaign.Channel `json:"channels"`
+		}
+		if !readJSON(w, r, &input) {
+			return
+		}
+		if input.Version < 1 || input.Channels == nil {
+			writeError(w, http.StatusBadRequest, "the request is not valid")
+			return
+		}
+		draft, err := campaigns.SetChannels(r.Context(), id, input.Version, input.Channels)
+		if err != nil {
+			writeCampaignError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, newCampaignResponse(draft))
 	}
 }
 
@@ -207,6 +320,15 @@ func writeCampaignError(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	case errors.Is(err, campaign.ErrNotFound):
 		writeError(w, http.StatusNotFound, campaign.ErrNotFound.Error())
+		return
+	case errors.Is(err, campaign.ErrChanged):
+		writeError(w, http.StatusConflict, campaign.ErrChanged.Error())
+		return
+	case errors.Is(err, campaign.ErrInvalidChannels):
+		writeError(w, http.StatusUnprocessableEntity, campaign.ErrInvalidChannels.Error())
+		return
+	case errors.Is(err, content.ErrTextTooLong):
+		writeError(w, http.StatusUnprocessableEntity, content.ErrTextTooLong.Error())
 		return
 	}
 

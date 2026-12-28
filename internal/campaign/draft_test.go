@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"insider-campaign/internal/content"
 )
 
 // fakeStore keeps drafts in memory. The database one is tested in internal/store.
@@ -65,21 +67,76 @@ func TestCreateSavesTheDraft(t *testing.T) {
 
 func TestChannelDefault(t *testing.T) {
 	tests := []struct {
-		named     string
-		channels  []Channel
-		fromBrief bool
+		named    string
+		channels []Channel
+		source   ChannelsSource
 	}{
-		{``, []Channel{ChannelEmail}, false},
-		{`"email"`, []Channel{ChannelEmail}, true},
-		{`"sms"`, []Channel{ChannelSMS}, true},
-		{`"sms", "email"`, []Channel{ChannelSMS, ChannelEmail}, true},
+		{``, []Channel{ChannelEmail}, ChannelsDefault},
+		{`"email"`, []Channel{ChannelEmail}, ChannelsFromBrief},
+		{`"sms"`, []Channel{ChannelSMS}, ChannelsFromBrief},
+		{`"sms", "email"`, []Channel{ChannelSMS, ChannelEmail}, ChannelsFromBrief},
 	}
 	for _, tt := range tests {
 		ai := &fakeAI{answers: []string{answer(izmir, tt.named, ``)}}
 		got, err := NewDrafter(ai, SourceMock, &fakeStore{}).Create(t.Context(), brief)
-		if err != nil || !slices.Equal(got.Channels, tt.channels) || got.ChannelsFromBrief != tt.fromBrief {
-			t.Errorf("brief names [%s]: got %q, from the brief %v, %v; want %q, %v",
-				tt.named, got.Channels, got.ChannelsFromBrief, err, tt.channels, tt.fromBrief)
+		if err != nil || !slices.Equal(got.Channels, tt.channels) || got.ChannelsSource != tt.source {
+			t.Errorf("brief names [%s]: got %q, source %q, %v; want %q, %q",
+				tt.named, got.Channels, got.ChannelsSource, err, tt.channels, tt.source)
+		}
+	}
+}
+
+func TestOrderChannels(t *testing.T) {
+	const sms, email = ChannelSMS, ChannelEmail
+	for _, tt := range []struct{ chosen, want []Channel }{
+		{[]Channel{sms}, []Channel{sms}},
+		{[]Channel{email}, []Channel{email}},
+		{[]Channel{sms, email}, []Channel{sms, email}},
+		{[]Channel{email, sms}, []Channel{sms, email}},
+		{nil, nil},
+		{[]Channel{}, nil},
+		{[]Channel{"whatsapp"}, nil},
+		{[]Channel{sms, "whatsapp"}, nil},
+		{[]Channel{"SMS"}, nil},
+		{[]Channel{sms, sms}, nil},
+		{[]Channel{sms, email, sms}, nil},
+	} {
+		got, err := OrderChannels(tt.chosen)
+		if !slices.Equal(got, tt.want) || errors.Is(err, ErrInvalidChannels) != (tt.want == nil) {
+			t.Errorf("%q: got %q, %v, want %q", tt.chosen, got, err, tt.want)
+		}
+	}
+}
+
+func TestProblemsOfADraft(t *testing.T) {
+	const sms, email = ChannelSMS, ChannelEmail
+	written := content.Texts{SMS: "Merhaba", Email: content.Email{Subject: "Konu", Body: "Metin"}}
+	for _, tt := range []struct {
+		name     string
+		channels []Channel
+		texts    content.Texts
+		want     []content.Field
+	}{
+		{"both written", []Channel{sms, email}, written, nil},
+		{"nothing written", []Channel{sms, email}, content.Texts{}, []content.Field{content.FieldSMS, content.FieldBody}},
+		{"only the selected channel counts", []Channel{sms}, content.Texts{SMS: "Merhaba"}, nil},
+		{"the selected one is missing", []Channel{email}, content.Texts{SMS: "Merhaba"}, []content.Field{content.FieldBody}},
+		{"half an email is reported once", []Channel{email}, content.Texts{Email: content.Email{Body: "Metin"}}, []content.Field{content.FieldSubject}},
+		{"a new link", []Channel{sms}, content.Texts{SMS: "Bak: evil.com"}, []content.Field{content.FieldSMS}},
+		{"a new link in an SMS that isn't sent", []Channel{email}, content.Texts{SMS: "Bak: evil.com", Email: written.Email}, nil},
+		{"half an email that isn't sent", []Channel{sms}, content.Texts{SMS: "Merhaba", Email: content.Email{Body: "Metin"}}, nil},
+		{"a name only in an email that isn't sent", []Channel{sms}, content.Texts{SMS: "Merhaba", Email: content.Email{Subject: "Konu", Body: content.Variable}}, nil},
+	} {
+		draft := Draft{NewDraft: NewDraft{Brief: brief, Channels: tt.channels}, Texts: tt.texts}
+		var got []content.Field
+		for _, problem := range draft.Problems() {
+			got = append(got, problem.Field)
+			if problem.Warning || problem.Message == "" {
+				t.Errorf("%s: %+v should block and explain itself", tt.name, problem)
+			}
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: got problems in %q, want %q", tt.name, got, tt.want)
 		}
 	}
 }

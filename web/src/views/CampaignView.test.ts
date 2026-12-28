@@ -25,10 +25,13 @@ test('shows the draft', async () => {
   expect(page.find('[data-test=left-out]').exists()).toBe(false)
 })
 
-test('says when the channels come from the brief', async () => {
-  stubServer(() => reply(200, opened({ channels: ['sms', 'email'], channels_from_brief: true })))
+test.each([
+  ['brief', /^SMS and Email\s*From the brief$/],
+  ['marketer', /^SMS and Email\s*Chosen by you$/],
+])('says when the channels come from the %s', async (channels_source, label) => {
+  stubServer(() => reply(200, opened({ channels: ['sms', 'email'], channels_source })))
   const page = await visit('/campaigns/7')
-  expect(page.get('[data-test=channels]').text()).toMatch(/^SMS and Email\s*From the brief$/)
+  expect(page.get('[data-test=channels]').text()).toMatch(label)
 })
 
 test('shows the brief and its unsupported words as plain text', async () => {
@@ -169,6 +172,12 @@ test.each([
     'This draft can no longer be used.', [retry, createNew]],
   ['an error page', async () => new Response('<html>', { status: 502 }), 'could not open the campaign', [retry]],
   ['missing counts', async () => reply(200, draft()), 'could not open the campaign', [retry]],
+  ['an unknown channel source', async () => reply(200, opened({ channels_source: 'ai' })), 'could not open the campaign', [retry]],
+  ['a missing text', async () => reply(200, opened({ texts: { sms: '', first_name_fallback: '' } })),
+    'could not open the campaign', [retry]],
+  ['a problem in an unknown field', async () => reply(200, opened({ problems: [{ field: 'push', message: '', warning: false }] })),
+    'could not open the campaign', [retry]],
+  ['missing lengths', async () => reply(200, opened({ lengths: { sms_parts: 0 } })), 'could not open the campaign', [retry]],
   ['no connection', async () => { throw new TypeError('network error') }, 'Could not reach the server', [retry]],
 ])('explains %s and what to do next', async (_, failure, message, next) => {
   stubServer(failure)

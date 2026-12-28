@@ -28,7 +28,8 @@ func newDraft(t *testing.T, rule string) campaign.NewDraft {
 			{Unsupported: campaign.Unsupported{Text: "kadın", Reason: campaign.ReasonUnknownField}},
 			{Unsupported: campaign.Unsupported{Text: `"quoted" \ '`, Reason: campaign.ReasonTiming}},
 		},
-		Source: campaign.SourceMock,
+		ChannelsSource: campaign.ChannelsDefault,
+		Source:         campaign.SourceMock,
 	}
 }
 
@@ -52,7 +53,7 @@ func ignoredItems(d campaign.Draft) []bool {
 func TestSavedDraftIsReadBackUnchanged(t *testing.T) {
 	db := New(testdb.Pool(t))
 	both := newDraft(t, rule("order_count", "gte", "2"))
-	both.Channels, both.ChannelsFromBrief = []campaign.Channel{campaign.ChannelSMS, campaign.ChannelEmail}, true
+	both.Channels, both.ChannelsSource = []campaign.Channel{campaign.ChannelSMS, campaign.ChannelEmail}, campaign.ChannelsFromBrief
 	both.Unsupported, both.Source = nil, campaign.SourceClaude
 
 	for _, want := range []campaign.NewDraft{newDraft(t, during("purchased", "last_month")), both} {
@@ -105,7 +106,7 @@ func TestDraftOpenedLongAfterItsDate(t *testing.T) {
 			t.Fatalf("as_of = %v, %v, want %v", audience.AsOf, err, draftDate)
 		}
 		audience.AsOf = time.Time{}
-		return audience
+		return audience.Audience
 	}
 	if got, want := open(), (Audience{TotalUsers: 4, MatchedUsers: 2, SMS: 2, Email: 1}); got != want {
 		t.Errorf("got %+v, want %+v", got, want)
@@ -226,6 +227,7 @@ func TestSaveDraftRefusesInvalidDrafts(t *testing.T) {
 		"no channel":      func(d *campaign.NewDraft) { d.Channels = []campaign.Channel{} },
 		"unknown channel": func(d *campaign.NewDraft) { d.Channels = []campaign.Channel{"whatsapp"} },
 		"unknown AI":      func(d *campaign.NewDraft) { d.Source = "other" },
+		"unknown source":  func(d *campaign.NewDraft) { d.ChannelsSource = "" },
 	} {
 		draft := newDraft(t, rule("all_users", "is", "true"))
 		change(&draft)

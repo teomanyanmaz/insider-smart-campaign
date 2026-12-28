@@ -10,12 +10,14 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"insider-campaign/internal/campaign"
+	"insider-campaign/internal/content"
 	"insider-campaign/internal/segment"
 )
 
 const (
 	campaignTimeout = 5 * time.Second
-	campaignColumns = `id, brief, as_of, rule, channels, channels_from_brief, unsupported, ai_source, status, version, created_at`
+	campaignColumns = `id, brief, as_of, rule, channels, channels_source, unsupported, ai_source, status, version, created_at,
+	sms_text, email_subject, email_body, first_name_fallback`
 )
 
 // storedItem is the JSON of an unsupported part of the brief.
@@ -54,30 +56,43 @@ func (s *Store) SaveDraft(ctx context.Context, draft campaign.NewDraft) (campaig
 	ctx, cancel := context.WithTimeout(ctx, campaignTimeout)
 	defer cancel()
 	saved, err := scanCampaign(s.pool.QueryRow(ctx, `
-INSERT INTO campaigns (brief, as_of, rule, channels, channels_from_brief, unsupported, ai_source)
+INSERT INTO campaigns (brief, as_of, rule, channels, channels_source, unsupported, ai_source)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING `+campaignColumns,
-		draft.Brief, draft.AsOf, rule, draft.Channels, draft.ChannelsFromBrief, unsupported, draft.Source))
+		draft.Brief, draft.AsOf, rule, draft.Channels, draft.ChannelsSource, unsupported, draft.Source))
 	if err != nil {
 		return campaign.Draft{}, fmt.Errorf("save draft: %w", err)
 	}
 	return saved, nil
 }
 
+// MeasuredAudience is an audience and how long the texts get for the people in it.
+type MeasuredAudience struct {
+	Audience
+	SMSLength, SubjectLength content.Length
+	SMSParts                 int // The most parts anyone gets.
+}
+
 // OpenCampaign returns a campaign and its audience, with the dates of the
-// campaign and the consent of today.
-func (s *Store) OpenCampaign(ctx context.Context, id int64) (campaign.Draft, Audience, error) {
-	ctx, cancel := context.WithTimeout(ctx, campaignTimeout+s.audienceTimeout)
+// campaign and the names and consent of today.
+func (s *Store) OpenCampaign(ctx context.Context, id int64) (campaign.Draft, MeasuredAudience, error) {
+	ctx, cancel := context.WithTimeout(ctx, campaignTimeout+2*s.audienceTimeout)
 	defer cancel()
 	draft, err := scanCampaign(s.pool.QueryRow(ctx, "SELECT "+campaignColumns+" FROM campaigns WHERE id = $1", id))
 	if err != nil {
-		return campaign.Draft{}, Audience{}, fmt.Errorf("read campaign %d: %w", id, err)
+		return campaign.Draft{}, MeasuredAudience{}, fmt.Errorf("read campaign %d: %w", id, err)
 	}
 	audience, err := s.CountAudience(ctx, draft.Rule, draft.AsOf)
 	if err != nil {
-		return campaign.Draft{}, Audience{}, fmt.Errorf("campaign %d: %w", id, err)
+		return campaign.Draft{}, MeasuredAudience{}, fmt.Errorf("campaign %d: %w", id, err)
 	}
-	return draft, audience, nil
+	names, err := s.RecipientNames(ctx, draft.Rule, draft.AsOf)
+	if err != nil {
+		return campaign.Draft{}, MeasuredAudience{}, fmt.Errorf("campaign %d: %w", id, err)
+	}
+	measured := MeasuredAudience{Audience: audience, SMSParts: draft.Texts.MostSMSParts(names)}
+	measured.SMSLength, measured.SubjectLength = draft.Texts.Measure(names)
+	return draft, measured, nil
 }
 
 // SetIgnored saves whether the campaign goes on without an unsupported part of
@@ -98,13 +113,69 @@ RETURNING `+campaignColumns, id, index, ignored))
 	return draft, nil
 }
 
+// SaveTexts replaces the texts of a draft. It returns campaign.ErrChanged when
+// the draft is no longer at the version the marketer was editing.
+func (s *Store) SaveTexts(ctx context.Context, id int64, version int32, texts content.Texts) (campaign.Draft, error) {
+	texts, err := texts.Clean()
+	if err != nil {
+		return campaign.Draft{}, fmt.Errorf("save texts: %w", err)
+	}
+	return s.updateVersion(ctx, `
+UPDATE campaigns
+SET sms_text = $3, email_subject = $4, email_body = $5, first_name_fallback = $6,
+    version = version + CASE WHEN (sms_text, email_subject, email_body, first_name_fallback) = ($3, $4, $5, $6) THEN 0 ELSE 1 END
+WHERE id = $1 AND (version = $2 OR (sms_text, email_subject, email_body, first_name_fallback) = ($3, $4, $5, $6))
+RETURNING `+campaignColumns, id, version, texts.SMS, texts.Email.Subject, texts.Email.Body, texts.Fallback)
+}
+
+// SetChannels saves which channels the marketer chose, like SaveTexts. Choosing
+// what is already selected doesn't make it the marketer's choice.
+func (s *Store) SetChannels(ctx context.Context, id int64, version int32, chosen []campaign.Channel) (campaign.Draft, error) {
+	channels, err := campaign.OrderChannels(chosen)
+	if err != nil {
+		return campaign.Draft{}, err
+	}
+	// The AI may have named the same channels in another order.
+	const same = `(channels @> $3::text[] AND channels <@ $3::text[])`
+	return s.updateVersion(ctx, `
+UPDATE campaigns
+SET channels = CASE WHEN `+same+` THEN channels ELSE $3::text[] END,
+    channels_source = CASE WHEN `+same+` THEN channels_source ELSE $4 END,
+    version = version + CASE WHEN `+same+` THEN 0 ELSE 1 END
+WHERE id = $1 AND (version = $2 OR `+same+`)
+RETURNING `+campaignColumns, id, version, channels, campaign.ChannelsMarketer)
+}
+
+// updateVersion runs an update that only matches the version the marketer saw,
+// or a campaign that already has the new values. So a request whose answer got
+// lost can be repeated.
+func (s *Store) updateVersion(ctx context.Context, update string, id int64, version int32, values ...any) (campaign.Draft, error) {
+	ctx, cancel := context.WithTimeout(ctx, campaignTimeout)
+	defer cancel()
+	draft, err := scanCampaign(s.pool.QueryRow(ctx, update, append([]any{id, version}, values...)...))
+	if errors.Is(err, campaign.ErrNotFound) {
+		var exists bool
+		checkErr := s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT FROM campaigns WHERE id = $1)", id).Scan(&exists)
+		if checkErr != nil {
+			err = checkErr
+		} else if exists {
+			err = campaign.ErrChanged
+		}
+	}
+	if err != nil {
+		return campaign.Draft{}, fmt.Errorf("change campaign %d: %w", id, err)
+	}
+	return draft, nil
+}
+
 // scanCampaign checks stored AI output again, because the rows or the allowed
 // fields may have changed since it was saved.
 func scanCampaign(row pgx.Row) (campaign.Draft, error) {
 	var d campaign.Draft
 	var rule, unsupported []byte
-	err := row.Scan(&d.ID, &d.Brief, &d.AsOf, &rule, &d.Channels, &d.ChannelsFromBrief, &unsupported,
-		&d.Source, &d.Status, &d.Version, &d.CreatedAt)
+	err := row.Scan(&d.ID, &d.Brief, &d.AsOf, &rule, &d.Channels, &d.ChannelsSource, &unsupported,
+		&d.Source, &d.Status, &d.Version, &d.CreatedAt,
+		&d.Texts.SMS, &d.Texts.Email.Subject, &d.Texts.Email.Body, &d.Texts.Fallback)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return campaign.Draft{}, campaign.ErrNotFound
 	}

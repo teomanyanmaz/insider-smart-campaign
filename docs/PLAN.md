@@ -159,6 +159,7 @@ Each step is a thin slice through database, backend and UI. It ends with somethi
 
 **4. Content**. *See: SMS and email text streaming in, then edit it.*
 - Text checks: variables, links, percentages and lengths, including the replacement text for users without a first name
+- Saving texts and the channel choice, with their problems and lengths
 - Writing the texts with the mock AI, streamed to the page
 - Preview and edit page, with length and SMS part warnings and the channel choice
 
@@ -379,7 +380,7 @@ Built in five parts, each reviewed and committed separately, with its tests.
 - Final check: run the case example in the browser and compare it right away with the same rule on `/audience`. The counts drift apart later, because `/audience` counts from now and the campaign from its `as_of`.
 
 ## Step 4 details
-Built in three parts, each reviewed and committed separately, with its tests.
+Built in four parts (1, 2a, 2b and 3), each reviewed and committed separately, with its tests.
 
 **Done when:** the example brief makes both texts appear bit by bit, they can be edited, an SMS over 160 characters shows a warning, and all tests pass without an API key.
 
@@ -395,21 +396,27 @@ Built in three parts, each reviewed and committed separately, with its tests.
 - Go and the browser count characters the same way, also for emoji.
 - SMS parts are shown as a note. Letters such as "ş" and "ğ" lower a single part from 160 to 70 characters, so a valid SMS can cost 3 parts.
 
-**2. Writing and streaming**
+**2. Saving (2a), then writing and streaming (2b)**
 
 | Request | Result |
 |---|---|
 | `POST /api/campaigns/{id}/content` with `{channels}` | Writes the texts of those channels and streams them. 404 for an unknown campaign, 409 if a text already exists or is being written, 429 over the cap |
-| `PUT /api/campaigns/{id}/content` with the texts and `version` | Saves the marketer's edits and returns the problems found. 409 if the draft changed in the meantime |
-| `PUT /api/campaigns/{id}/channels` with `{channels}` and `version` | Saves the channel choice. At least one is required |
+| `PUT /api/campaigns/{id}/content` with the texts and `version` | Saves the marketer's edits and returns the draft with its problems. 409 if the draft changed in the meantime |
+| `PUT /api/campaigns/{id}/channels` with `{channels}` and `version` | Saves the channel choice. At least one is required. 409 like above |
 
+- Opening a draft also returns its problems and how long the SMS and the subject get with real names. Both are worked out each time and never stored, because names and consent change.
+- Saving returns the problems but no lengths, so that a slow audience query can't make a saved text look failed. The page opens the draft again to get them.
+- Sending the same change again after a lost connection is safe and doesn't give 409.
+- The page shows whether the channels came from the brief, the default or the marketer.
 - The stream uses the SSE format but not the browser's `EventSource`, which only sends GET and reconnects by itself.
 - JSON is read as it arrives, also when a piece ends in the middle of a letter or an escape code. Streamed text is provisional: only the complete, checked answer is saved.
-- An invalid answer gets one retry, and the page clears the first text. If that fails too, nothing is saved.
+- An invalid answer gets one retry, and the page clears the first text. If the second answer is broken too, such as invalid JSON or a missing text, nothing is saved. If it only has a problem the marketer can fix, such as an SMS over the limit, it is saved with that problem.
+- Reading an answer stops at 64 KB, and writing can take 60 seconds in total, including the retry.
 - If the browser disconnects, the AI call stops and nothing is saved.
-- An existing text is never overwritten by the AI. There is no "Write again".
+- An existing text is never overwritten by the AI, not even one that was saved in another tab while it was writing. There is no "Write again", but emptying a text brings the button back.
+- A text added later keeps the replacement text the campaign already has, and the result is checked again as a whole.
 - Texts have their own cap, also 10 per minute and 2 at a time.
-- The mock fills simple Turkish and English templates, chosen by the brief's language and the saved rule, and copies the percentage from the brief. It doesn't read other phrases.
+- The mock fills simple Turkish and English templates, chosen by the brief's language and the saved rule, and copies a percentage from the brief if it belongs to a discount. It doesn't read other phrases.
 
 **3. Page**
 - Writing starts by itself right after a draft is created. After a failure or an interruption, and for drafts from step 3, a button writes the missing texts. The marketer can also type them.
@@ -418,6 +425,7 @@ Built in three parts, each reviewed and committed separately, with its tests.
 - The fields are read-only while text streams in. Unsaved edits must be saved before the AI writes another text.
 - After that: a live character counter, a preview with a real name, the warnings, and a Save button that warns about unsaved changes. Nothing is saved automatically.
 - A selected channel without a text shows a warning.
+- The editor saves with the version its texts were loaded from. "Continue without this" and other changes on the page also return a newer version, and using that one could overwrite edits from another tab.
 - Tests: pieces arriving bit by bit, leaving the page, failure and retry, two tabs, a stale save, both limits, adding and removing a channel, and unsaved changes.
 - Final check: run the example brief in the browser, watch both texts appear, edit them and go over 160 characters.
 
