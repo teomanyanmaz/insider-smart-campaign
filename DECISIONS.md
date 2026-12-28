@@ -108,7 +108,7 @@ Decided before building step 4.
 - **The text of a channel that isn't selected stays visible.** It is marked as "kept but not sent". Hiding it would be tidier, but in the case example nobody would notice that an SMS was written too.
 - **The live counter and the preview use the longest text the server measured.** It holds a real name from the audience. The exact number of people over the limit comes from the server after saving, because the browser doesn't get all the names.
 - **`{{first_name}}` is the only variable.** The case asks for variables like it, and each new one can be missing or too long for some users. Others can be added to the list later.
-- **Editing the audience comes after step 7.** This covers changing the rule and building it by hand. The flow from brief to sending works without it, so that comes first. Until then, a brief without an audience has to be reworded.
+- **Editing the audience comes after step 5.** This covers changing the rule and building it by hand. The flow from brief to sending works without it, and the case asks for reliability and evals but not for this. Until then, a brief without an audience has to be reworded.
 
 ## Approval
 Decided before building step 6.
@@ -118,6 +118,8 @@ Decided before building step 6.
 - **Approval compares the people, not only their number.** One person can leave the audience while another joins, and the count stays the same. The trade-off is that a small change between looking and clicking means looking again.
 - **The page never shows an old check.** After every change it asks the backend again, and shows nothing until the answer is there. Keeping the old one on screen would be calmer, but could say that nothing blocks when something does.
 - **Approving twice is safe, but only for the same version.** A lost answer can be repeated. A tab with older texts gets an error instead, because it would seem that those texts were approved.
+- **A new warning stops the approval once.** If the same brief was approved in another tab, a page that is already open doesn't show it. The first click then updates the page, and the second one approves. It costs a click, but without it the warning could be missed.
+- **Messages are saved completely at approval.** Address, name and text are fixed, so nothing can change what was approved. Filling in the text when sending would save space, but a changed name could then make an SMS too long.
 - **An approved campaign can't be changed, not even by the AI.** The database refuses every save, so it doesn't depend on the page. Edits that came too late stay on screen, so that they can be copied.
 - **A message is never sent to an old address.** The address is saved at approval, and someone who changed it since is skipped. Sending to the new one would change what was approved, and the old one may belong to someone else.
 - **"Approved recently" means the same brief within 7 days.** Comparing the recipients would also find edited briefs, but is more work for a warning that doesn't block.

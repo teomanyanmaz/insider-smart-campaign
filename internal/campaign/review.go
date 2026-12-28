@@ -97,6 +97,8 @@ func (r Reach) fingerprint(channels []Channel) string {
 // Review is what the marketer has to know before approving. The approval makes
 // the same review again, so the page and the approval can't disagree.
 type Review struct {
+	// Fingerprint changes with the people, the infos and Broad. So an approval
+	// can't miss a warning that came up after the page was opened.
 	Fingerprint string
 	SMS, Email  int // Messages, so 0 for a channel that isn't selected.
 	// Broad means that the marketer must type the number of messages.
@@ -128,7 +130,7 @@ var fieldNames = map[content.Field]string{
 // Review checks a draft. sameBrief is another campaign with this brief that was
 // approved recently, or 0.
 func (d Draft) Review(reach Reach, sameBrief int64) Review {
-	review := Review{Fingerprint: reach.fingerprint(d.Channels)}
+	var review Review
 	block := func(format string, args ...any) {
 		review.Blockers = append(review.Blockers, fmt.Sprintf(format, args...))
 	}
@@ -201,5 +203,7 @@ func (d Draft) Review(reach Reach, sameBrief int64) Review {
 	if sameBrief != 0 {
 		review.Infos = append(review.Infos, Info{"The same brief was already approved in the last 7 days.", sameBrief})
 	}
+	shown := sha256.Sum256(fmt.Appendf(nil, "%s %t %#v", reach.fingerprint(d.Channels), review.Broad, review.Infos))
+	review.Fingerprint = hex.EncodeToString(shown[:])
 	return review
 }

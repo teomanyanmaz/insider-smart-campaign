@@ -26,6 +26,8 @@ import (
 type fakeCampaigns struct {
 	draft    campaign.Draft
 	audience store.MeasuredAudience
+	messages []store.SavedMessage
+	more     bool
 	err      error
 	calls    []string
 }
@@ -58,6 +60,20 @@ func (f *fakeCampaigns) SaveTexts(_ context.Context, id int64, version int32, te
 func (f *fakeCampaigns) SetChannels(_ context.Context, id int64, version int32, channels []campaign.Channel) (campaign.Draft, error) {
 	f.calls = append(f.calls, fmt.Sprintf("channels %d v%d %q", id, version, channels))
 	return f.draft, f.err
+}
+
+func (f *fakeCampaigns) Approve(_ context.Context, id int64, a campaign.Approval) (campaign.Draft, store.MeasuredAudience, error) {
+	confirmed := "nothing"
+	if a.Confirmed != nil {
+		confirmed = fmt.Sprint(*a.Confirmed)
+	}
+	f.calls = append(f.calls, fmt.Sprintf("approve %d v%d %s, typed %s", id, a.Version, a.Fingerprint, confirmed))
+	return f.draft, f.audience, f.err
+}
+
+func (f *fakeCampaigns) Messages(_ context.Context, id int64, after string) ([]store.SavedMessage, bool, error) {
+	f.calls = append(f.calls, fmt.Sprintf("messages %d after %q", id, after))
+	return f.messages, f.more, f.err
 }
 
 func sendTo(campaigns Campaigns, method, target, body string) *httptest.ResponseRecorder {

@@ -35,6 +35,8 @@ type CampaignStore interface {
 	SetIgnored(ctx context.Context, id int64, index int32, ignored bool) (campaign.Draft, error)
 	SaveTexts(ctx context.Context, id int64, version int32, texts content.Texts) (campaign.Draft, error)
 	SetChannels(ctx context.Context, id int64, version int32, channels []campaign.Channel) (campaign.Draft, error)
+	Approve(ctx context.Context, id int64, approval campaign.Approval) (campaign.Draft, store.MeasuredAudience, error)
+	Messages(ctx context.Context, id int64, after string) (messages []store.SavedMessage, more bool, err error)
 }
 
 // Campaigns is what the campaign routes need.
@@ -215,26 +217,30 @@ func handleOpenCampaign(campaigns CampaignStore) http.HandlerFunc {
 			writeCampaignError(w, r, err)
 			return
 		}
-		opened := openedCampaign{
-			campaignResponse: newCampaignResponse(draft),
-			Audience: campaignAudience{
-				TotalUsers:   audience.TotalUsers,
-				MatchedUsers: audience.MatchedUsers,
-				Recipients:   recipients{SMS: audience.SMS, Email: audience.Email},
-			},
-			Lengths: lengthsResponse{
-				SMS:      lengthResponse(audience.SMSLength),
-				SMSParts: audience.SMSParts,
-				Subject:  lengthResponse(audience.SubjectLength),
-			},
-		}
-		if audience.Review != nil {
-			opened.Review = newReviewResponse(*audience.Review)
-			// The review knows who gets which text, so a text that nobody gets has no problems.
-			opened.Problems = newProblemsResponse(audience.Review.Problems)
-		}
-		writeJSON(w, http.StatusOK, opened)
+		writeJSON(w, http.StatusOK, newOpenedCampaign(draft, audience))
 	}
+}
+
+func newOpenedCampaign(draft campaign.Draft, audience store.MeasuredAudience) openedCampaign {
+	opened := openedCampaign{
+		campaignResponse: newCampaignResponse(draft),
+		Audience: campaignAudience{
+			TotalUsers:   audience.TotalUsers,
+			MatchedUsers: audience.MatchedUsers,
+			Recipients:   recipients{SMS: audience.SMS, Email: audience.Email},
+		},
+		Lengths: lengthsResponse{
+			SMS:      lengthResponse(audience.SMSLength),
+			SMSParts: audience.SMSParts,
+			Subject:  lengthResponse(audience.SubjectLength),
+		},
+	}
+	if audience.Review != nil {
+		opened.Review = newReviewResponse(*audience.Review)
+		// The review knows who gets which text, so a text that nobody gets has no problems.
+		opened.Problems = newProblemsResponse(audience.Review.Problems)
+	}
+	return opened
 }
 
 func handleSaveTexts(campaigns CampaignStore) http.HandlerFunc {
@@ -362,6 +368,10 @@ func writeCampaignError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusUnprocessableEntity, noAudience{none.Error(), unsupported})
 		return
 	}
+	if blocked, ok := errors.AsType[*campaign.BlockedError](err); ok {
+		writeJSON(w, http.StatusUnprocessableEntity, blockedResponse{errorResponse{blocked.Error(), "blocked"}, blocked.Blockers})
+		return
+	}
 	if limited, ok := errors.AsType[*campaign.LimitError](err); ok {
 		// Rounded up, because retrying a moment too early fails again.
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(limited.RetryAfter.Seconds()))))
@@ -392,6 +402,8 @@ var clientErrors = []struct {
 	{campaign.ErrNotFound, http.StatusNotFound, ""},
 	{campaign.ErrChanged, http.StatusConflict, "changed"},
 	{campaign.ErrApproved, http.StatusConflict, "approved"},
+	{campaign.ErrReviewChanged, http.StatusConflict, "review_changed"},
+	{campaign.ErrNotConfirmed, http.StatusUnprocessableEntity, "confirm"},
 	{campaign.ErrWritten, http.StatusConflict, "written"},
 	{campaign.ErrWriting, http.StatusConflict, "writing"},
 }

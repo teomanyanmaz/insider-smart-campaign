@@ -39,7 +39,7 @@ func readTotals(t *testing.T, pool *pgxpool.Pool) totals {
 func emptyDatabase(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	pool := testdb.Pool(t)
-	if _, err := pool.Exec(t.Context(), "TRUNCATE users, cart_events, orders RESTART IDENTITY"); err != nil {
+	if _, err := pool.Exec(t.Context(), "TRUNCATE users, cart_events, orders, messages RESTART IDENTITY"); err != nil {
 		t.Fatal(err)
 	}
 	return pool

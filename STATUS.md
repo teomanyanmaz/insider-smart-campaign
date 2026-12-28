@@ -21,9 +21,9 @@ In this order. Step 5 was moved and keeps its number.
 
 - Step 6: Approval
 - Step 7: Sending and basic dashboard
-- Editing the audience (change the rule, or build it by hand)
 - Step 8: Reliability
 - Step 5: Claude and evals
+- Editing the audience (change the rule, or build it by hand)
 - Step 9: Finish
 
 ## Open decisions

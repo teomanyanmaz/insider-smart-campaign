@@ -39,7 +39,7 @@ Libraries: `pgx`, `goose`, `anthropic-sdk-go`, Prometheus client, and the standa
 - `users`: name, unique email, unique phone, city, consent per channel. Email, phone and first name can be missing
 - `cart_events`, `orders`: shopping history
 - `campaigns`: brief, channels, rule (JSON), `as_of` date, content, unsupported criteria, status, `version`, and at approval the time, total users and matched users
-- `messages`: one row per recipient and channel; this is also the queue. Holds a UUID, the address, rendered text, status, attempts, next attempt time and lease. `UNIQUE (campaign_id, user_id, channel)`
+- `messages`: one row per recipient and channel; this is also the queue. Holds a UUID, the address, rendered text and status. Step 7 adds attempts, next attempt time and lease. `UNIQUE (campaign_id, user_id, channel)`. The database also refuses an SMS over 160 characters and a subject over 80
 - `channel_limits`: next free send slot and `paused_until` per channel
 - `mock_provider` schema: accepted idempotency keys, used only by the mock provider
 
@@ -105,9 +105,10 @@ Tests use a mock LLM that returns malicious output on purpose, so they check our
 2. Validate the stored rule and content again, and check everything under "Blocks" below. For over-limit, show the count and the longest example.
 3. Insert all messages and mark the campaign approved. This is final, there is no undo.
 
-- **Same audience:** counts can stay the same while the people change. So we compare a fingerprint of user, channel, address and first name, for the selected channels only.
+- **Same review:** counts can stay the same while the people change. So we compare a fingerprint of user, channel, address and first name, for the selected channels only. It also covers everything under "Only informs" and whether the audience is broad. So a warning that came up after the page was opened stops the first click and is shown.
+- **Read-only rule:** the approval writes, but the audience query inside it can't, and has its own time limit.
 - **One query** reads the audience and gives the counts, lengths, fingerprint and messages, so they can't disagree. Orders after that moment don't count, and consent is checked again before sending.
-- **Repeated approval:** with the version that was approved, it returns the same result. With any other version it gets 409, because that tab showed something else.
+- **Repeated approval:** approving raises the version by one. With the version that was approved, it returns the same result. With any other version it gets 409, because that tab showed something else.
 - **Blocks:** open unsupported items, unknown variables, new links, missing texts, texts over their limit, no recipients at all, and a broad audience without the typed number.
 - **Only informs:** a percentage that isn't in the brief, a selected channel with 0 recipients ("The SMS channel has 0 recipients, so only emails will be sent"), data older than 24 hours, and the same brief approved in the last 7 days, with a link to that campaign.
 - **Numbers after approval** come from the messages and from the totals saved at approval, not from a new count.
@@ -146,7 +147,7 @@ Tests use a mock LLM that returns malicious output on purpose, so they check our
 ## Build order
 Each step is a thin slice through database, backend and UI. It ends with something you can open in the browser, passing tests, and a state safe to commit. Stop after each step for the user's review. Each bullet is one commit, with its tests included.
 
-The order is 1, 2, 3, 4, 6, 7, editing the audience, 8, 5, 9. Step 5 was moved on 2026-12-28 and keeps its number, because other parts of this plan refer to the numbers.
+The order is 1, 2, 3, 4, 6, 7, 8, 5, editing the audience, 9. Step 5 was moved on 2026-12-28 and keeps its number, because other parts of this plan refer to the numbers.
 
 **1. Skeleton**. *See: a Vue page showing API and database health.*
 - Compose, Dockerfile, API with health checks, `make test` in Docker
@@ -183,10 +184,6 @@ The order is 1, 2, 3, 4, 6, 7, editing the audience, 8, 5, 9. Step 5 was moved o
 - Skip people whose address changed after approval
 - Live dashboard with status counts and send rate, and a list of campaigns
 
-**After step 7: editing the audience.** *See: a brief without an audience becoming a usable campaign.*
-- The rule of a draft can be edited on its page
-- Building the audience by hand: a brief without a usable rule is saved as a draft with no rule, and its page opens the rule editor from `/audience`. No rule never means everyone: the draft shows no counts and can't be approved until a valid rule is saved. Its date windows count from when the brief was submitted, and unsupported items still need "Continue without this"
-
 **8. Reliability**. *See: the dashboard handling faults, and consent withdrawn mid-campaign.*
 - Provider faults, retries, 429 channel pause, `unknown` status
 - Crash and multi-worker tests, metrics
@@ -197,6 +194,11 @@ The order is 1, 2, 3, 4, 6, 7, editing the audience, 8, 5, 9. Step 5 was moved o
 **5. Claude and evals**. *See: an eval report.*
 - Claude client behind the same interface, tested against a fake API server
 - Eval set and `make eval`
+
+**After step 5: editing the audience.** *See: a brief without an audience becoming a usable campaign.*
+- The rule of a draft can be edited on its page
+- Building the audience by hand: a brief without a usable rule is saved as a draft with no rule, and its page opens the rule editor from `/audience`. No rule never means everyone: the draft shows no counts and can't be approved until a valid rule is saved. Its date windows count from when the brief was submitted, and unsupported items still need "Continue without this"
+- Changing the rule of a draft comes first, because it is smaller and helps more often
 
 **9. Finish**. *See: a fresh clone running with one command.*
 - Browser test of the full flow, UI polish
@@ -357,7 +359,7 @@ Built in five parts, each reviewed and committed separately, with its tests.
 **4. Campaign drafts**
 - The `campaigns` table holds the brief, `as_of`, rule, channels and whether they came from the brief, unsupported items, AI source (`mock` or `claude`), status, version and creation time. Step 4 adds the content.
 - `as_of` is read from the database clock before the AI is called. No transaction is open during the call.
-- A draft is saved only when the AI returns a usable rule. After step 7, a valid answer without a rule is saved too, so that the audience can be built by hand. A failed AI call never saves anything.
+- A draft is saved only when the AI returns a usable rule. After step 5, a valid answer without a rule is saved too, so that the audience can be built by hand. A failed AI call never saves anything.
 - Stored rules are validated again each time they are read. If a rule is no longer valid, for example because a field was removed, the answer is a 500 that tells the marketer to create a new draft from the brief. The details only go to the log.
 - If the browser disconnects during the AI call, the call stops, nothing is saved and the slot is freed. The brief still counts toward the cap, because tokens may have been used.
 - Changing the brief creates a new draft with a new `as_of`. The old one is not changed.
@@ -384,7 +386,7 @@ Built in five parts, each reviewed and committed separately, with its tests.
 - Each unsupported item shows the brief's words and the backend's explanation, which already has examples where they help. The marketer can choose "Continue without this" for each item, and undo it. An answer with an older `version` than the one on screen is ignored.
 - The counts say what they leave out, such as "without: kadın". `channel`, `timing` and `consent` items are not listed there, because they never were part of the audience rule.
 - A note says that new orders and consent changes can still change the counts, while "Data as of" stays the same.
-- With no usable rule, the unsupported items are shown with the form, and the marketer edits the text there. Nothing can be continued. After step 7, the campaign page opens instead, with the rule editor and "Edit brief".
+- With no usable rule, the unsupported items are shown with the form, and the marketer edits the text there. Nothing can be continued. After step 5, the campaign page opens instead, with the rule editor and "Edit brief".
 - If counting is too slow (503), the page says the draft is saved and offers "Try again". If a draft can no longer be used (500), it shows the backend's message and a link to a new campaign.
 - The menu gets "New campaign", and `/` opens `/campaigns/new` instead of System status.
 - Step 6 blocks approval while any item is still open.
@@ -463,12 +465,13 @@ Approved on 2026-12-28. Built in four parts, each reviewed and committed separat
 
 **6c. Approve**
 - The `messages` table and the approval transaction, with the database's default isolation. "Repeatable read" makes parallel approvals fail with an error.
+- An approved campaign is no longer counted. Its recipients and lengths come from the messages, and its totals from the approval.
 - Approval may take 10 seconds, and the browser waits 15. In a trial, 10,000 messages took 0.4 to 0.6 seconds.
 
 | Request | Result |
 |---|---|
-| `POST /api/campaigns/{id}/approval` with `{version, fingerprint, confirmed}` | 200 with the approved campaign. 409 with `changed`, `audience_changed` or `approved`. 422 with what blocks it. 503 if it takes too long |
-| `GET /api/campaigns/{id}/messages?after=` | 50 messages at a time, with masked addresses |
+| `POST /api/campaigns/{id}/approval` with `{version, fingerprint, confirmed}` | 200 with the approved campaign, like opening it. 409 with `changed`, `review_changed` or `approved`. 422 with `blocked` and the reasons, or `confirm` when a broad audience has no or a wrong number. 503 if it takes too long |
+| `GET /api/campaigns/{id}/messages?after=` | 50 messages at a time, with masked addresses, and `next` for the next page |
 
 **6d. Page**
 - The approve button, the typed number, and the approved campaign with its messages.

@@ -86,14 +86,22 @@ type MeasuredAudience struct {
 	Review *campaign.Review
 }
 
-// OpenCampaign returns a campaign and its audience, with the dates of the
-// campaign and the names and consent of today.
+// OpenCampaign returns a campaign and its audience. A draft is counted with the
+// dates of the campaign and the names and consent of today. An approved campaign
+// keeps the numbers of its approval.
 func (s *Store) OpenCampaign(ctx context.Context, id int64) (campaign.Draft, MeasuredAudience, error) {
 	ctx, cancel := context.WithTimeout(ctx, campaignTimeout+2*s.audienceTimeout)
 	defer cancel()
 	draft, err := s.ReadDraft(ctx, id)
 	if err != nil {
 		return campaign.Draft{}, MeasuredAudience{}, err
+	}
+	if draft.Status != campaign.StatusDraft {
+		approved, err := s.approvedAudience(ctx, draft)
+		if err != nil {
+			return campaign.Draft{}, MeasuredAudience{}, fmt.Errorf("campaign %d: %w", id, err)
+		}
+		return draft, approved, nil
 	}
 	reach, err := s.ReadReach(ctx, draft.Rule, draft.AsOf)
 	if err != nil {
@@ -111,22 +119,22 @@ func (s *Store) OpenCampaign(ctx context.Context, id int64) (campaign.Draft, Mea
 		SMSParts: draft.Texts.MostSMSParts(names),
 	}
 	measured.SMSLength, measured.SubjectLength = draft.Texts.Measure(names)
-	if draft.Status == campaign.StatusDraft {
-		sameBrief, err := s.sameBriefApproved(ctx, draft)
-		if err != nil {
-			return campaign.Draft{}, MeasuredAudience{}, fmt.Errorf("campaign %d: %w", id, err)
-		}
-		review := draft.Review(reach, sameBrief)
-		measured.Review = &review
+	sameBrief, err := sameBriefApproved(ctx, s.pool, draft)
+	if err != nil {
+		return campaign.Draft{}, MeasuredAudience{}, fmt.Errorf("campaign %d: %w", id, err)
 	}
+	review := draft.Review(reach, sameBrief)
+	measured.Review = &review
 	return draft, measured, nil
 }
 
 // sameBriefApproved returns the newest other campaign with the same brief that
-// was approved in the last 7 days, or 0.
-func (s *Store) sameBriefApproved(ctx context.Context, draft campaign.Draft) (int64, error) {
+// was approved in the last 7 days, or 0. db is the pool or a transaction.
+func sameBriefApproved(ctx context.Context, db interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, draft campaign.Draft) (int64, error) {
 	var id int64
-	err := s.pool.QueryRow(ctx, `
+	err := db.QueryRow(ctx, `
 SELECT id FROM campaigns
 WHERE status = 'approved' AND brief = $1 AND id <> $2 AND approved_at > now() - interval '7 days'
 ORDER BY approved_at DESC, id DESC

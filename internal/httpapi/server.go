@@ -31,6 +31,8 @@ func New(db Pinger, audiences AudienceCounter, campaigns Campaigns, web fs.FS) h
 		writeNotAllowed(w, "POST, PUT")
 	})
 	mux.Handle("/api/campaigns/{id}/channels", allow(http.MethodPut, handleSetChannels(campaigns.Store)))
+	mux.Handle("/api/campaigns/{id}/approval", allow(http.MethodPost, handleApprove(campaigns.Store)))
+	mux.Handle("/api/campaigns/{id}/messages", allow(http.MethodGet, handleMessages(campaigns.Store)))
 	mux.Handle("/api/campaigns/{id}/unsupported/{index}", allow(http.MethodPut, handleSetIgnored(campaigns.Store)))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
