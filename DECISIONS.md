@@ -7,6 +7,7 @@ Vue was the expected frontend choice even though the mail gives other options, s
 - During planning phase, claude did not define any channels on claude returning model, so i asked im about it and suggested defaulting email.
 - "All users" should be a valid request but still needs extra confirmation
 - I did not see any part about the approval waiting a long time, so suggested locking the dates to the first prompting date.
+- Claude is connected after sending and reliability, not before approval. The mock covers the whole flow without an API key, so if time runs short we have a complete app instead of real texts that can't be sent. The trade-off is that problems with real answers show up late, but the checks and the retry for bad answers are already there.
 - Worker leases being 30s could be problematic for rate limit issues so suggested rate limited messages should not be claimed until rate limit issues ends.
 
 ## Product

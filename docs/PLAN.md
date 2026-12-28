@@ -140,6 +140,8 @@ A second approval finds it already approved and returns the same result.
 ## Build order
 Each step is a thin slice through database, backend and UI. It ends with something you can open in the browser, passing tests, and a state safe to commit. Stop after each step for the user's review. Each bullet is one commit, with its tests included.
 
+The order is 1, 2, 3, 4, 6, 7, editing the audience, 8, 5, 9. Step 5 was moved on 2026-12-28 and keeps its number, because other parts of this plan refer to the numbers.
+
 **1. Skeleton**. *See: a Vue page showing API and database health.*
 - Compose, Dockerfile, API with health checks, `make test` in Docker
 - Vue app served by the API, with basic layout and navigation
@@ -163,10 +165,6 @@ Each step is a thin slice through database, backend and UI. It ends with somethi
 - Writing the texts with the mock AI, streamed to the page
 - Preview and edit page, with length and SMS part warnings and the channel choice
 
-**5. Claude and evals**. *See: an eval report.*
-- Claude client behind the same interface, tested against a fake API server
-- Eval set and `make eval`
-
 **6. Approval**. *See: approve a campaign and its queued messages.*
 - Approval transaction, repeated-approval safety, over-limit blocking
 - Only a draft can be changed. After approval, any change, including "Continue without this", gets 409
@@ -185,6 +183,10 @@ Each step is a thin slice through database, backend and UI. It ends with somethi
 - Provider faults, retries, 429 channel pause, `unknown` status
 - Crash and multi-worker tests, metrics
 - Dashboard failures, retries, paused channels, consent list
+
+**5. Claude and evals**. *See: an eval report.*
+- Claude client behind the same interface, tested against a fake API server
+- Eval set and `make eval`
 
 **9. Finish**. *See: a fresh clone running with one command.*
 - Browser test of the full flow, UI polish

@@ -5,7 +5,7 @@ Last updated: 2026-12-28. Deadline: 2026-12-30.
 ## Current state
 Step 4 done: both texts stream into the campaign page and can be edited, checked and saved. Channels can be changed. All tests pass.
 
-Next: step 5, Claude and evals.
+Next: step 6, approval.
 
 ## Done
 - Case brief read, open questions answered.
@@ -17,12 +17,14 @@ Next: step 5, Claude and evals.
 - Step 4: Content (mock AI).
 
 ## Next
-5. Claude and evals
-6. Approval
-7. Sending and basic dashboard
-   - After 7: Editing the audience (change the rule, or build it by hand)
-8. Reliability
-9. Finish
+In this order. Step 5 was moved and keeps its number.
+
+- Step 6: Approval
+- Step 7: Sending and basic dashboard
+- Editing the audience (change the rule, or build it by hand)
+- Step 8: Reliability
+- Step 5: Claude and evals
+- Step 9: Finish
 
 ## Open decisions
 - Whether to test with the real Claude API.
