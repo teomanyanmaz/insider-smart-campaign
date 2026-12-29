@@ -1,11 +1,11 @@
 # Status
 
-Last updated: 2026-12-28. Deadline: 2026-12-30.
+Last updated: 2026-12-29. Deadline: 2026-12-31.
 
 ## Current state
-Step 6 done: a campaign can be approved on its page, which fixes its audience and queues its messages. Nothing is sent yet. All tests pass.
+Step 7a done: the mock provider and our client for it work. Nothing is sent yet, because the workers come in 7b. All tests pass.
 
-Next: step 7, sending and basic dashboard.
+Next: step 7b, sending.
 
 ## Done
 - Case brief read, open questions answered.

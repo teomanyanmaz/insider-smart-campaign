@@ -1,0 +1,118 @@
+// Package provider sends messages to the SMS and email service.
+package provider
+
+import (
+	"bytes"
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptrace"
+	"sync/atomic"
+	"time"
+)
+
+// Timeout is the longest that one request takes.
+const Timeout = 5 * time.Second
+
+// Result says what is known about a message after a request.
+type Result int
+
+const (
+	// Uncertain means that the message may have arrived. It is the zero value,
+	// because it is the careful one.
+	Uncertain Result = iota
+	Accepted
+	// NotAccepted means that the message surely didn't arrive, but could later.
+	NotAccepted
+	// Refused means that the same message will never be accepted.
+	Refused
+)
+
+// Message is one SMS or email.
+type Message struct {
+	ID      string // The idempotency key, so it is the same on every attempt.
+	Channel string
+	Address string
+	Subject string // Empty for an SMS.
+	Body    string
+}
+
+type request struct {
+	Channel string `json:"channel"`
+	To      string `json:"to"`
+	Subject string `json:"subject"`
+	Body    string `json:"body"`
+}
+
+// Client sends every message with exactly one request.
+type Client struct {
+	url     string
+	timeout time.Duration // A field so that a test does not have to wait for it.
+	http    *http.Client
+}
+
+// New returns a client for the service at baseURL that keeps up to connections
+// open. It should be the number of messages that are sent at the same time.
+func New(baseURL string, connections int) *Client {
+	return &Client{
+		url:     baseURL + "/messages",
+		timeout: Timeout,
+		http: &http.Client{
+			Transport: &http.Transport{
+				MaxIdleConnsPerHost: connections,
+				// Shorter than the provider's. Using a connection while the other
+				// side closes it would make the message uncertain.
+				IdleConnTimeout: 30 * time.Second,
+			},
+			// Following a redirect is a second request that no rate limit knows about.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}
+}
+
+// Send sends a message once. The error explains every result except Accepted.
+func (c *Client) Send(ctx context.Context, m Message) (Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	// Without a connection nothing can have arrived, whatever the error is.
+	var connected atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
+	})
+
+	body, err := json.Marshal(request{m.Channel, m.Address, m.Subject, m.Body})
+	if err != nil {
+		return NotAccepted, fmt.Errorf("send message: %w", err)
+	}
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
+	if err != nil {
+		return NotAccepted, fmt.Errorf("send message: %w", err)
+	}
+	// Go repeats a request with an idempotency key by itself when a connection
+	// breaks, and the rate limit would not know. It can't without GetBody.
+	r.GetBody = nil
+	r.Header.Set("Idempotency-Key", m.ID)
+	r.Header.Set("Content-Type", "application/json")
+
+	response, err := c.http.Do(r)
+	if err != nil {
+		if !connected.Load() {
+			return NotAccepted, fmt.Errorf("reach the provider: %w", err)
+		}
+		return Uncertain, fmt.Errorf("send message: %w", err)
+	}
+	defer response.Body.Close()
+	// The connection can only be used again when the answer was read.
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4<<10))
+
+	switch status := response.StatusCode; {
+	case status >= 200 && status < 300:
+		return Accepted, nil
+	case status >= 400 && status < 500 && status != http.StatusTooManyRequests:
+		return Refused, fmt.Errorf("the provider refused the message with status %d", status)
+	default:
+		return NotAccepted, fmt.Errorf("the provider answered with status %d", status)
+	}
+}

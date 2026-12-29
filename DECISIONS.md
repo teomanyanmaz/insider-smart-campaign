@@ -124,3 +124,13 @@ Decided before building step 6.
 - **A message is never sent to an old address.** The address is saved at approval, and someone who changed it since is skipped. Sending to the new one would change what was approved, and the old one may belong to someone else. The status is `skipped_address`, or `unknown` if an earlier attempt may have arrived.
 - **"Approved recently" means the same brief within 7 days.** Comparing the recipients would also find edited briefs, but is more work for a warning that doesn't block.
 - **"Refresh dates" comes after step 8.** It only helps drafts older than 24 hours, and a new draft does the same. The warning comes in step 6.
+
+## Sending
+Decided before building step 7.
+
+- **Our HTTP client never repeats a request by itself.** Go repeats some requests when a connection breaks, but only if they have an idempotency key, like ours. It is safe against duplicates, but the extra request wouldn't count toward our rate limit. Redirects are off for the same reason.
+- **"Never connected" is not an uncertain send.** If the provider is down, nothing can have arrived. Treating every network error as uncertain is simpler, but one outage would turn a whole campaign into `unknown`.
+- **Until step 8, a failed send is tried again after 5 seconds, without a limit.** The same key is used, so nobody gets it twice. Building the real retries now would mix two steps, and they can only be tested once the provider makes faults.
+- **The oldest approved messages are sent first.** Sharing the speed between campaigns is fairer, but a campaign to all 5,000 test users takes under a minute per channel, so nobody waits long.
+- **"Sending" and "Finished" are not stored.** They are worked out from the messages. A stored status is quicker to read, but could disagree with them after a crash.
+- **The mock provider counts its limit in memory, but keeps the keys in the database.** The limit only looks back one second. Forgotten keys would mean duplicates after a restart.

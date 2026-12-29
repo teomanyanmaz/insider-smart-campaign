@@ -3,7 +3,7 @@
 Approved on 2026-12-25. This is the design to build from. Progress is in `STATUS.md`, reasons are in `DECISIONS.md`, and rules are in `CLAUDE.md`.
 
 ## Goal
-Core flow: brief → segment → streamed content → edit and approve → queue → mock provider → live dashboard. Deadline: 2026-12-30. Bonuses, including login, wait until the core works.
+Core flow: brief → segment → streamed content → edit and approve → queue → mock provider → live dashboard. Deadline: 2026-12-31. Bonuses, including login, wait until the core works.
 
 ## Services (`docker compose up`)
 | Service | Role |
@@ -26,6 +26,7 @@ internal/
   campaign/   draft, edit, approve
   dispatch/   claim, consent check, rate limit, retry
   provider/   HTTP client, Retry-After parsing
+  mockprovider/ the fake SMS/email service
   store/      PostgreSQL queries
   seed/       deterministic fake users
   testdb/     a separate test database per Go package
@@ -187,7 +188,7 @@ The order is 1, 2, 3, 4, 6, 7, 8, 5, editing the audience, 9. Step 5 was moved o
 **8. Reliability**. *See: the dashboard handling faults, and consent withdrawn mid-campaign.*
 - Provider faults, retries, 429 channel pause
 - Crash and multi-worker tests, metrics
-- Dashboard failures, retries, paused channels, consent list
+- Dashboard failures, retries, paused channels, consent list, and a graph of the send rate over the last 60 seconds
 
 **After step 8:** "Refresh dates" on a draft older than 24 hours, and a check that rejects requests with an unknown host name (finding 1 in `docs/AUDIT.md`).
 
@@ -479,6 +480,46 @@ Approved on 2026-12-28. Built in four parts, each reviewed and committed separat
 - The button is off, with the reason next to it, while something blocks the approval, texts are unsaved, something is being saved, the AI is writing, or the check is running.
 - After a refused approval the page says that nothing was approved and checks again. After a lost answer it loads the campaign again, which shows whether it was approved.
 - An approved campaign shows when it was approved (`approved_at` in the API), its fixed numbers under "Who it reaches", and its messages. The messages come 50 at a time with "Show more": channel, masked address, status and text, with email texts folded.
+
+## Step 7 details
+Approved on 2026-12-29. Built in four parts, each reviewed and committed separately, with its tests.
+
+**Done when:** a brief can be taken all the way to sent messages, the dashboard shows the send rate live, and a click on a campaign in its list shows the sending. All tests pass without an API key.
+
+**Not in this step:** provider faults, backoff, `Retry-After`, channel pauses, the retry limits, the screen to withdraw consent, and metrics. These are step 8. The consent check before each send is part of this step.
+
+**7a. Mock provider**
+- Its own service, without a published port. `POST /messages` takes `{channel, to, subject, body}` and an `Idempotency-Key` header.
+- It answers after a small random delay, and makes no faults yet.
+- It refuses more than 100 requests per second and channel with 429 and `Retry-After`. Repeated keys count too, refused requests don't.
+- A repeated key gets the same answer, but isn't delivered again. The keys are in the database, so they survive a restart.
+- Our HTTP client never repeats or redirects a request by itself. Go does both by default, and repeats when there is an `Idempotency-Key`. That would bypass the rate limit.
+- The client tells apart: accepted, refused for good (4xx except 429), surely not accepted (429, 5xx, or never connected) and uncertain (timeout or dropped connection).
+
+**7b. Sending**
+- A migration adds the sending columns, the final statuses and `channel_limits`.
+- Two workers. Each has a separate loop per channel, with up to 20 sends at the same time. At 200 ms per request, 90/s needs about 18.
+- The oldest approved messages are sent first. Campaigns approved before this step are sent when the workers first start.
+- A slot that is more than 50 ms late is given up, and `maybe_delivered` gets its old value back, because nothing was sent.
+- One update checks the lease, consent and address and saves the attempt, so nothing can change between them.
+- After a 429, 5xx, timeout or dropped connection, the message is tried again after 5 seconds with the same key and no attempt limit. Step 8 replaces this. Other 4xx end the message.
+- If the provider was never reached, `maybe_delivered` gets its old value back.
+- A normal shutdown finishes the running sends and releases the rest of the batch.
+
+**7c. Dashboard data**
+- A list of campaigns, newest first, with drafts labelled.
+- An SSE stream with status counts and the send rate, every second. Each event is complete, so a reconnect needs nothing from before.
+- "Sending" and "Finished" are worked out from the messages and never stored, so they can't disagree.
+- The rate is per channel and covers all campaigns, because they share the limit.
+
+**7d. Pages**
+- `/campaigns`, "Dashboard" in the menu: the live number per channel next to its limit, and the campaign list.
+- `/campaigns/:id` gets the live progress, then the duration and the average rate. The example brief is sent in under 3 seconds, so it can be over before anyone looks.
+- The message list loads again when sending ends, and has a "Refresh" button.
+- `EventSource` gives up after an error status, so the page has its own retry. Old numbers are marked as outdated.
+- Hidden tabs and finished campaigns close their stream, because browsers allow about 6 connections per site.
+
+**Final check:** an automated test from brief to sent, then the example brief in the browser.
 
 ## Verification
 `make test` runs everything in Docker with no API key:
