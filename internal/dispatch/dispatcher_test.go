@@ -374,3 +374,30 @@ func TestUncertainMessageIsTriedAgain(t *testing.T) {
 		t.Errorf("%d attempts together, want 2 for each", attempts)
 	}
 }
+
+// The message is checked well before its slot, and the answer takes a while. The
+// saved time must be neither of the two.
+func TestSavedTimeIsWhenTheRequestLeft(t *testing.T) {
+	pool := approved(t, 1, 0)
+	run(t, pool, "UPDATE channel_limits SET next_slot = now() + interval '1 second'")
+	var slot time.Time
+	if err := pool.QueryRow(t.Context(), "SELECT next_slot FROM channel_limits WHERE channel = 'sms'").Scan(&slot); err != nil {
+		t.Fatal(err)
+	}
+	stop := start(t, 1, store.New(pool), senderFunc(func(context.Context, provider.Message) (provider.Result, error) {
+		time.Sleep(300 * time.Millisecond)
+		return provider.Accepted, nil
+	}))
+	eventually(t, "the message", func() bool { return statuses(t, pool)["sent"] == 1 })
+	stop()
+	var first, last, finished time.Time
+	if err := pool.QueryRow(t.Context(), "SELECT first_attempt_at, last_attempt_at, finished_at FROM messages").Scan(&first, &last, &finished); err != nil {
+		t.Fatal(err)
+	}
+	if early := slot.Sub(last); early > 100*time.Millisecond || !first.Equal(last) {
+		t.Errorf("saved %s before the slot, first attempt %s, last %s", early, first, last)
+	}
+	if answer := finished.Sub(last); answer < 300*time.Millisecond {
+		t.Errorf("saved %s before the end, but the answer took 300ms", answer)
+	}
+}

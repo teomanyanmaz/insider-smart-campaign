@@ -28,7 +28,7 @@ func TestApprove(t *testing.T) {
 		`{"version": 2, "fingerprint": "f", "confirmed": 5}`:    "approve 7 v2 f, typed 5",
 	} {
 		fake := &fakeCampaigns{draft: draft, audience: audience}
-		campaigns := Campaigns{fake, fake, fake}
+		campaigns := Campaigns{Drafter: fake, Writer: fake, Store: fake}
 		rec := sendTo(campaigns, "POST", approvalPath, body)
 		if rec.Code != 200 || !slices.Equal(fake.calls, []string{call}) {
 			t.Errorf("%s: got %d after %q, want 200 after %q", body, rec.Code, fake.calls, call)
@@ -47,11 +47,11 @@ func TestOnlyAnApprovedCampaignHasAnApprovalTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := &fakeCampaigns{draft: campaign.Draft{NewDraft: campaign.NewDraft{Rule: rule}}}
-	if rec := sendTo(Campaigns{fake, fake, fake}, "GET", "/api/campaigns/7", ""); strings.Contains(rec.Body.String(), "approved_at") {
+	if rec := sendTo(Campaigns{Drafter: fake, Writer: fake, Store: fake}, "GET", "/api/campaigns/7", ""); strings.Contains(rec.Body.String(), "approved_at") {
 		t.Errorf("a draft has an approval time: %s", rec.Body)
 	}
 	fake.audience.ApprovedAt = time.Date(2026, 12, 28, 13, 55, 0, 0, time.UTC)
-	if rec := sendTo(Campaigns{fake, fake, fake}, "GET", "/api/campaigns/7", ""); !strings.Contains(rec.Body.String(), `"approved_at":"2026-12-28T13:55:00Z"`) {
+	if rec := sendTo(Campaigns{Drafter: fake, Writer: fake, Store: fake}, "GET", "/api/campaigns/7", ""); !strings.Contains(rec.Body.String(), `"approved_at":"2026-12-28T13:55:00Z"`) {
 		t.Errorf("no approval time in %s", rec.Body)
 	}
 }
@@ -75,7 +75,7 @@ func TestRefusedApprovals(t *testing.T) {
 		{errors.New("secret-host refused"), 500, `{"error":"something went wrong, try again"}`},
 	} {
 		fake := &fakeCampaigns{err: fmt.Errorf("approve campaign 7: %w", tt.err)}
-		rec := sendTo(Campaigns{fake, fake, fake}, "POST", approvalPath, `{"version": 1, "fingerprint": "f"}`)
+		rec := sendTo(Campaigns{Drafter: fake, Writer: fake, Store: fake}, "POST", approvalPath, `{"version": 1, "fingerprint": "f"}`)
 		if got := strings.TrimSpace(rec.Body.String()); rec.Code != tt.status || got != tt.want {
 			t.Errorf("%v: got %d %s\nwant %d %s", tt.err, rec.Code, got, tt.status, tt.want)
 		}
@@ -99,7 +99,7 @@ func TestMessageList(t *testing.T) {
 		{"?after=" + strings.ToUpper(first), `messages 7 after "` + first + `"`, fakeCampaigns{messages: messages}, want + `null}`},
 		{"", `messages 7 after ""`, fakeCampaigns{}, `{"messages":[],"next":null}`},
 	} {
-		rec := sendTo(Campaigns{&tt.fake, &tt.fake, &tt.fake}, "GET", messagesPath+tt.query, "")
+		rec := sendTo(Campaigns{Drafter: &tt.fake, Writer: &tt.fake, Store: &tt.fake}, "GET", messagesPath+tt.query, "")
 		if got := strings.TrimSpace(rec.Body.String()); rec.Code != 200 || got != tt.want || !slices.Equal(tt.fake.calls, []string{tt.call}) {
 			t.Errorf("%q: got %d %s after %q\nwant %s after %q", tt.query, rec.Code, got, tt.fake.calls, tt.want, tt.call)
 		}
@@ -127,7 +127,7 @@ func TestInvalidApprovalRequestsStopEarly(t *testing.T) {
 		{"adding a message", "POST", messagesPath, `{}`, 405},
 	} {
 		fake := &fakeCampaigns{}
-		rec := sendTo(Campaigns{fake, fake, fake}, tt.method, tt.target, tt.body)
+		rec := sendTo(Campaigns{Drafter: fake, Writer: fake, Store: fake}, tt.method, tt.target, tt.body)
 		if rec.Code != tt.status || !strings.Contains(rec.Body.String(), `"error"`) || len(fake.calls) > 0 {
 			t.Errorf("%s: got %d %s after %q, want %d and no calls", tt.name, rec.Code, rec.Body, fake.calls, tt.status)
 		}

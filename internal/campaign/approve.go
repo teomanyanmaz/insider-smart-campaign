@@ -14,6 +14,8 @@ var (
 	// ErrReviewChanged means the review on the page is no longer true, because
 	// the people in the audience or something worth knowing changed.
 	ErrReviewChanged = errors.New("the audience or a warning changed in the meantime, check the campaign again")
+	// ErrNotApproved means that a draft has nothing to send yet.
+	ErrNotApproved = errors.New("this campaign is not approved yet")
 	// ErrNotConfirmed means a broad audience without the right number of messages.
 	ErrNotConfirmed = errors.New("this reaches more than half of all users, type the number of messages to approve it")
 )

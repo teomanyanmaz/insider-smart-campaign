@@ -507,14 +507,25 @@ Approved on 2026-12-29. Built in four parts, each reviewed and committed separat
 - A normal shutdown finishes the running sends and releases the rest of the batch.
 
 **7c. Dashboard data**
-- A list of campaigns, newest first, with drafts labelled.
-- An SSE stream with status counts and the send rate, every second. Each event is complete, so a reconnect needs nothing from before.
+- A list of campaigns, newest first, 20 at a time, with drafts labelled.
+- An SSE stream with the send rate and the status counts of the campaigns that are still sending, every second. Finished campaigns never change, so they are only in the list. Each event is complete, so a reconnect needs nothing from before.
+- A second stream for a single campaign, which ends when everything is sent.
+- The real send time is saved with the result, and the rate is worked out from it. The time of the check is up to 250 ms too early, which showed 113/s at the start of a campaign.
+- Open streams end when the API stops. Otherwise each one delays the shutdown by 10 seconds.
 - "Sending" and "Finished" are worked out from the messages and never stored, so they can't disagree.
 - The rate is per channel and covers all campaigns, because they share the limit.
 
+| Request | Result |
+|---|---|
+| `GET /api/dashboard?before=` | 20 campaigns, newest first, and `next` for the next page |
+| `GET /api/dashboard/events` | Stream: the rate per channel, the limit, the campaigns still sending, and when the last one was approved |
+| `GET /api/campaigns/{id}/progress` | Stream: the counts per channel, and at the end the duration and average. 409 with `not_approved` for a draft |
+
 **7d. Pages**
-- `/campaigns`, "Dashboard" in the menu: the live number per channel next to its limit, and the campaign list.
-- `/campaigns/:id` gets the live progress, then the duration and the average rate. The example brief is sent in under 3 seconds, so it can be over before anyone looks.
+- `/campaigns`, "Dashboard" in the menu: the live number per channel next to its limit, and the campaign list. The start page stays "New campaign".
+- Campaigns have no name, so the list shows the start of the brief, with the status, channels, date and progress, such as "1,200 of 3,397 sent".
+- `/campaigns/:id` gets the live progress at the top once it is approved, then the duration and the average rate. The example brief is sent in under 3 seconds, so it can be over before anyone looks. The average is only shown if sending took at least a second.
+- After approval the marketer stays on the campaign page and sees the sending there.
 - The message list loads again when sending ends, and has a "Refresh" button.
 - `EventSource` gives up after an error status, so the page has its own retry. Old numbers are marked as outdated.
 - Hidden tabs and finished campaigns close their stream, because browsers allow about 6 connections per site.

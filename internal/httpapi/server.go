@@ -34,6 +34,9 @@ func New(db Pinger, audiences AudienceCounter, campaigns Campaigns, web fs.FS) h
 	mux.Handle("/api/campaigns/{id}/approval", allow(http.MethodPost, handleApprove(campaigns.Store)))
 	mux.Handle("/api/campaigns/{id}/messages", allow(http.MethodGet, handleMessages(campaigns.Store)))
 	mux.Handle("/api/campaigns/{id}/unsupported/{index}", allow(http.MethodPut, handleSetIgnored(campaigns.Store)))
+	mux.Handle("/api/campaigns/{id}/progress", allow(http.MethodGet, handleProgress(campaigns.Live)))
+	mux.Handle("/api/dashboard", allow(http.MethodGet, handleCampaignList(campaigns.Live)))
+	mux.Handle("/api/dashboard/events", allow(http.MethodGet, handleDashboard(campaigns.Live)))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})

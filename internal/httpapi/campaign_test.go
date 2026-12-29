@@ -151,7 +151,7 @@ func TestCampaignResponses(t *testing.T) {
 	}
 	for _, tt := range tests {
 		fake := &fakeCampaigns{draft: tt.draft, audience: audience}
-		rec := sendTo(Campaigns{fake, fake, fake}, tt.method, tt.target, tt.body)
+		rec := sendTo(Campaigns{Drafter: fake, Writer: fake, Store: fake}, tt.method, tt.target, tt.body)
 		if got := strings.TrimSpace(rec.Body.String()); rec.Code != tt.status || got != tt.want {
 			t.Errorf("%s %s: got %d %s\nwant %d %s", tt.method, tt.target, rec.Code, got, tt.status, tt.want)
 		}
@@ -183,7 +183,7 @@ func TestTheReviewOfADraft(t *testing.T) {
 			`{"fingerprint":"","messages":{"sms":0,"email":0},"confirm":null,"blockers":[],"infos":[]}`, `[]`},
 	} {
 		fake := &fakeCampaigns{draft: draft, audience: store.MeasuredAudience{Review: &tt.review}}
-		rec := sendTo(Campaigns{fake, fake, fake}, "GET", "/api/campaigns/7", "")
+		rec := sendTo(Campaigns{Drafter: fake, Writer: fake, Store: fake}, "GET", "/api/campaigns/7", "")
 		var got struct{ Review, Problems json.RawMessage }
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
@@ -243,7 +243,7 @@ func TestCampaignErrors(t *testing.T) {
 		body := map[string]string{create: `{"brief": "hi"}`, item: `{"ignored": true}`,
 			texts:    `{"version": 1, "texts": {"sms": "", "email": {"subject": "", "body": ""}, "first_name_fallback": ""}}`,
 			channels: `{"version": 1, "channels": ["sms"]}`, write: `{"channels": ["sms"]}`}[tt.route]
-		rec := sendTo(Campaigns{fake, fake, fake}, method, target, body)
+		rec := sendTo(Campaigns{Drafter: fake, Writer: fake, Store: fake}, method, target, body)
 		if rec.Code != tt.status || !strings.Contains(rec.Body.String(), tt.want) || rec.Header().Get("Retry-After") != tt.retryAfter {
 			t.Errorf("%s: got %d %s, Retry-After %q, want %d with %s, %q",
 				tt.name, rec.Code, rec.Body, rec.Header().Get("Retry-After"), tt.status, tt.want, tt.retryAfter)
@@ -270,7 +270,7 @@ func TestConflictsHaveACode(t *testing.T) {
 	} {
 		for _, route := range routes {
 			fake := &fakeCampaigns{err: fmt.Errorf("change campaign 7: %w", err)}
-			rec := sendTo(Campaigns{fake, fake, fake}, route.method, route.target, route.body)
+			rec := sendTo(Campaigns{Drafter: fake, Writer: fake, Store: fake}, route.method, route.target, route.body)
 			if got := strings.TrimSpace(rec.Body.String()); rec.Code != 409 || got != want {
 				t.Errorf("%s %s: got %d %s, want 409 %s", route.method, route.target, rec.Code, got, want)
 			}
@@ -332,7 +332,7 @@ func TestInvalidCampaignRequestsStopEarly(t *testing.T) {
 	}
 	for _, tt := range tests {
 		fake := &fakeCampaigns{}
-		rec := sendTo(Campaigns{fake, fake, fake}, tt.method, tt.target, tt.body)
+		rec := sendTo(Campaigns{Drafter: fake, Writer: fake, Store: fake}, tt.method, tt.target, tt.body)
 		if rec.Code != tt.status || !strings.Contains(rec.Body.String(), `"error"`) || len(fake.calls) > 0 {
 			t.Errorf("%s: got %d %s after %q, want %d and no calls", tt.name, rec.Code, rec.Body, fake.calls, tt.status)
 		}

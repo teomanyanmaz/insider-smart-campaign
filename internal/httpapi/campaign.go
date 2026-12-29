@@ -44,6 +44,7 @@ type Campaigns struct {
 	Drafter Drafter
 	Writer  TextWriter
 	Store   CampaignStore
+	Live    Live
 }
 
 type campaignResponse struct {
@@ -406,6 +407,7 @@ var clientErrors = []struct {
 	{campaign.ErrChanged, http.StatusConflict, "changed"},
 	{campaign.ErrApproved, http.StatusConflict, "approved"},
 	{campaign.ErrReviewChanged, http.StatusConflict, "review_changed"},
+	{campaign.ErrNotApproved, http.StatusConflict, "not_approved"},
 	{campaign.ErrNotConfirmed, http.StatusUnprocessableEntity, "confirm"},
 	{campaign.ErrWritten, http.StatusConflict, "written"},
 	{campaign.ErrWriting, http.StatusConflict, "writing"},

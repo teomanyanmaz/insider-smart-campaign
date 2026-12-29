@@ -3,9 +3,9 @@
 Last updated: 2026-12-29. Deadline: 2026-12-31.
 
 ## Current state
-Step 7b done: approved campaigns are sent by two workers. The page doesn't update live yet. All tests pass.
+Step 7c done: the data for the live dashboard is ready. The pages come in 7d. All tests pass.
 
-Next: step 7c, dashboard data.
+Next: step 7d, dashboard pages.
 
 ## Done
 - Case brief read, open questions answered.

@@ -11,8 +11,10 @@ import (
 )
 
 const (
-	// PerSecond is below the limit of 100, because requests that leave evenly can
-	// still arrive closer together.
+	// Limit is the most that may be sent in any second on one channel.
+	Limit = 100
+	// PerSecond is lower, because requests that leave evenly can still arrive
+	// closer together.
 	PerSecond = 90
 	spacing   = time.Second / PerSecond
 
@@ -188,6 +190,7 @@ func (d *Dispatcher) send(ctx context.Context, m Message, slot slot) {
 		d.release(ctx, m)
 		return
 	}
+	checked := time.Now()
 	waitUntil(ctx, slot.from)
 	if time.Now().After(slot.to) {
 		slog.Warn("slot given up, because the database was slow", "message", m.ID)
@@ -195,14 +198,17 @@ func (d *Dispatcher) send(ctx context.Context, m Message, slot slot) {
 		return
 	}
 
+	sentAfter := time.Since(checked)
 	result, err := d.sender.Send(ctx, provider.Message{
 		ID: m.ID, Channel: string(m.Channel), Address: m.Address, Subject: m.Subject, Body: m.Body,
 	})
 	if err != nil {
 		slog.Warn("dispatch", "message", m.ID, "error", err)
 	}
+	done := outcome(result, m.MaybeDelivered)
+	done.SentAfter = sentAfter
 	// If this fails, the lease runs out and the message is sent again with the same key.
-	if err := d.queue.Finish(ctx, m, outcome(result, m.MaybeDelivered)); err != nil {
+	if err := d.queue.Finish(ctx, m, done); err != nil {
 		slog.Error("dispatch", "message", m.ID, "error", err)
 	}
 }

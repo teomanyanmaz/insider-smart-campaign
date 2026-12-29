@@ -39,6 +39,7 @@ type Outcome struct {
 	Status         Status
 	MaybeDelivered bool
 	RetryIn        time.Duration // Only for StatusQueued.
+	SentAfter      time.Duration // How long after the answer of Start the request left.
 }
 
 // outcome decides what happens after a request. before says whether an earlier

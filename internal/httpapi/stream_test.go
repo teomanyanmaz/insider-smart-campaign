@@ -117,7 +117,7 @@ func TestAnotherWebsiteCantStartWriting(t *testing.T) {
 	req := httptest.NewRequest("POST", "/api/campaigns/7/content", strings.NewReader(`{"channels": ["sms"]}`))
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	rec := httptest.NewRecorder()
-	New(fakeDB{}, nil, Campaigns{fake, fake, fake}, fstest.MapFS{}).ServeHTTP(rec, req)
+	New(fakeDB{}, nil, Campaigns{Drafter: fake, Writer: fake, Store: fake}, fstest.MapFS{}).ServeHTTP(rec, req)
 	if rec.Code != 403 || len(fake.calls) > 0 {
 		t.Errorf("got %d after %q", rec.Code, fake.calls)
 	}

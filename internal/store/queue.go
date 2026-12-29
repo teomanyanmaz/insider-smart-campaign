@@ -118,15 +118,18 @@ RETURNING m.status`, m.ID, m.Lease, minLease).Scan(&status)
 	return dispatch.StartSkipped, nil
 }
 
-// Finish saves what came out of an attempt. Without the lease it changes nothing,
-// because another worker has the message now.
+// Finish saves what came out of an attempt. It also corrects the time of the attempt,
+// because Start saves it before the message waits for its slot. Without the lease it
+// changes nothing, because another worker has the message now.
 func (s *Store) Finish(ctx context.Context, m dispatch.Message, outcome dispatch.Outcome) error {
 	ctx, cancel := context.WithTimeout(ctx, queueTimeout)
 	defer cancel()
 	tag, err := s.pool.Exec(ctx, `
 UPDATE messages SET status = $3, maybe_delivered = $4, next_attempt_at = now() + $5::interval,
+    first_attempt_at = CASE WHEN attempts = 1 THEN first_attempt_at + $6::interval ELSE first_attempt_at END,
+    last_attempt_at = last_attempt_at + $6::interval,
     finished_at = CASE WHEN $3 <> 'queued' THEN now() END, lease = NULL, lease_until = NULL
-WHERE id = $1 AND lease = $2`, m.ID, m.Lease, string(outcome.Status), outcome.MaybeDelivered, outcome.RetryIn)
+WHERE id = $1 AND lease = $2`, m.ID, m.Lease, string(outcome.Status), outcome.MaybeDelivered, outcome.RetryIn, outcome.SentAfter)
 	if err != nil {
 		return fmt.Errorf("save the result of sending: %w", err)
 	}

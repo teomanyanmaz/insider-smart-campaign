@@ -51,6 +51,7 @@ func run() error {
 		Drafter: campaign.NewDrafter(ai, campaign.SourceMock, db),
 		Writer:  campaign.NewWriter(ai, db),
 		Store:   db,
+		Live:    httpapi.Live{Store: db, Stopping: ctx.Done()},
 	}
 	server := &http.Server{
 		Addr:              ":8080",
