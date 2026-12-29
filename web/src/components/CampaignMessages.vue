@@ -54,7 +54,14 @@ function retry() {
 }
 
 const channelNames = { sms: 'SMS', email: 'Email' }
-const statusNames = { queued: 'Queued' }
+const statuses = {
+  queued: { name: 'Queued', look: 'unknown' },
+  sent: { name: 'Sent', look: 'ok' },
+  failed: { name: 'Failed', look: 'unavailable' },
+  unknown: { name: 'May have arrived', look: 'unknown' },
+  skipped_consent: { name: 'Skipped: no consent any more', look: 'unknown' },
+  skipped_address: { name: 'Skipped: address changed', look: 'unknown' },
+}
 
 void load()
 onUnmounted(() => page.abort())
@@ -68,7 +75,7 @@ onUnmounted(() => page.abort())
       <li v-for="message in messages" :key="message.id" ref="items" tabindex="-1" data-test="message">
         <div class="line">
           <span class="to">{{ channelNames[message.channel] }} to {{ message.address }}</span>
-          <span class="badge unknown">{{ statusNames[message.status] }}</span>
+          <span :class="['badge', statuses[message.status].look]">{{ statuses[message.status].name }}</span>
         </div>
         <p v-if="message.channel === 'sms'" class="text">{{ message.body }}</p>
         <details v-else>

@@ -501,7 +501,7 @@ Approved on 2026-12-29. Built in four parts, each reviewed and committed separat
 - Two workers. Each has a separate loop per channel, with up to 20 sends at the same time. At 200 ms per request, 90/s needs about 18.
 - The oldest approved messages are sent first. Campaigns approved before this step are sent when the workers first start.
 - A slot that is more than 50 ms late is given up, and `maybe_delivered` gets its old value back, because nothing was sent.
-- One update checks the lease, consent and address and saves the attempt, so nothing can change between them.
+- One update checks the lease, consent and address and saves the attempt, so nothing can change between them. The check runs up to 250 ms before the slot, so a slow database doesn't make messages miss it.
 - After a 429, 5xx, timeout or dropped connection, the message is tried again after 5 seconds with the same key and no attempt limit. Step 8 replaces this. Other 4xx end the message.
 - If the provider was never reached, `maybe_delivered` gets its old value back.
 - A normal shutdown finishes the running sends and releases the rest of the batch.

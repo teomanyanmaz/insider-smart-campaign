@@ -125,6 +125,19 @@ func TestNeverConnected(t *testing.T) {
 	}
 }
 
+// Messages that wait for a connection would later leave together.
+func TestConnectingTakesNotLong(t *testing.T) {
+	begin := time.Now()
+	// This address is reserved for documentation, so nothing ever answers.
+	result, err := New("http://192.0.2.1", 1).Send(t.Context(), message)
+	if result != NotAccepted || err == nil {
+		t.Errorf("result = %d, %v", result, err)
+	}
+	if took := time.Since(begin); took > time.Second {
+		t.Errorf("took %s", took)
+	}
+}
+
 // Go only repeats a request by itself on a connection that worked before.
 func TestBrokenConnectionIsNotRepeated(t *testing.T) {
 	var mu sync.Mutex

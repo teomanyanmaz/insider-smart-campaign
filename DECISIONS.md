@@ -134,3 +134,5 @@ Decided before building step 7.
 - **The oldest approved messages are sent first.** Sharing the speed between campaigns is fairer, but a campaign to all 5,000 test users takes under a minute per channel, so nobody waits long.
 - **"Sending" and "Finished" are not stored.** They are worked out from the messages. A stored status is quicker to read, but could disagree with them after a crash.
 - **The mock provider counts its limit in memory, but keeps the keys in the database.** The limit only looks back one second. Forgotten keys would mean duplicates after a restart.
+- **A message is checked up to 250 ms before its send slot.** Checking after the slot starts is a bit more current, but on a slow database every message would then miss its slot and nothing would be sent. A consent withdrawn in those 250 ms comes too late, like one withdrawn while the request is on its way.
+- **Connecting to the provider may take 50 ms at most.** Messages that wait for a connection would later leave together and break the limit. A real provider further away would need more time and a lower rate.

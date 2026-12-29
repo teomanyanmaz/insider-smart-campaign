@@ -54,6 +54,18 @@ test('shows the messages page by page', async () => {
   expect(document.activeElement).toBe(messages(page)[2]!.element)
 })
 
+test.each([
+  ['queued', 'Queued'],
+  ['sent', 'Sent'],
+  ['failed', 'Failed'],
+  ['unknown', 'May have arrived'],
+  ['skipped_consent', 'Skipped: no consent any more'],
+  ['skipped_address', 'Skipped: address changed'],
+])('names the status %s', async (status, name) => {
+  server(() => reply(200, { messages: [sms('1', { status })], next: null }))
+  expect(messages(await visit('/campaigns/7'))[0]!.get('.badge').text()).toBe(name)
+})
+
 test('a draft loads no messages', async () => {
   const sent = stubServer(() => reply(200, opened()), true)
   const page = await visit('/campaigns/7')

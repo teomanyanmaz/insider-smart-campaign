@@ -7,7 +7,7 @@ const channels = ['sms', 'email'] as const
 const channelsSources = ['brief', 'default', 'marketer'] as const
 const sources = ['mock', 'claude'] as const
 const statuses = ['draft', 'approved'] as const
-const messageStatuses = ['queued'] as const
+const messageStatuses = ['queued', 'sent', 'failed', 'unknown', 'skipped_consent', 'skipped_address'] as const
 const textFields = ['sms', 'subject', 'body', 'first_name_fallback'] as const
 const reasons = [
   'unknown_field', 'no_exact_value', 'either_or', 'separate_groups', 'channel', 'timing', 'consent', 'not_understood',

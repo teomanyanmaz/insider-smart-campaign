@@ -3,9 +3,9 @@
 Last updated: 2026-12-29. Deadline: 2026-12-31.
 
 ## Current state
-Step 7a done: the mock provider and our client for it work. Nothing is sent yet, because the workers come in 7b. All tests pass.
+Step 7b done: approved campaigns are sent by two workers. The page doesn't update live yet. All tests pass.
 
-Next: step 7b, sending.
+Next: step 7c, dashboard data.
 
 ## Done
 - Case brief read, open questions answered.

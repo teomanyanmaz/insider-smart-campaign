@@ -65,5 +65,24 @@ services:
       retries: 10
     restart: unless-stopped
 
+  worker: # Sends the messages of approved campaigns.
+    build:
+      context: .
+      target: app
+    command: ["worker"]
+    deploy:
+      replicas: 2 # Always more than one, so that sharing the queue and the limit is used.
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/campaigns?sslmode=disable
+      PROVIDER_URL: http://mock-provider:8080
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      mock-provider:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   db-data:

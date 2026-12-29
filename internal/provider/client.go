@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptrace"
 	"sync/atomic"
@@ -15,6 +16,11 @@ import (
 
 // Timeout is the longest that one request takes.
 const Timeout = 5 * time.Second
+
+// connectTimeout is short, because messages that wait for a connection miss their
+// send slot, and would then leave together and break the rate limit. It is enough
+// for the mock provider. One that is far away needs more, and a lower rate.
+const connectTimeout = 50 * time.Millisecond
 
 // Result says what is known about a message after a request.
 type Result int
@@ -61,6 +67,7 @@ func New(baseURL string, connections int) *Client {
 		timeout: Timeout,
 		http: &http.Client{
 			Transport: &http.Transport{
+				DialContext:         (&net.Dialer{Timeout: connectTimeout}).DialContext,
 				MaxIdleConnsPerHost: connections,
 				// Shorter than the provider's. Using a connection while the other
 				// side closes it would make the message uncertain.

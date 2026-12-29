@@ -7,8 +7,8 @@
 | # | Finding | Type | Fix when | Status |
 |---|---|---|---|---|
 | 1 | Another website can reach the API through DNS rebinding | Gap, Low | After step 8, before delivery | Planned |
-| 2 | A message that may have arrived can end as `failed` | Plan | Steps 7 and 8 | Plan fixed, code open |
-| 3 | A message that may have arrived can end as skipped | Plan | Step 7 | Plan fixed, code open |
+| 2 | A message that may have arrived can end as `failed` | Plan | Steps 7 and 8 | Fixed for step 7, retry limits in step 8 |
+| 3 | A message that may have arrived can end as skipped | Plan | Step 7 | Fixed |
 | 4 | The docs disagree on when audience editing is built | Docs | Now | Fixed |
 | 5 | The plan gives the wrong request size limit | Docs | Now | Fixed |
 | 6 | The README describes an old start page | Docs | Now | Fixed |
