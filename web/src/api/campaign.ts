@@ -2,6 +2,7 @@
 // and suggestion.go in internal/campaign.
 import { isBoolean, isCount, isListOf, isObject, isString, isTime, readBody } from './check'
 import { readEvents } from './events'
+import { failed, request, send } from './request'
 
 const channels = ['sms', 'email'] as const
 const channelsSources = ['brief', 'default', 'marketer'] as const
@@ -160,7 +161,7 @@ export interface WriteProgress {
 
 // Longer than the server's own time limits, so that its answer arrives.
 const CREATE_TIMEOUT_MS = 50_000
-const OPEN_TIMEOUT_MS = 15_000
+export const OPEN_TIMEOUT_MS = 15_000
 const SAVE_TIMEOUT_MS = 10_000
 const WRITE_TIMEOUT_MS = 80_000
 const APPROVE_TIMEOUT_MS = 15_000
@@ -349,32 +350,7 @@ async function explainRefusal(response: Response): Promise<WriteResult> {
   return { ...failed('The AI could not start writing. Try again.'), reload: false }
 }
 
-/** Undefined when no complete answer arrived. */
-async function request(method: string, url: string, input: unknown, signal: AbortSignal, timeout: number) {
-  try {
-    const response = await send(method, url, input, signal, timeout)
-    return { response, body: await readBody(response) }
-  } catch {
-    return undefined
-  }
-}
-
-function send(method: string, url: string, input: unknown, signal: AbortSignal, timeout: number): Promise<Response> {
-  return fetch(url, {
-    method,
-    ...(input !== undefined && {
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    }),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
-  })
-}
-
-const campaignPath = (id: string | number) => `/api/campaigns/${encodeURIComponent(id)}`
-
-function failed(message: string): { status: 'failed'; message: string } {
-  return { status: 'failed', message }
-}
+export const campaignPath = (id: string | number) => `/api/campaigns/${encodeURIComponent(id)}`
 
 function sentence(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`
@@ -390,7 +366,7 @@ function isOneOf<T extends string>(options: readonly T[]) {
   return (value: unknown): value is T => options.some((option) => option === value)
 }
 
-const isChannel = isOneOf(channels)
+export const isChannel = isOneOf(channels)
 const isChannelsSource = isOneOf(channelsSources)
 const isSource = isOneOf(sources)
 const isStatus = isOneOf(statuses)

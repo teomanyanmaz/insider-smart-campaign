@@ -87,4 +87,5 @@ label { font-size: 0.875rem; }
 }
 .badge.ok { color: #14613a; background: #dcf3e6; }
 .badge.unavailable { color: #9b1c1c; background: #fde4e4; }
+.badge.active { color: #1a47b8; background: #e3ebff; }
 .badge.unknown { color: #4a5365; background: #e8ebf0; }

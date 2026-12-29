@@ -1,6 +1,6 @@
 import { enableAutoUnmount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, expect, test, vi } from 'vitest'
-import { button, later, opened, reply, stubServer, visit } from '../testing/campaign'
+import { button, later, liveStreams, opened, progress, reply, stubServer, visit } from '../testing/campaign'
 
 enableAutoUnmount(afterEach)
 afterEach(() => vi.unstubAllGlobals())
@@ -104,6 +104,79 @@ test.each([
   expect(page.find('[role=alert]').exists()).toBe(false)
   expect(messages(page)).toHaveLength(2)
   expect(calls().slice(1)).toEqual(Array(2).fill('GET /api/campaigns/7/messages?after=n'))
+})
+
+const badges = (page: VueWrapper) => messages(page).map((m) => m.get('.badge').text())
+
+test('loads all shown messages again', async () => {
+  const again = later()
+  const calls = server(
+    () => reply(200, { messages: [sms('1')], next: 'a' }), () => reply(200, { messages: [sms('2')], next: 'b' }),
+    () => again.promise, () => reply(200, { messages: [sms('2', { status: 'failed' })], next: 'b' }),
+  )
+  const page = await visit('/campaigns/7')
+  await click(page, 'Show more')
+  const refresh = button(page, 'Refresh')
+  ;(refresh.element as HTMLButtonElement).focus()
+  await click(page, 'Refresh')
+  expect(badges(page)).toEqual(['Queued', 'Queued']) // Still there while loading.
+  expect(refresh.attributes('aria-disabled')).toBe('true')
+  again.answer(reply(200, { messages: [sms('1', { status: 'sent' })], next: 'a' }))
+  await flushPromises()
+  expect(badges(page)).toEqual(['Sent', 'Failed'])
+  expect(calls().slice(2)).toEqual(['GET /api/campaigns/7/messages', 'GET /api/campaigns/7/messages?after=a'])
+  expect(button(page, 'Show more')).toBeDefined()
+  expect(document.activeElement).toBe(refresh.element)
+})
+
+test('keeps the old list when loading it again fails, and tries the same again', async () => {
+  const calls = server(
+    () => reply(200, { messages: [sms('1')], next: 'a' }), () => reply(503, { error: '' }),
+    () => reply(200, { messages: [sms('1', { status: 'sent' })], next: 'a' }),
+  )
+  const page = await visit('/campaigns/7')
+  await click(page, 'Refresh')
+  expect(badges(page)).toEqual(['Queued'])
+  await click(page, 'Try again')
+  expect(badges(page)).toEqual(['Sent'])
+  expect(calls()).toEqual(Array(3).fill('GET /api/campaigns/7/messages'))
+})
+
+test('loads the messages again when sending ends', async () => {
+  const calls = server(
+    () => reply(200, { messages: [sms('1')], next: null }), () => reply(200, { messages: [sms('1', { status: 'sent' })], next: null }),
+  )
+  const page = await visit('/campaigns/7')
+  await liveStreams[0]!.update(progress({ queued: 1 }))
+  expect(calls()).toHaveLength(1)
+  await liveStreams[0]!.update(progress({ sent: 1 }, {}, true))
+  expect(calls()).toHaveLength(2)
+  expect(badges(page)).toEqual(['Sent'])
+})
+
+test('a failed automatic reload moves the focus from "Show more" to "Try again"', async () => {
+  server(() => reply(200, { messages: [sms('1')], next: 'a' }), () => reply(503, { error: '' }))
+  const page = await visit('/campaigns/7')
+  ;(button(page, 'Show more').element as HTMLButtonElement).focus()
+  await liveStreams[0]!.update(progress({ sent: 1 }, {}, true))
+  expect(document.activeElement).toBe(button(page, 'Try again').element)
+})
+
+test('loads old messages again when sending ended while they were loading', async () => {
+  const first = later()
+  server(() => first.promise, () => reply(200, { messages: [sms('1', { status: 'sent' })], next: null }))
+  const page = await visit('/campaigns/7')
+  await liveStreams[0]!.update(progress({ sent: 1 }, {}, true))
+  first.answer(reply(200, { messages: [sms('1')], next: null }))
+  await flushPromises()
+  expect(badges(page)).toEqual(['Sent'])
+})
+
+test('a finished campaign loads its messages only once', async () => {
+  const calls = server(() => reply(200, { messages: [sms('1', { status: 'sent' })], next: null }))
+  await visit('/campaigns/7')
+  await liveStreams[0]!.update(progress({ sent: 1 }, {}, true))
+  expect(calls()).toHaveLength(1)
 })
 
 test('a late answer never shows up under another campaign', async () => {

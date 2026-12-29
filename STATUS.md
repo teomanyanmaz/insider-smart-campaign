@@ -3,9 +3,9 @@
 Last updated: 2026-12-29. Deadline: 2026-12-31.
 
 ## Current state
-Step 7c done: the data for the live dashboard is ready. The pages come in 7d. All tests pass.
+Step 7 done: approved campaigns are sent, and the dashboard shows it live. The full flow from brief to sent works. All tests pass.
 
-Next: step 7d, dashboard pages.
+Next: step 8, reliability.
 
 ## Done
 - Case brief read, open questions answered.
@@ -16,11 +16,11 @@ Next: step 7d, dashboard pages.
 - Step 3: Brief to segment (mock AI).
 - Step 4: Content (mock AI).
 - Step 6: Approval.
+- Step 7: Sending and basic dashboard.
 
 ## Next
 In this order. Step 5 was moved and keeps its number.
 
-- Step 7: Sending and basic dashboard
 - Step 8: Reliability
 - Host name check (finding 1 in docs/AUDIT.md)
 - Step 5: Claude and evals

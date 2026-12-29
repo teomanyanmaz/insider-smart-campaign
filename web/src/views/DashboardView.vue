@@ -1,0 +1,183 @@
+<script setup lang="ts">
+import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { followOverview, openCampaigns, total, type CampaignSummary } from '../api/dashboard'
+import { channelNames, count, turkishTime } from '../campaign/format'
+
+const items = useTemplateRef<HTMLLIElement[]>('items')
+const listTitle = useTemplateRef<HTMLHeadingElement>('listTitle')
+const showMore = useTemplateRef<HTMLButtonElement>('showMore')
+const tryAgain = useTemplateRef<HTMLButtonElement>('tryAgain')
+const page = new AbortController()
+
+const { latest: overview, lost } = followOverview()
+const sending = computed(() => new Map(overview.value?.sending.map((c) => [c.campaign_id, c.progress])))
+
+const sendingStatus = computed(() => {
+  if (!overview.value) return lost.value ? 'The live numbers could not be loaded. Trying again…' : 'Loading the live numbers…'
+  if (lost.value) return 'The connection was lost, so these numbers are old. Trying again…'
+  const campaigns = overview.value.sending.length
+  if (campaigns === 0) return 'Nothing is being sent right now.'
+  return campaigns === 1 ? '1 campaign is being sent.' : `${count(campaigns)} campaigns are being sent.`
+})
+
+const campaigns = ref<CampaignSummary[]>([])
+const next = ref<number | null>(null)
+const loaded = ref(false)
+const loading = ref(false)
+const problem = ref('')
+const failedAgain = ref(false)
+// The last approval that the list surely knows about.
+let listedApproval: string | null | undefined
+
+/** Keeps the newest numbers, so they don't jump back when the stream leaves a campaign out. */
+function addLiveNumbers(list: CampaignSummary[]) {
+  for (const c of list) {
+    if (!c.progress?.finished) c.progress = sending.value.get(c.id) ?? c.progress
+  }
+}
+
+/** Loads one more page, or everything that is shown again. */
+async function load(again: boolean) {
+  if (loading.value) return
+  loading.value = true
+  problem.value = ''
+  if (again) listedApproval = overview.value?.last_approved_at
+  const shown = campaigns.value.length
+  const list = again ? [] : [...campaigns.value]
+  let place = again ? null : next.value
+  do {
+    const answer = await openCampaigns(place, page.signal)
+    if (page.signal.aborted) return
+    if (answer.status === 'failed') {
+      const focused = showMore.value !== null && document.activeElement === showMore.value
+      loading.value = false
+      problem.value = answer.message
+      failedAgain.value = again
+      if (again && !focused) return
+      await nextTick()
+      tryAgain.value?.focus({ preventScroll: true }) // It replaces "Show more".
+      return
+    }
+    list.push(...answer.campaigns)
+    place = answer.next
+  } while (again && place !== null && list.length < shown)
+  loading.value = false
+  loaded.value = true
+  addLiveNumbers(list)
+  campaigns.value = list
+  next.value = place
+  if (again) return
+  await nextTick()
+  items.value?.[shown]?.querySelector('a')?.focus({ preventScroll: true }) // "Show more" may be gone.
+}
+
+function retry() {
+  listTitle.value?.focus({ preventScroll: true }) // The button that had the focus disappears.
+  void load(failedAgain.value)
+}
+
+// The stream only has what is being sent. When a campaign was approved or is
+// finished, the list has the rest. A short one may never have been in the stream.
+watch(overview, (now) => {
+  addLiveNumbers(campaigns.value)
+  if (!now || !loaded.value || problem.value) return
+  const finished = campaigns.value.some((c) => c.progress && !c.progress.finished && !sending.value.has(c.id))
+  // The time of the last approval stays the same when an earlier one takes longer.
+  const approved = campaigns.value.some((c) => c.approved_at === null && sending.value.has(c.id))
+  if (finished || approved || now.last_approved_at !== listedApproval) void load(true)
+})
+
+const rows = computed(() => campaigns.value.map((c) => {
+  const row = {
+    id: c.id,
+    brief: c.brief,
+    channels: c.channels.map((channel) => channelNames[channel]).join(' and '),
+    date: c.approved_at === null ? `Created ${turkishTime(c.created_at)}` : `Approved ${turkishTime(c.approved_at)}`,
+  }
+  if (!c.progress) return { ...row, state: 'Draft', look: 'unknown', sent: '' }
+  const { finished, sms, email } = c.progress
+  return {
+    ...row,
+    ...(finished ? { state: 'Finished', look: 'ok' } : { state: 'Sending', look: 'active' }),
+    sent: `${count(sms.sent + email.sent)} of ${count(total(sms) + total(email))} sent`,
+  }
+}))
+
+const listStatus = computed(() => {
+  if (!loaded.value) return problem.value ? '' : 'Loading the campaigns…'
+  return campaigns.value.length === 0 ? 'There are no campaigns yet.' : ''
+})
+
+void load(true)
+onUnmounted(() => page.abort())
+</script>
+
+<template>
+  <h1>Dashboard</h1>
+  <div class="sections">
+    <section class="card" aria-labelledby="rate-title">
+      <h2 id="rate-title">Send rate</h2>
+      <p role="status" data-test="rate-status">{{ sendingStatus }}</p>
+      <dl v-if="overview" :class="['rates', { old: lost }]">
+        <div v-for="channel in (['sms', 'email'] as const)" :key="channel" :data-test="`rate-${channel}`">
+          <dt>{{ channelNames[channel] }}</dt>
+          <dd><span class="rate">{{ count(overview.per_second[channel]) }}</span> per second</dd>
+          <dd class="note">Limit {{ count(overview.limit) }}</dd>
+        </div>
+      </dl>
+      <p class="note">For all campaigns together. Sending stays a bit below the limit on purpose.</p>
+    </section>
+
+    <section class="card" aria-labelledby="list-title" :aria-busy="loading">
+      <h2 id="list-title" ref="listTitle" tabindex="-1">Campaigns</h2>
+      <p v-if="listStatus" role="status" data-test="list-status">{{ listStatus }}</p>
+      <RouterLink v-if="loaded && rows.length === 0" to="/campaigns/new">Create a campaign</RouterLink>
+      <ul v-if="rows.length > 0">
+        <li v-for="row in rows" :key="row.id" ref="items" data-test="campaign">
+          <div class="line">
+            <RouterLink :to="`/campaigns/${row.id}`" class="brief">{{ row.brief }}</RouterLink>
+            <span :class="['badge', row.look]">{{ row.state }}</span>
+          </div>
+          <div class="line note">
+            <span>{{ row.channels }} · {{ row.date }}</span>
+            <span class="sent">{{ row.sent }}</span>
+          </div>
+        </li>
+      </ul>
+      <div v-if="problem" role="alert">
+        <p class="problem">{{ problem }}</p>
+        <button ref="tryAgain" type="button" class="button" @click="retry">Try again</button>
+      </div>
+      <button
+        v-else-if="next !== null" ref="showMore" type="button" class="button" :aria-disabled="loading"
+        @click="load(false)"
+      >
+        Show more
+      </button>
+      <p v-if="rows.length > 0" class="note">Times are Turkish time.</p>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.sections { display: grid; gap: 1rem; }
+section.card { min-width: 0; padding: 1rem; }
+h2 { margin: 0 0 0.25rem; font-size: 1.125rem; }
+p { margin: 0 0 0.5rem; }
+.note { font-size: 0.875rem; color: var(--muted); }
+p.note { margin: 0.5rem 0 0; }
+.old { opacity: 0.45; }
+.rates { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.75rem; margin: 0.75rem 0; }
+.rates > div { padding: 0.75rem; background: var(--page); border-radius: 0.375rem; }
+dt { font-size: 0.875rem; color: var(--muted); }
+dd { margin: 0; }
+.rate { font-size: 2rem; font-weight: 650; line-height: 1.2; }
+ul { margin: 0 0 0.75rem; padding: 0; list-style: none; }
+li { padding: 0.75rem 0; border-top: 1px solid var(--line); }
+.line { display: flex; justify-content: space-between; align-items: baseline; gap: 0.25rem 0.75rem; }
+.line.note { flex-wrap: wrap; }
+/* The brief can be long, and its start is enough to recognise it. */
+.brief { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge { flex: none; }
+.sent { font-variant-numeric: tabular-nums; }
+</style>

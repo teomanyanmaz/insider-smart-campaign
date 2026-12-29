@@ -1,22 +1,26 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { openMessages, type Message } from '../api/campaign'
-import { count, countMessages } from '../campaign/format'
+import { channelNames, count, countMessages, messageStatuses } from '../campaign/format'
 
 const props = defineProps<{
   campaignId: number
   /** How many there are of each. */
   totals: { sms: number; email: number }
+  /** Every message has its final status, so "Queued" on screen is old. */
+  finished: boolean
 }>()
 const items = useTemplateRef<HTMLLIElement[]>('items')
 const title = useTemplateRef<HTMLHeadingElement>('title')
-const again = useTemplateRef<HTMLButtonElement>('again')
+const showMore = useTemplateRef<HTMLButtonElement>('showMore')
+const tryAgain = useTemplateRef<HTMLButtonElement>('tryAgain')
 const page = new AbortController()
 
 const messages = ref<Message[]>([])
 const next = ref<string | null>(null)
 const loading = ref(false)
 const problem = ref('')
+const failedAgain = ref(false)
 
 const status = computed(() => {
   if (loading.value) return 'Loading the messages…'
@@ -25,43 +29,47 @@ const status = computed(() => {
   return `Showing ${count(messages.value.length)} of ${countMessages(props.totals)}.`
 })
 
-/** Loads the first page, or the one after what is shown. */
-async function load() {
+/** Loads one more page, or everything that is shown again. */
+async function load(again = false) {
   if (loading.value) return
   loading.value = true
   problem.value = ''
   const shown = messages.value.length
-  const answer = await openMessages(props.campaignId, next.value, page.signal)
-  if (page.signal.aborted) return
+  const list = again ? [] : [...messages.value]
+  let place = again ? null : next.value
+  do {
+    const answer = await openMessages(props.campaignId, place, page.signal)
+    if (page.signal.aborted) return
+    if (answer.status === 'failed') {
+      const focused = showMore.value !== null && document.activeElement === showMore.value
+      loading.value = false
+      problem.value = answer.message
+      failedAgain.value = again
+      if (shown === 0 || (again && !focused)) return
+      await nextTick()
+      tryAgain.value?.focus({ preventScroll: true }) // It replaces "Show more".
+      return
+    }
+    list.push(...answer.messages)
+    place = answer.next
+  } while (again && place !== null && list.length < shown)
   loading.value = false
-  if (answer.status === 'failed') {
-    problem.value = answer.message
-    if (shown === 0) return
-    await nextTick()
-    again.value?.focus({ preventScroll: true }) // It replaces "Show more".
-    return
-  }
-  messages.value.push(...answer.messages)
-  next.value = answer.next
-  if (shown === 0) return // Nobody asked for it, so the focus stays where it is.
+  messages.value = list
+  next.value = place
+  if (shown === 0 || again) return // Nobody asked for more, so the focus stays where it is.
   await nextTick()
   items.value?.[shown]?.focus({ preventScroll: true }) // "Show more" may be gone, and these are new.
 }
 
 function retry() {
   title.value?.focus({ preventScroll: true }) // The button that had the focus disappears.
-  void load()
+  void load(failedAgain.value)
 }
 
-const channelNames = { sms: 'SMS', email: 'Email' }
-const statuses = {
-  queued: { name: 'Queued', look: 'unknown' },
-  sent: { name: 'Sent', look: 'ok' },
-  failed: { name: 'Failed', look: 'unavailable' },
-  unknown: { name: 'May have arrived', look: 'unknown' },
-  skipped_consent: { name: 'Skipped: no consent any more', look: 'unknown' },
-  skipped_address: { name: 'Skipped: address changed', look: 'unknown' },
-}
+// Also when they were loaded just before the last one was sent.
+const outdated = computed(() =>
+  props.finished && !loading.value && !problem.value && messages.value.some(({ status }) => status === 'queued'))
+watch(outdated, (now) => { if (now) void load(true) })
 
 void load()
 onUnmounted(() => page.abort())
@@ -69,13 +77,16 @@ onUnmounted(() => page.abort())
 
 <template>
   <section class="card" aria-labelledby="messages-title" :aria-busy="loading">
-    <h2 id="messages-title" ref="title" tabindex="-1">Messages</h2>
+    <div class="line">
+      <h2 id="messages-title" ref="title" tabindex="-1">Messages</h2>
+      <button v-if="messages.length > 0" type="button" class="button" :aria-disabled="loading" @click="load(true)">Refresh</button>
+    </div>
     <p role="status" data-test="messages-status">{{ status }}</p>
     <ul v-if="messages.length > 0">
       <li v-for="message in messages" :key="message.id" ref="items" tabindex="-1" data-test="message">
         <div class="line">
           <span class="to">{{ channelNames[message.channel] }} to {{ message.address }}</span>
-          <span :class="['badge', statuses[message.status].look]">{{ statuses[message.status].name }}</span>
+          <span :class="['badge', messageStatuses[message.status].look]">{{ messageStatuses[message.status].name }}</span>
         </div>
         <p v-if="message.channel === 'sms'" class="text">{{ message.body }}</p>
         <details v-else>
@@ -86,9 +97,13 @@ onUnmounted(() => page.abort())
     </ul>
     <div v-if="problem" role="alert">
       <p class="problem">{{ problem }}</p>
-      <button ref="again" type="button" class="button" @click="retry">Try again</button>
+      <button ref="tryAgain" type="button" class="button" @click="retry">Try again</button>
     </div>
-    <button v-else-if="next !== null" type="button" class="button" :aria-disabled="loading" @click="load">Show more</button>
+    <button
+      v-else-if="next !== null" ref="showMore" type="button" class="button" :aria-disabled="loading" @click="load()"
+    >
+      Show more
+    </button>
   </section>
 </template>
 

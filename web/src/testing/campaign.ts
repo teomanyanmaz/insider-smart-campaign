@@ -69,6 +69,8 @@ export function stubServer(
   answer: (call: string, body: unknown) => Response | Promise<Response>, answersMessages = false,
 ): Sent[] {
   const sent: Sent[] = []
+  liveStreams.length = 0
+  vi.stubGlobal('EventSource', LiveStream)
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     const call = `${init.method} ${url}`
     if (!answersMessages && /^GET .*\/messages$/.test(call)) return reply(200, { messages: [], next: null })
@@ -78,6 +80,30 @@ export function stubServer(
   }))
   return sent
 }
+
+/** Every stream of live numbers that the page opened, in order. */
+export const liveStreams: LiveStream[] = []
+
+/** Replaces the browser's EventSource. The test sends the updates itself. */
+class LiveStream extends EventTarget {
+  closed = false
+  constructor(readonly url: string) {
+    super()
+    liveStreams.push(this)
+  }
+
+  close() { this.closed = true }
+  update(data: unknown) { return this.raw(JSON.stringify(data)) }
+  raw(data: string) { this.dispatchEvent(new MessageEvent('update', { data })); return flushPromises() }
+  fail() { this.dispatchEvent(new Event('error')); return flushPromises() }
+}
+
+/** How many messages of a channel have each status. */
+export const counts = (changes = {}) => ({
+  queued: 0, sent: 0, failed: 0, unknown: 0, skipped_consent: 0, skipped_address: 0, took_ms: null, average: null, ...changes,
+})
+
+export const progress = (sms = {}, email = {}, finished = false) => ({ finished, sms: counts(sms), email: counts(email) })
 
 /** A promise that the test settles itself. */
 export function later() {
@@ -114,6 +140,14 @@ export async function visit(path: string, state: unknown = null) {
   await router.isReady()
   await flushPromises()
   return page
+}
+
+/** What is on screen, with a space between elements. `text()` puts them right after each other. */
+export function words(part: { element: Node }): string {
+  const texts = document.createTreeWalker(part.element, NodeFilter.SHOW_TEXT)
+  const found: string[] = []
+  while (texts.nextNode()) found.push(texts.currentNode.textContent!.trim())
+  return found.filter((text) => text !== '').join(' ')
 }
 
 export const button = (page: VueWrapper, name: string) => page.findAll('button').find((b) => b.text() === name)!

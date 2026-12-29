@@ -6,12 +6,13 @@ import {
 } from '../api/campaign'
 import type { PreviewResult } from '../api/segment'
 import { sameTexts } from '../campaign/text'
-import { turkishTime } from '../campaign/format'
+import { channelNames, turkishTime } from '../campaign/format'
 import AudienceCounts from '../components/AudienceCounts.vue'
 import CampaignApproval from '../components/CampaignApproval.vue'
 import CampaignMessages from '../components/CampaignMessages.vue'
 import CampaignReview from '../components/CampaignReview.vue'
 import CampaignTexts from '../components/CampaignTexts.vue'
+import SendingProgress from '../components/SendingProgress.vue'
 import UnsupportedPart from '../components/UnsupportedPart.vue'
 
 const props = defineProps<{ id: string }>()
@@ -26,6 +27,7 @@ const problems = ref(new Map<number, string>())
 const measured = ref<Texts>()
 const measuringFailed = ref(false)
 const writeNow = ref(false)
+const sendingFinished = ref(false)
 let requests = new AbortController()
 let measuring = new AbortController()
 const isMeasuring = ref(false)
@@ -42,6 +44,7 @@ async function load() {
   campaign.value = undefined
   failure.value = undefined
   measuringFailed.value = false
+  sendingFinished.value = false
   saving.value.clear()
   problems.value.clear()
   const answer = await openCampaign(props.id, mine.signal)
@@ -170,7 +173,6 @@ const leftOut = computed(() =>
     .join(', '),
 )
 
-const channelNames = { sms: 'SMS', email: 'Email' }
 const channelsSourceNames = {
   brief: 'From the brief',
   default: 'Default, because the brief doesn’t ask for SMS or email',
@@ -209,6 +211,9 @@ onUnmounted(() => {
   </div>
   <p v-else-if="!campaign" role="status">Loading the campaign…</p>
   <div v-else class="sections">
+    <!-- First, because everything else is no longer changing. -->
+    <SendingProgress v-if="approved" :key="campaign.id" :campaign-id="campaign.id" @finished="sendingFinished = true" />
+
     <section class="card" aria-labelledby="brief-title">
       <h2 id="brief-title">Brief</h2>
       <p class="brief" data-test="brief">{{ campaign.brief }}</p>
@@ -270,7 +275,10 @@ onUnmounted(() => {
       <p v-else class="note">New orders and consent changes can still change these numbers.</p>
     </AudienceCounts>
 
-    <CampaignMessages v-if="approved" :key="campaign.id" :campaign-id="campaign.id" :totals="campaign.audience.recipients" />
+    <CampaignMessages
+      v-if="approved" :key="campaign.id" :campaign-id="campaign.id" :totals="campaign.audience.recipients"
+      :finished="sendingFinished"
+    />
     <CampaignReview v-else :review="review" :checking="isMeasuring" :writing="isWriting" @reload="measure">
       <CampaignApproval
         :key="campaign.id" :campaign="{ ...campaign, review }" :checking="isMeasuring" :waiting="waiting"

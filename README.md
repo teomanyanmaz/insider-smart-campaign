@@ -4,7 +4,7 @@ A tool for creating SMS and email campaigns with AI. You describe who you want t
 
 No real messages are sent. The users and the SMS/email service are fake.
 
-> **In development:** right now you can write a brief, edit the texts, approve the campaign, and it is sent to the fake SMS/email service. The texts come from a mock AI. The live dashboard comes next.
+> **In development:** right now you can write a brief, edit the texts, approve the campaign, and watch it being sent to the fake SMS/email service on a live dashboard. The texts come from a mock AI. Handling faults comes next.
 
 ## Start the project
 
