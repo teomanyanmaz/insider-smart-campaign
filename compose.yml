@@ -53,6 +53,11 @@ services:
     command: ["mockprovider"]
     environment:
       DATABASE_URL: postgres://app:app@db:5432/campaigns?sslmode=disable
+      # Faults on purpose, so that retries can be seen. 0 turns one off. See .env.example.
+      PROVIDER_ERROR_PERCENT: ${PROVIDER_ERROR_PERCENT:-3}
+      PROVIDER_DROP_PERCENT: ${PROVIDER_DROP_PERCENT:-1}
+      PROVIDER_LIMIT_PERCENT: ${PROVIDER_LIMIT_PERCENT:-0.2}
+      PROVIDER_LIMIT_SECONDS: ${PROVIDER_LIMIT_SECONDS:-3}
     depends_on:
       db:
         condition: service_healthy

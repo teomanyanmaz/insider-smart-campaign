@@ -471,6 +471,7 @@ var (
 		`(?:except(?: for)?|excluding|all|every|our|the|of)(?: (?:our|the|all))* `+channel+` (?:subscribers?|users?|customers?|members?|recipients?|lists?)`,
 		`(?:to|for|only) `+channel+` subscribers?`,
 		`(?:who|that) (?:(?:do not|don't|does not|doesn't) )?(?:have|has|had|use|get|receive|received|opened|read) (?:(?:an?|any|our|no|the) )*`+channel+`(?: address(?:es)?)?`,
+		`(?:who|that|which) (?:(?:also|still|just|only|now) )*`+channel+` us`,
 		`with(?:out| no)(?: (?:an?|any))? `+channel+` address(?:es)?`,
 		channel+` (?:abone[a-z]*|(?:kullanici|musteri)l[ae]rin[ae]|(?:alan|almayan|acan|acmayan|okuyan|okumayan|kullanan|olan|olmayan|gonderen|atan)[a-z]*)`)
 	withoutChannel = regexp.MustCompile(`^(?:without|no)\b`)

@@ -9,6 +9,7 @@ import (
 
 	"insider-campaign/internal/campaign"
 	"insider-campaign/internal/dispatch"
+	"insider-campaign/internal/provider"
 	"insider-campaign/internal/store"
 )
 
@@ -20,6 +21,7 @@ type LiveStore interface {
 	Campaigns(ctx context.Context, before int64) (campaigns []store.CampaignSummary, more bool, err error)
 	Progress(ctx context.Context, id int64) (dispatch.Progress, error)
 	Overview(ctx context.Context) (dispatch.Overview, error)
+	Metrics(ctx context.Context) ([]dispatch.Metrics, error)
 }
 
 // Live is what the dashboard routes need.
@@ -68,6 +70,80 @@ type overviewResponse struct {
 	Limit          int               `json:"limit"` // Per second and channel.
 	Sending        []sendingCampaign `json:"sending"`
 	LastApprovedAt *time.Time        `json:"last_approved_at"`
+	Channels       channelsResponse  `json:"channels"`
+	Failures       []failureResponse `json:"failures"` // The newest first.
+}
+
+type channelsResponse struct {
+	SMS   activityResponse `json:"sms"`
+	Email activityResponse `json:"email"`
+}
+
+type activityResponse struct {
+	PausedMS int64            `json:"paused_ms"` // 0 when it isn't paused.
+	Retrying int              `json:"retrying"`  // How many of the queued ones.
+	Messages messagesByStatus `json:"messages"`
+	Requests requestsByResult `json:"requests"`
+	Seconds  []secondResponse `json:"seconds"` // The oldest first.
+}
+
+type messagesByStatus struct {
+	Queued         int `json:"queued"`
+	Sent           int `json:"sent"`
+	Failed         int `json:"failed"`
+	Unknown        int `json:"unknown"`
+	SkippedConsent int `json:"skipped_consent"`
+	SkippedAddress int `json:"skipped_address"`
+}
+
+type requestsByResult struct {
+	Accepted     int `json:"accepted"`
+	Limited      int `json:"limited"`
+	ServerError  int `json:"server_error"`
+	Timeout      int `json:"timeout"`
+	Dropped      int `json:"dropped"`
+	NoConnection int `json:"no_connection"`
+	Refused      int `json:"refused"`
+	Unexpected   int `json:"unexpected"`
+}
+
+type secondResponse struct {
+	Requests int `json:"requests"`
+	Failed   int `json:"failed"`
+}
+
+type failureResponse struct {
+	ID         int64            `json:"id"`
+	At         time.Time        `json:"at"`
+	CampaignID int64            `json:"campaign_id"`
+	Channel    campaign.Channel `json:"channel"`
+	Address    string           `json:"address"` // Masked.
+	Reason     string           `json:"reason"`
+	Status     dispatch.Status  `json:"status"` // Of the message now.
+}
+
+func newActivity(a dispatch.Activity) activityResponse {
+	requests := func(reason provider.Reason) int { return a.Requests[string(reason)] }
+	response := activityResponse{
+		PausedMS: a.Paused.Milliseconds(),
+		Retrying: a.Retrying,
+		Messages: messagesByStatus{
+			Queued: a.Messages[dispatch.StatusQueued], Sent: a.Messages[dispatch.StatusSent],
+			Failed: a.Messages[dispatch.StatusFailed], Unknown: a.Messages[dispatch.StatusUnknown],
+			SkippedConsent: a.Messages[dispatch.StatusSkippedConsent], SkippedAddress: a.Messages[dispatch.StatusSkippedAddress],
+		},
+		Requests: requestsByResult{
+			Accepted: a.Requests["accepted"], Limited: requests(provider.ReasonLimited), ServerError: requests(provider.ReasonServerError),
+			Timeout: requests(provider.ReasonTimeout), Dropped: requests(provider.ReasonDropped),
+			NoConnection: requests(provider.ReasonNoConnection), Refused: requests(provider.ReasonRefused),
+			Unexpected: requests(provider.ReasonUnexpected),
+		},
+		Seconds: make([]secondResponse, len(a.Seconds)),
+	}
+	for i, second := range a.Seconds {
+		response.Seconds[i] = secondResponse(second)
+	}
+	return response
 }
 
 type sendingCampaign struct {
@@ -149,6 +225,13 @@ func handleDashboard(live Live) http.HandlerFunc {
 				Limit:          dispatch.Limit,
 				Sending:        make([]sendingCampaign, len(overview.Sending)),
 				LastApprovedAt: overview.LastApprovedAt,
+				Channels: channelsResponse{
+					SMS: newActivity(overview.Channels[campaign.ChannelSMS]), Email: newActivity(overview.Channels[campaign.ChannelEmail]),
+				},
+				Failures: make([]failureResponse, len(overview.Failures)),
+			}
+			for i, f := range overview.Failures {
+				response.Failures[i] = failureResponse{f.ID, f.At, f.CampaignID, f.Channel, campaign.MaskAddress(f.Address), f.Reason, f.Status}
 			}
 			for i, c := range overview.Sending {
 				response.Sending[i] = sendingCampaign{c.CampaignID, newProgress(c.Progress)}

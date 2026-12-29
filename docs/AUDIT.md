@@ -6,8 +6,8 @@
 
 | # | Finding | Type | Fix when | Status |
 |---|---|---|---|---|
-| 1 | Another website can reach the API through DNS rebinding | Gap, Low | Step 8 | Planned |
-| 2 | A message that may have arrived can end as `failed` | Plan | Steps 7 and 8 | Fixed for step 7, retry limits in step 8 |
+| 1 | Another website can reach the API through DNS rebinding | Gap, Low | - | Accepted, not fixed |
+| 2 | A message that may have arrived can end as `failed` | Plan | Steps 7 and 8 | Fixed |
 | 3 | A message that may have arrived can end as skipped | Plan | Step 7 | Fixed |
 | 4 | The docs disagree on when audience editing is built | Docs | Now | Fixed |
 | 5 | The plan gives the wrong request size limit | Docs | Now | Fixed |
@@ -25,7 +25,9 @@
 
 It is low because the app runs locally with fake users, the attacker has to use the same port, and some browsers may block it.
 
-**Fix:** answer 403 when the request's host name isn't `127.0.0.1` or `localhost`. Allow any port, because `API_PORT` can change it. The check goes around the existing one and covers every route, including reads.
+**Decision (2026-12-29):** not fixed. The case doesn't ask for it, and the app runs locally with fake users. The fix below was built and removed again, because it made the tests and the later browser test more complicated than the risk is worth. The README lists it as a limitation.
+
+**Possible fix:** answer 403 when the request's host name isn't `127.0.0.1` or `localhost`. Allow any port, because `API_PORT` can change it. The check goes around the existing one and covers every route, including reads.
 
 ```go
 func localOnly(next http.Handler) http.Handler {
@@ -125,14 +127,14 @@ Because of the crash case, the column should be added in step 7, not step 8.
 1. Fix the docs: findings 4, 5 and 6. Done.
 2. Update the plan for findings 2 and 3, because they affect the database changes in step 7. Done.
 3. Build step 7 with the new column, and step 8 with the retry cases.
-4. Add the host check from finding 1 with its tests, as the first part of step 8. Nothing else in step 7 or 8 depends on it.
+4. Finding 1 is accepted and not fixed.
 5. Run `/risk-audit` again after steps 7 and 8, and before delivery.
 
 ## Decisions
 
 Approved on 2026-12-28.
 
-- **Finding 1:** the host name in seven existing test requests may be changed. `TestAnotherWebsiteCantStartWriting` must be one of them, or it would pass because of the host check and no longer test the cross-origin protection.
+- **Finding 1:** first planned for step 8, then accepted on 2026-12-29.
 - **Findings 2 and 3:** the column is `maybe_delivered`, and the status for a changed address is `skipped_address`.
 
 ## What this audit doesn't prove

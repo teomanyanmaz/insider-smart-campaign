@@ -373,6 +373,73 @@ func TestEverydayWordings(t *testing.T) {
 	}
 }
 
+// Words that are harmless elsewhere say who the users are after "who". Dropping
+// them would turn "customers who write to us" into everyone.
+func TestWhoAndThatDescribePeople(t *testing.T) {
+	izmir, everyone, lastMonth := []string{in(`"İzmir"`)}, []string{allUsersRule}, []string{during("purchased", "last_month")}
+	item := func(text string) []campaign.Unsupported {
+		return []campaign.Unsupported{{Text: text, Reason: notUnderstood}}
+	}
+	for _, e := range []example{
+		{"Email all customers who write to us", nil, email, item("who write to us")},
+		{"Email all customers who are with us", nil, email, item("who are with us")},
+		{"Email all customers who thank us for our offers", nil, email, item("who thank us")},
+		{"Email all customers who send us messages about our products", nil, email, item("who send us messages")},
+		{"Email all customers who keep items", nil, email, item("who keep items")},
+		{"Email all customers who still have items", nil, email, item("who still have items")},
+		{"Email all customers that keep items", nil, email, item("that keep items")},
+		{"Email all customers which have products", nil, email, item("which have products")},
+		{"Email those who write to us", nil, email, item("who write to us")},
+		{"Email customers in Izmir who write to us", izmir, email, item("who write to us")},
+		{"Email customers in Izmir about our sale who write to us", izmir, email, item("who write to us")},
+		{"Email all customers who live alone", nil, email, item("alone")},
+		{"Email all customers who email us", nil, email, []campaign.Unsupported{{Text: "who email us", Reason: noData}}},
+		{"Email all customers that deal with us", nil, email, item("that deal with us")},
+		{"Email customers who only ordered last month", lastMonth, email, item("who only")},
+		{"Email customers who have only ordered last month", lastMonth, email, item("who have only")},
+
+		// The description can go on after a condition, an "and" or a comma.
+		{"Email customers who live in Izmir and write to us", izmir, email, item("write to us")},
+		{"Email customers who ordered last month and write to us", lastMonth, email, item("write to us")},
+		{"Email customers who live in Izmir and also send us messages", izmir, email, item("send us")},
+		{"Email customers who live in Izmir and email us", izmir, email, item("email us")},
+		{"Email customers who live in Izmir and keep items", izmir, email, item("keep items")},
+		{"Email all customers who are live and write to us", nil, email, item("write to us")},
+		{"Email all customers who, now and then, write to us", nil, email, item("write to us")},
+		{"Email all customers in Izmir that write to us", izmir, email, item("that write to us")},
+		{"Email customers who ordered last month that write to us", lastMonth, email, item("that write to us")},
+
+		// These say nothing by themselves, or lead to a condition.
+		{"Email all customers who are live", everyone, email, nil},
+		{"Email customers who live in Izmir", izmir, email, nil},
+		{"Email customers that are based in Izmir", izmir, email, nil},
+		{"Email our customers in Izmir who are our users", izmir, email, nil},
+		{"Email customers who just ordered yesterday", []string{during("purchased", "yesterday")}, email, nil},
+		{"Email customers who have also ordered last month", lastMonth, email, nil},
+		{"Email customers who, in the last 30 days, ordered", []string{since("purchased", "30")}, email, nil},
+		{"Email customers who are both in Izmir and ordered last month", []string{izmir[0], lastMonth[0]}, email, nil},
+
+		// "That" can also start the message.
+		{"Tell all customers that we have new products", everyone, nil, nil},
+		{"Tell all customers that now we have new products", everyone, nil, nil},
+		{"Tell all customers that our sale is live", everyone, nil, nil},
+		{"Tell all customers that this offer is valid", everyone, nil, nil},
+		{"Tell all customers that all items are live", everyone, nil, nil},
+		{"Tell all customers that every item is on sale", everyone, nil, nil},
+		{"Tell all customers that promo codes are live", everyone, nil, nil},
+		{"Tell all customers who we are", everyone, nil, nil},
+		{"Tell all customers that we have a sale who live in Izmir and write to us", izmir, nil, item("write to us")},
+		{"Tell customers in Izmir that we have a sale", izmir, nil, nil},
+		{"Email customers who live in Izmir and tell them we have a sale", izmir, email, nil},
+		{"Email customers who live in Izmir and tell them to write to us", izmir, email, nil},
+		{"Email customers who live in Izmir and offer them our products", izmir, email, nil},
+		{"Email all customers. Tell them that we have a sale", everyone, email, nil},
+		{"Email all customers about our sale that is live", everyone, email, nil},
+	} {
+		check(t, e)
+	}
+}
+
 // Reading these without the "not" would reach exactly the wrong people.
 func TestExclusionsNeverTurnIntoTheOpposite(t *testing.T) {
 	izmir := []string{in(`"İzmir"`)}

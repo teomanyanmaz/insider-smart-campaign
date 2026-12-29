@@ -34,18 +34,24 @@ type message struct {
 	Body    string `json:"body"`
 }
 
-// New returns the handler of the service.
+// New returns the handler of a service without faults.
 func New(deliveries Deliveries, delay Delay) http.Handler {
+	return NewFaulty(deliveries, delay, Faults{})
+}
+
+// NewFaulty returns the handler of the service.
+func NewFaulty(deliveries Deliveries, delay Delay, faults Faults) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
-	mux.HandleFunc("POST /messages", handleMessage(deliveries, delay))
+	mux.HandleFunc("POST /messages", handleMessage(deliveries, delay, faults))
 	return mux
 }
 
-func handleMessage(deliveries Deliveries, delay Delay) http.HandlerFunc {
+func handleMessage(deliveries Deliveries, delay Delay, faults Faults) http.HandlerFunc {
 	limits := map[string]*limiter{"sms": {}, "email": {}}
+	periods := map[string]*limitPeriod{"sms": {}, "email": {}}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var m message
 		if err := json.UnmarshalRead(http.MaxBytesReader(w, r.Body, maxBodyBytes), &m); err != nil {
@@ -62,6 +68,11 @@ func handleMessage(deliveries Deliveries, delay Delay) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "the Idempotency-Key must be a UUID")
 			return
 		}
+		if retryAfter, refused := periods[m.Channel].refuses(time.Now(), faults); refused {
+			w.Header().Set("Retry-After", retryAfter)
+			writeError(w, http.StatusTooManyRequests, "this channel is busy")
+			return
+		}
 		// A repeated key counts too, because it is a request like any other.
 		if wait := limit.allow(time.Now()); wait > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(roundUp(wait)))
@@ -71,10 +82,17 @@ func handleMessage(deliveries Deliveries, delay Delay) http.HandlerFunc {
 		if !delay.wait(r.Context()) {
 			return // The sender gave up, and nothing was delivered.
 		}
+		if happens(faults.ServerError) {
+			writeError(w, http.StatusInternalServerError, "something went wrong")
+			return
+		}
 		if err := deliveries.SaveDelivery(r.Context(), key.String(), m.Channel); err != nil {
 			slog.Error("mock provider", "error", err)
 			// It may be saved, and an error status would say that it surely isn't.
 			panic(http.ErrAbortHandler) // Drops the connection.
+		}
+		if happens(faults.Drop) {
+			panic(http.ErrAbortHandler)
 		}
 		write(w, http.StatusOK, map[string]string{"status": "accepted"})
 	}

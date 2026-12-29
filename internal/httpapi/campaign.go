@@ -45,6 +45,7 @@ type Campaigns struct {
 	Writer  TextWriter
 	Store   CampaignStore
 	Live    Live
+	People  PeopleStore
 }
 
 type campaignResponse struct {
@@ -404,6 +405,7 @@ var clientErrors = []struct {
 	{campaign.ErrInvalidChannels, http.StatusUnprocessableEntity, ""},
 	{content.ErrTextTooLong, http.StatusUnprocessableEntity, ""},
 	{campaign.ErrNotFound, http.StatusNotFound, ""},
+	{store.ErrNoPerson, http.StatusNotFound, ""},
 	{campaign.ErrChanged, http.StatusConflict, "changed"},
 	{campaign.ErrApproved, http.StatusConflict, "approved"},
 	{campaign.ErrReviewChanged, http.StatusConflict, "review_changed"},

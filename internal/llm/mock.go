@@ -757,6 +757,9 @@ func (r *reader) readUnknownWords(s *sentence) {
 			if tone[word.FindString(m.text)] && isMessageWord(word.FindString(r.folded[m.end:s.end])) {
 				continue
 			}
+			if haveAlso.MatchString(m.text) {
+				continue
+			}
 			r.use(m.span)
 			s.report(m.span, campaign.ReasonNotUnderstood)
 		}
@@ -767,6 +770,7 @@ func (r *reader) readUnknownWords(s *sentence) {
 			s.report(m.span, campaign.ReasonNotUnderstood)
 		}
 	}
+	r.readClauses(s)
 
 	var left []span
 	for _, at := range word.FindAllIndex(r.free[s.start:s.end], -1) {

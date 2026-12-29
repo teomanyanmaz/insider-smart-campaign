@@ -21,6 +21,7 @@ func New(db Pinger, audiences AudienceCounter, campaigns Campaigns, web fs.FS) h
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", allow(http.MethodGet, http.HandlerFunc(handleHealth)))
 	mux.Handle("/readyz", allow(http.MethodGet, handleReady(db)))
+	mux.Handle("/metrics", allow(http.MethodGet, handleMetrics(campaigns.Live)))
 	mux.Handle("/api/segment/fields", allow(http.MethodGet, http.HandlerFunc(handleSegmentFields)))
 	mux.Handle("/api/segment/preview", allow(http.MethodPost, handleSegmentPreview(audiences)))
 	mux.Handle("/api/campaigns", allow(http.MethodPost, handleCreateCampaign(campaigns.Drafter)))
@@ -37,6 +38,8 @@ func New(db Pinger, audiences AudienceCounter, campaigns Campaigns, web fs.FS) h
 	mux.Handle("/api/campaigns/{id}/progress", allow(http.MethodGet, handleProgress(campaigns.Live)))
 	mux.Handle("/api/dashboard", allow(http.MethodGet, handleCampaignList(campaigns.Live)))
 	mux.Handle("/api/dashboard/events", allow(http.MethodGet, handleDashboard(campaigns.Live)))
+	mux.Handle("/api/people", allow(http.MethodGet, handlePeople(campaigns.People)))
+	mux.Handle("/api/people/{id}/consent/{channel}", allow(http.MethodPut, handleSetConsent(campaigns.People)))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})

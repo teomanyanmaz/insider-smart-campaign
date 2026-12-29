@@ -52,6 +52,7 @@ func run() error {
 		Writer:  campaign.NewWriter(ai, db),
 		Store:   db,
 		Live:    httpapi.Live{Store: db, Stopping: ctx.Done()},
+		People:  db,
 	}
 	server := &http.Server{
 		Addr:              ":8080",

@@ -2,6 +2,8 @@
 package dispatch
 
 import (
+	"errors"
+	"math/rand/v2"
 	"time"
 
 	"insider-campaign/internal/campaign"
@@ -34,28 +36,70 @@ type Message struct {
 	MaybeDelivered bool
 }
 
+const (
+	// MaxAttempts is how often a message is sent at most.
+	MaxAttempts = 5
+	// MaxRetryTime is how long after its first attempt a message is tried again. An
+	// old message may no longer make sense.
+	MaxRetryTime = 15 * time.Minute
+
+	// defaultPause is for a provider that wants a pause but doesn't say how long.
+	defaultPause = 5 * time.Second
+)
+
+// backoff is how long to wait after each attempt. Together it is more than 4
+// minutes, so that a short outage of the provider doesn't end whole campaigns.
+var backoff = [MaxAttempts - 1]time.Duration{5 * time.Second, 20 * time.Second, time.Minute, 3 * time.Minute}
+
 // Outcome is what an attempt changes about a message.
 type Outcome struct {
+	// Status is StatusQueued when the message should be tried again. It ends anyway
+	// when that would be after MaxRetryTime.
 	Status         Status
 	MaybeDelivered bool
 	RetryIn        time.Duration // Only for StatusQueued.
-	SentAfter      time.Duration // How long after the answer of Start the request left.
+	// Limited pauses the whole channel for RetryIn, and the attempt doesn't count.
+	Limited   bool
+	Result    string        // For the list of attempts: "accepted" or a provider.Reason.
+	SentAfter time.Duration // How long after the answer of Start the request left.
 }
 
-// outcome decides what happens after a request. before says whether an earlier
-// attempt may have arrived.
-func outcome(result provider.Result, before bool) Outcome {
+// outcome decides what happens after a request. err explains the result.
+func outcome(result provider.Result, err error, m Message) Outcome {
+	done := Outcome{Status: StatusQueued, MaybeDelivered: m.MaybeDelivered, Result: string(provider.ReasonUnexpected)}
+	failure, known := errors.AsType[*provider.Failure](err)
+	if known {
+		done.Result = string(failure.Reason)
+	}
 	switch result {
 	case provider.Accepted:
-		return Outcome{Status: StatusSent, MaybeDelivered: true}
-	case provider.Refused:
-		if before {
-			return Outcome{Status: StatusUnknown, MaybeDelivered: true}
+		return Outcome{Status: StatusSent, MaybeDelivered: true, Result: "accepted"}
+	case provider.Limited:
+		done.Limited, done.RetryIn = true, defaultPause
+		if known && failure.RetryAfter > 0 {
+			done.RetryIn = failure.RetryAfter
 		}
-		return Outcome{Status: StatusFailed}
+		return done
+	case provider.Refused:
+		return done.ended()
 	case provider.NotAccepted:
-		return Outcome{Status: StatusQueued, MaybeDelivered: before, RetryIn: retryIn}
 	default: // It may have arrived. The same key makes trying again safe.
-		return Outcome{Status: StatusQueued, MaybeDelivered: true, RetryIn: retryIn}
+		done.MaybeDelivered = true
 	}
+	if m.Attempts+1 >= MaxAttempts {
+		return done.ended()
+	}
+	done.RetryIn = backoff[m.Attempts]
+	// Messages that failed together must not all come back together.
+	done.RetryIn += rand.N(done.RetryIn / 5)
+	return done
+}
+
+// ended gives a message that won't be tried again its final status.
+func (o Outcome) ended() Outcome {
+	o.Status = StatusFailed
+	if o.MaybeDelivered {
+		o.Status = StatusUnknown
+	}
+	return o
 }

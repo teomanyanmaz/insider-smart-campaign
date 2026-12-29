@@ -32,6 +32,10 @@ func run() error {
 	if databaseURL == "" {
 		return errors.New("DATABASE_URL is not set")
 	}
+	faults, err := mockprovider.ReadFaults(os.Getenv)
+	if err != nil {
+		return err
+	}
 	pool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
 		return err
@@ -41,7 +45,7 @@ func run() error {
 	delay := mockprovider.Delay{Min: 50 * time.Millisecond, Max: 150 * time.Millisecond}
 	server := &http.Server{
 		Addr:        ":8080",
-		Handler:     mockprovider.New(store.New(pool), delay),
+		Handler:     mockprovider.NewFaulty(store.New(pool), delay, faults),
 		ReadTimeout: 5 * time.Second,
 		// Longer than the client keeps a connection, so that it is the one to close it.
 		IdleTimeout: 2 * time.Minute,
@@ -49,7 +53,7 @@ func run() error {
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.ListenAndServe() }()
-	slog.Info("mock provider listening", "addr", server.Addr)
+	slog.Info("mock provider listening", "addr", server.Addr, "faults", faults)
 
 	select {
 	case err := <-serveErr:

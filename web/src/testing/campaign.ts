@@ -63,17 +63,19 @@ export interface Sent {
 
 /**
  * Replaces the server. It ignores the abort signal, so late answers really arrive. Every approved
- * campaign loads its messages. Tests about something else get an empty list, which isn't recorded.
+ * campaign loads its messages, and the dashboard its consent list. Tests about something else get
+ * empty lists, which aren't recorded.
  */
 export function stubServer(
-  answer: (call: string, body: unknown) => Response | Promise<Response>, answersMessages = false,
+  answer: (call: string, body: unknown) => Response | Promise<Response>, answersLists = false,
 ): Sent[] {
   const sent: Sent[] = []
   liveStreams.length = 0
   vi.stubGlobal('EventSource', LiveStream)
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     const call = `${init.method} ${url}`
-    if (!answersMessages && /^GET .*\/messages$/.test(call)) return reply(200, { messages: [], next: null })
+    if (!answersLists && /^GET .*\/messages$/.test(call)) return reply(200, { messages: [], next: null })
+    if (!answersLists && call === 'GET /api/people') return reply(200, { waiting: false, people: [], next: null })
     const body: unknown = init.body === undefined ? undefined : JSON.parse(String(init.body))
     sent.push({ call, body, signal: init.signal! })
     return answer(call, body)
@@ -104,6 +106,33 @@ export const counts = (changes = {}) => ({
 })
 
 export const progress = (sms = {}, email = {}, finished = false) => ({ finished, sms: counts(sms), email: counts(email) })
+
+/** What a channel did so far, on the dashboard. `seconds` are the newest ones. */
+export const activity = (
+  { messages = {}, requests = {}, seconds = [], ...changes }: {
+    messages?: object; requests?: object; seconds?: { requests: number; failed: number }[]; paused_ms?: number; retrying?: number
+  } = {},
+) => ({
+  paused_ms: 0,
+  retrying: 0,
+  messages: { queued: 0, sent: 0, failed: 0, unknown: 0, skipped_consent: 0, skipped_address: 0, ...messages },
+  requests: {
+    accepted: 0, limited: 0, server_error: 0, timeout: 0, dropped: 0, no_connection: 0, refused: 0, unexpected: 0, ...requests,
+  },
+  seconds: [...Array.from({ length: 60 - seconds.length }, () => ({ requests: 0, failed: 0 })), ...seconds],
+  ...changes,
+})
+
+/** One event of the live dashboard. */
+export const overview = (changes = {}) => ({
+  per_second: { sms: 0, email: 0 },
+  limit: 100,
+  sending: [],
+  last_approved_at: '2026-12-29T10:00:00Z',
+  channels: { sms: activity(), email: activity() },
+  failures: [],
+  ...changes,
+})
 
 /** A promise that the test settles itself. */
 export function later() {

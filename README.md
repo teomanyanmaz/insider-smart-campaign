@@ -4,7 +4,7 @@ A tool for creating SMS and email campaigns with AI. You describe who you want t
 
 No real messages are sent. The users and the SMS/email service are fake.
 
-> **In development:** right now you can write a brief, edit the texts, approve the campaign, and watch it being sent to the fake SMS/email service on a live dashboard. The texts come from a mock AI. Handling faults comes next.
+> **In development:** right now you can write a brief, edit the texts, approve the campaign, and watch it being sent to the fake SMS/email service on a live dashboard. The texts come from a mock AI. The fake service fails now and then on purpose, and failed messages are retried. The dashboard shows this, and you can withdraw a person's consent there while a campaign is being sent.
 
 ## Start the project
 
@@ -35,7 +35,7 @@ The first start can take a few minutes because Docker downloads what it needs. K
 
 **4. Open it**
 
-Go to **http://127.0.0.1:8080** in your browser. The **New campaign** page opens. To check the setup, open **System status** in the menu: the API and Database should both say **Working**.
+Go to **http://127.0.0.1:8080** in your browser. The **New campaign** page opens. To check the setup, open **System status** in the menu: the API and Database should both say **Working**. Numbers about the sending are at **http://127.0.0.1:8080/metrics**, in the Prometheus format.
 
 ## Stop the project
 
@@ -71,3 +71,7 @@ docker compose -f compose.test.yml run --build --rm web-test
 docker compose -f compose.test.yml run --build --rm go-test
 docker compose -f compose.test.yml down -v
 ```
+
+## Limitations
+
+- There is no login, and the app is meant to run only on your own computer. A malicious website could reach it with a trick called DNS rebinding while it is running.

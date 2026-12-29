@@ -23,9 +23,12 @@ const (
 	batchSize = Parallel / 2 // The next batch gets ready while this one is sent.
 
 	leaseTime = 30 * time.Second
-	// minLease is what must be left before a request, which takes up to 5 seconds.
-	// Otherwise another worker could send the same message at the same time.
+	// minLease is what must be left at the last check. It has to be enough for the wait
+	// for the slot, the request and saving the result. Otherwise another worker could
+	// send the same message at the same time.
 	minLease = 10 * time.Second
+	// QueueTimeout is the longest that one call of a Queue may take.
+	QueueTimeout = 2 * time.Second
 
 	// maxLate keeps delayed messages from leaving together with the ones after them.
 	maxLate = 50 * time.Millisecond
@@ -34,9 +37,6 @@ const (
 	// database that is always a bit slow would make every message miss its slot.
 	startEarly = 250 * time.Millisecond
 
-	// retryIn is the same after every failure until there is a real backoff.
-	retryIn = 5 * time.Second
-
 	idleTime = 500 * time.Millisecond // Until the next look at an empty queue.
 )
 
@@ -44,24 +44,26 @@ const (
 type Start int
 
 const (
-	// StartLost means that too little of the lease is left, or nothing.
+	// StartLost means that it can't be sent now: the channel is paused, or too little
+	// of the lease is left.
 	StartLost Start = iota
 	StartSend
-	// StartSkipped means that the person may not or can't get it any more. The
-	// message is finished.
+	// StartSkipped means that the message is finished without a request. The person
+	// may not or can't get it any more, or it was tried too often or for too long.
 	StartSkipped
 )
 
 // Queue is the database side of sending. Tests make it slow or broken.
 type Queue interface {
-	// Claim leases up to limit messages that are due, the oldest first.
+	// Claim leases up to limit messages that are due, the oldest first. There are
+	// none while the channel is paused.
 	Claim(ctx context.Context, channel campaign.Channel, limit int, lease time.Duration) ([]Message, error)
 	// ReserveSlots books count slots in a row, which no other worker gets. It
 	// returns how long after its answer the first one starts.
 	ReserveSlots(ctx context.Context, channel campaign.Channel, count int, spacing time.Duration) (time.Duration, error)
-	// Start checks the lease, consent and address, and saves the attempt.
+	// Start checks the pause, lease, limits, consent and address, and saves the attempt.
 	Start(ctx context.Context, m Message, minLease time.Duration) (Start, error)
-	// Finish saves the outcome and gives the lease back.
+	// Finish saves the outcome, pauses the channel if it says so, and gives the lease back.
 	Finish(ctx context.Context, m Message, outcome Outcome) error
 	// Release puts a message back as it was when it was claimed.
 	Release(ctx context.Context, m Message) error
@@ -205,9 +207,10 @@ func (d *Dispatcher) send(ctx context.Context, m Message, slot slot) {
 	if err != nil {
 		slog.Warn("dispatch", "message", m.ID, "error", err)
 	}
-	done := outcome(result, m.MaybeDelivered)
+	done := outcome(result, err, m)
 	done.SentAfter = sentAfter
-	// If this fails, the lease runs out and the message is sent again with the same key.
+	// If this fails, the lease runs out and the message is sent again with the same
+	// key. A pause that gets lost is asked for again by the next answer.
 	if err := d.queue.Finish(ctx, m, done); err != nil {
 		slog.Error("dispatch", "message", m.ID, "error", err)
 	}

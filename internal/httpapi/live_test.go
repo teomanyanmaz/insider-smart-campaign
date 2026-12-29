@@ -25,6 +25,7 @@ type fakeLive struct {
 	before    int64
 	steps     []func() (dispatch.Progress, error)
 	overview  dispatch.Overview
+	metrics   []dispatch.Metrics
 	reads     int
 }
 
@@ -43,6 +44,8 @@ func (f *fakeLive) Progress(_ context.Context, id int64) (dispatch.Progress, err
 }
 
 func (f *fakeLive) Overview(context.Context) (dispatch.Overview, error) { return f.overview, f.err }
+
+func (f *fakeLive) Metrics(context.Context) ([]dispatch.Metrics, error) { return f.metrics, f.err }
 
 func queued(n int) func() (dispatch.Progress, error) {
 	return func() (dispatch.Progress, error) {
@@ -153,10 +156,30 @@ func TestProgressStream(t *testing.T) {
 	}
 }
 
+// activity is a channel in the stream of the dashboard. Only its last second can have
+// requests.
+func activity(paused, retrying int, messages, requests, last string) string {
+	return fmt.Sprintf(`{"paused_ms":%d,"retrying":%d,"messages":%s,"requests":%s,"seconds":[%s%s]}`, paused, retrying, messages, requests,
+		strings.Repeat(`{"requests":0,"failed":0},`, dispatch.GraphSeconds-1), last)
+}
+
+var idle = activity(0, 0, `{"queued":0,"sent":0,"failed":0,"unknown":0,"skipped_consent":0,"skipped_address":0}`,
+	`{"accepted":0,"limited":0,"server_error":0,"timeout":0,"dropped":0,"no_connection":0,"refused":0,"unexpected":0}`, `{"requests":0,"failed":0}`)
+
 func TestDashboardStream(t *testing.T) {
 	fast(t)
 	approved := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	sms := dispatch.Activity{Metrics: dispatch.Metrics{
+		Messages: map[dispatch.Status]int{"queued": 1, "sent": 2, "failed": 3, "unknown": 4, "skipped_consent": 5, "skipped_address": 6},
+		Requests: map[string]int{"accepted": 1, "limited": 2, "server_error": 3, "timeout": 4, "dropped": 5, "no_connection": 6, "refused": 7, "unexpected": 8},
+		Retrying: 9, Paused: 2500 * time.Millisecond,
+	}}
+	sms.Seconds[dispatch.GraphSeconds-1] = dispatch.Second{Requests: 90, Failed: 4}
+	busy := activity(2500, 9, `{"queued":1,"sent":2,"failed":3,"unknown":4,"skipped_consent":5,"skipped_address":6}`,
+		`{"accepted":1,"limited":2,"server_error":3,"timeout":4,"dropped":5,"no_connection":6,"refused":7,"unexpected":8}`, `{"requests":90,"failed":4}`)
 	live := &fakeLive{overview: dispatch.Overview{
+		Channels:       map[campaign.Channel]dispatch.Activity{campaign.ChannelSMS: sms},
+		Failures:       []dispatch.Failure{{ID: 5, At: approved, CampaignID: 7, Channel: campaign.ChannelEmail, Address: "ada@example.com", Reason: "timeout", Status: dispatch.StatusQueued}},
 		PerSecond:      map[campaign.Channel]int{campaign.ChannelSMS: 88, campaign.ChannelEmail: 3},
 		Sending:        []dispatch.CampaignProgress{{CampaignID: 7, Progress: dispatch.Progress{SMS: dispatch.Counts{Queued: 2}}}},
 		LastApprovedAt: &approved,
@@ -169,7 +192,9 @@ func TestDashboardStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	want := event{"update", fmt.Sprintf(`{"per_second":{"sms":88,"email":3},"limit":100,"sending":[{"campaign_id":7,"progress":%s}],"last_approved_at":"2026-12-29T10:00:00Z"}`, twoLeft)}
+	want := event{"update", fmt.Sprintf(`{"per_second":{"sms":88,"email":3},"limit":100,"sending":[{"campaign_id":7,"progress":%s}],"last_approved_at":"2026-12-29T10:00:00Z",`+
+		`"channels":{"sms":%s,"email":%s},"failures":[{"id":5,"at":"2026-12-29T10:00:00Z","campaign_id":7,"channel":"email","address":"a•••@example.com","reason":"timeout","status":"queued"}]}`,
+		twoLeft, busy, idle)}
 	lines := bufio.NewScanner(response.Body)
 	for range 3 {
 		if got, ok := readEvent(t, lines); !ok || got != want {
@@ -208,7 +233,7 @@ func TestIdleDashboard(t *testing.T) {
 	stopping := make(chan struct{})
 	close(stopping)
 	rec := sendTo(Campaigns{Live: Live{Store: &fakeLive{}, Stopping: stopping}}, "GET", "/api/dashboard/events", "")
-	want := `data: {"per_second":{"sms":0,"email":0},"limit":100,"sending":[],"last_approved_at":null}`
+	want := `data: {"per_second":{"sms":0,"email":0},"limit":100,"sending":[],"last_approved_at":null,"channels":{"sms":` + idle + `,"email":` + idle + `},"failures":[]}`
 	if !strings.Contains(rec.Body.String(), want) {
 		t.Errorf("got %s", rec.Body)
 	}

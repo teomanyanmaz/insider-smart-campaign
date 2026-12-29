@@ -32,7 +32,7 @@ func approved(t *testing.T, sms, emails int) *pgxpool.Pool {
 	t.Helper()
 	pool := testdb.Pool(t)
 	run(t, pool, "TRUNCATE users, cart_events, orders, campaigns, messages, mock_provider.deliveries RESTART IDENTITY")
-	run(t, pool, "UPDATE channel_limits SET next_slot = now()")
+	run(t, pool, "UPDATE channel_limits SET next_slot = now(), paused_until = NULL")
 	run(t, pool, `
 INSERT INTO users (first_name, last_name, email, phone, city, sms_consent, email_consent, created_at)
 SELECT 'Ada', 'Test', 'ada' || n || '@example.com', '+90500' || n, 'Van', true, true, now() FROM generate_series(1, $1::int) n`, max(sms, emails))
@@ -79,7 +79,12 @@ func start(t *testing.T, count int, queue dispatch.Queue, sender dispatch.Sender
 
 func eventually(t *testing.T, what string, done func() bool) {
 	t.Helper()
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	eventuallyWithin(t, 20*time.Second, what, done)
+}
+
+func eventuallyWithin(t *testing.T, limit time.Duration, what string, done func() bool) {
+	t.Helper()
+	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		if done() {
 			return
 		}

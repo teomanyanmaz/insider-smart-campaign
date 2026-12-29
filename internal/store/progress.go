@@ -134,6 +134,12 @@ GROUP BY channel`)
 			overview.Sending = append(overview.Sending, dispatch.CampaignProgress{CampaignID: id, Progress: p})
 		}
 	}
+	if overview.Channels, err = s.activity(ctx); err != nil {
+		return dispatch.Overview{}, err
+	}
+	if overview.Failures, err = s.failures(ctx); err != nil {
+		return dispatch.Overview{}, err
+	}
 	return overview, nil
 }
 
@@ -143,13 +149,14 @@ func (s *Store) progressOf(ctx context.Context, ids []int64) (map[int64]dispatch
 	if len(ids) == 0 {
 		return progress, nil
 	}
-	// Skipped messages were never tried, so they don't count for the time.
+	// Messages that were skipped without a request don't count for the time. The number
+	// of attempts doesn't tell, because a limited one isn't counted.
 	rows, err := s.pool.Query(ctx, `
 SELECT campaign_id, channel,
     count(*) FILTER (WHERE status = 'queued'), count(*) FILTER (WHERE status = 'sent'),
     count(*) FILTER (WHERE status = 'failed'), count(*) FILTER (WHERE status = 'unknown'),
     count(*) FILTER (WHERE status = 'skipped_consent'), count(*) FILTER (WHERE status = 'skipped_address'),
-    coalesce(max(finished_at) FILTER (WHERE attempts > 0) - min(first_attempt_at), interval '0')
+    coalesce(max(finished_at) FILTER (WHERE first_attempt_at IS NOT NULL) - min(first_attempt_at), interval '0')
 FROM messages WHERE campaign_id = ANY($1)
 GROUP BY campaign_id, channel`, ids)
 	if err != nil {

@@ -2,6 +2,10 @@
 import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { followOverview, openCampaigns, total, type CampaignSummary } from '../api/dashboard'
 import { channelNames, count, turkishTime } from '../campaign/format'
+import ConsentList from '../components/ConsentList.vue'
+import RecentFailures from '../components/RecentFailures.vue'
+import SendingTotals from '../components/SendingTotals.vue'
+import SendRate from '../components/SendRate.vue'
 
 const items = useTemplateRef<HTMLLIElement[]>('items')
 const listTitle = useTemplateRef<HTMLHeadingElement>('listTitle')
@@ -118,15 +122,22 @@ onUnmounted(() => page.abort())
     <section class="card" aria-labelledby="rate-title">
       <h2 id="rate-title">Send rate</h2>
       <p role="status" data-test="rate-status">{{ sendingStatus }}</p>
-      <dl v-if="overview" :class="['rates', { old: lost }]">
-        <div v-for="channel in (['sms', 'email'] as const)" :key="channel" :data-test="`rate-${channel}`">
-          <dt>{{ channelNames[channel] }}</dt>
-          <dd><span class="rate">{{ count(overview.per_second[channel]) }}</span> per second</dd>
-          <dd class="note">Limit {{ count(overview.limit) }}</dd>
-        </div>
-      </dl>
-      <p class="note">For all campaigns together. Sending stays a bit below the limit on purpose.</p>
+      <SendRate v-if="overview" :overview="overview" :class="{ old: lost }" />
+      <p class="note">
+        For all campaigns together. The big number is what was sent. Sending stays a bit below the limit on purpose.
+      </p>
     </section>
+
+    <template v-if="overview">
+      <section class="card" aria-labelledby="totals-title">
+        <h2 id="totals-title">Totals</h2>
+        <SendingTotals :channels="overview.channels" :class="{ old: lost }" />
+      </section>
+      <section class="card" aria-labelledby="failures-title">
+        <h2 id="failures-title">Recent failures</h2>
+        <RecentFailures :failures="overview.failures" :class="{ old: lost }" />
+      </section>
+    </template>
 
     <section class="card" aria-labelledby="list-title" :aria-busy="loading">
       <h2 id="list-title" ref="listTitle" tabindex="-1">Campaigns</h2>
@@ -156,6 +167,8 @@ onUnmounted(() => page.abort())
       </button>
       <p v-if="rows.length > 0" class="note">Times are Turkish time.</p>
     </section>
+
+    <ConsentList :sending="overview && overview.sending.length > 0" />
   </div>
 </template>
 
@@ -167,11 +180,6 @@ p { margin: 0 0 0.5rem; }
 .note { font-size: 0.875rem; color: var(--muted); }
 p.note { margin: 0.5rem 0 0; }
 .old { opacity: 0.45; }
-.rates { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.75rem; margin: 0.75rem 0; }
-.rates > div { padding: 0.75rem; background: var(--page); border-radius: 0.375rem; }
-dt { font-size: 0.875rem; color: var(--muted); }
-dd { margin: 0; }
-.rate { font-size: 2rem; font-weight: 650; line-height: 1.2; }
 ul { margin: 0 0 0.75rem; padding: 0; list-style: none; }
 li { padding: 0.75rem 0; border-top: 1px solid var(--line); }
 .line { display: flex; justify-content: space-between; align-items: baseline; gap: 0.25rem 0.75rem; }

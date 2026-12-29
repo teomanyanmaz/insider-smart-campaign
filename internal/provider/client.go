@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -32,6 +33,9 @@ const (
 	Accepted
 	// NotAccepted means that the message surely didn't arrive, but could later.
 	NotAccepted
+	// Limited means that the provider wants no messages on this channel for a while.
+	// This one surely didn't arrive.
+	Limited
 	// Refused means that the same message will never be accepted.
 	Refused
 )
@@ -79,7 +83,7 @@ func New(baseURL string, connections int) *Client {
 	}
 }
 
-// Send sends a message once. The error explains every result except Accepted.
+// Send sends a message once. Every result except Accepted comes with a *Failure.
 func (c *Client) Send(ctx context.Context, m Message) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
@@ -91,11 +95,11 @@ func (c *Client) Send(ctx context.Context, m Message) (Result, error) {
 
 	body, err := json.Marshal(request{m.Channel, m.Address, m.Subject, m.Body})
 	if err != nil {
-		return NotAccepted, fmt.Errorf("send message: %w", err)
+		return NotAccepted, &Failure{Reason: ReasonUnexpected, Err: fmt.Errorf("send message: %w", err)}
 	}
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
 	if err != nil {
-		return NotAccepted, fmt.Errorf("send message: %w", err)
+		return NotAccepted, &Failure{Reason: ReasonUnexpected, Err: fmt.Errorf("send message: %w", err)}
 	}
 	// Go repeats a request with an idempotency key by itself when a connection
 	// breaks, and the rate limit would not know. It can't without GetBody.
@@ -106,9 +110,13 @@ func (c *Client) Send(ctx context.Context, m Message) (Result, error) {
 	response, err := c.http.Do(r)
 	if err != nil {
 		if !connected.Load() {
-			return NotAccepted, fmt.Errorf("reach the provider: %w", err)
+			return NotAccepted, &Failure{Reason: ReasonNoConnection, Err: fmt.Errorf("reach the provider: %w", err)}
 		}
-		return Uncertain, fmt.Errorf("send message: %w", err)
+		reason := ReasonDropped
+		if errors.Is(err, context.DeadlineExceeded) {
+			reason = ReasonTimeout
+		}
+		return Uncertain, &Failure{Reason: reason, Err: fmt.Errorf("send message: %w", err)}
 	}
 	defer response.Body.Close()
 	// The connection can only be used again when the answer was read.
@@ -117,9 +125,16 @@ func (c *Client) Send(ctx context.Context, m Message) (Result, error) {
 	switch status := response.StatusCode; {
 	case status >= 200 && status < 300:
 		return Accepted, nil
-	case status >= 400 && status < 500 && status != http.StatusTooManyRequests:
-		return Refused, fmt.Errorf("the provider refused the message with status %d", status)
+	case status == http.StatusTooManyRequests:
+		wait := retryAfter(response.Header, time.Now())
+		return Limited, &Failure{ReasonLimited, wait, fmt.Errorf("the provider wants a pause of %s", wait)}
+	case status >= 400 && status < 500:
+		return Refused, &Failure{Reason: ReasonRefused, Err: fmt.Errorf("the provider refused the message with status %d", status)}
 	default:
-		return NotAccepted, fmt.Errorf("the provider answered with status %d", status)
+		reason := ReasonUnexpected
+		if status >= 500 {
+			reason = ReasonServerError
+		}
+		return NotAccepted, &Failure{Reason: reason, Err: fmt.Errorf("the provider answered with status %d", status)}
 	}
 }

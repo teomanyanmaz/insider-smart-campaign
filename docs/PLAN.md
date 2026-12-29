@@ -42,6 +42,7 @@ Libraries: `pgx`, `goose`, `anthropic-sdk-go`, Prometheus client, and the standa
 - `campaigns`: brief, channels, rule (JSON), `as_of` date, content, unsupported criteria, status, `version`, and at approval the time, total users and matched users
 - `messages`: one row per recipient and channel; this is also the queue. Holds a UUID, the address, rendered text and status. Step 7 adds attempts, next attempt time, lease and `maybe_delivered`. `UNIQUE (campaign_id, user_id, channel)`. The database also refuses an SMS over 160 characters and a subject over 80
 - `channel_limits`: next free send slot and `paused_until` per channel
+- `send_attempts`: one row per finished request, with its result from a fixed list, such as `accepted`, `timeout` or `limited`. For recent failures, the graph and metrics (step 8)
 - `mock_provider` schema: accepted idempotency keys, used only by the mock provider
 
 Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed consent, Turkish characters, a few very long names, and some users without a phone, email or first name.
@@ -124,25 +125,25 @@ Tests use a mock LLM that returns malicious output on purpose, so they check our
 | Result | Action |
 |---|---|
 | 429 | Release the message and pause the whole channel for `Retry-After` |
-| 5xx, timeout, dropped connection | Exponential backoff with jitter, same key, max 5 attempts |
+| 5xx, timeout, no connection, dropped connection | Exponential backoff with jitter, same key, max 5 attempts. Waits: about 5 s, 20 s, 1 min and 3 min |
 | Other 4xx | No retry, the message ends |
 
 - **429 and leases:** no worker waits while holding a message. In one transaction, the worker sets the channel's `paused_until`, returns the message to the queue with its next attempt at that time, and clears the lease. Unsent messages in its batch are released too. The claim query skips paused channels, so no worker can pick them up early, even after a crash or an expired lease. A 5-minute `Retry-After` therefore works with a 30 s lease.
 - When the pause ends, sending resumes at the normal spacing, not in a burst.
 - If consent is withdrawn or the address changes before retrying an uncertain send, we don't resend and the status is `unknown`.
 - 429s don't use up the 5 attempts, but every message has a 15-minute retry limit, counted from its first attempt.
-- If `Retry-After` is missing or invalid, use backoff. If it goes past the 15-minute limit, the message ends instead of retrying early.
+- If `Retry-After` is missing, invalid or longer than 24 hours, the channel pauses for 5 seconds. If it goes past the 15-minute limit, the message ends instead of retrying early.
 - If any attempt may have been accepted (timeout, dropped connection or worker crash) and no later attempt succeeds, the final status is `unknown`, not `failed`. `maybe_delivered` remembers this for the whole message: a clear refusal (429, 5xx or other 4xx) puts back its value from before that attempt, anything else leaves it true. A crash just before the request can therefore show `unknown` for a message that was never sent.
 - A message is never sent to an old address. If the phone number or email was changed or removed after approval, that person is skipped.
 - Final statuses: `sent`, `failed`, `unknown`, `skipped_consent`, `skipped_address`. If consent is withdrawn and the address changed too, it is `skipped_consent`. Both skipped statuses are only for messages that surely didn't arrive.
 
 **Mock provider**
-- Random latency, 5xx, occasional 429 periods (both `Retry-After` formats), and accept-then-drop. Rates are set by environment variables.
+- Random latency, 5xx, occasional 429 periods (both `Retry-After` formats), and accept-then-drop. Rates are set by environment variables. By default they are low but not zero: 3% 5xx, 1% accept-then-drop and a short 429 period now and then.
 - Enforces 100/s per channel itself and ignores repeated keys, so tests can check our limits from the outside.
 
 **Dashboard and monitoring**
 - SSE sends status counts, send rate and recent failures every second. It reconnects by itself.
-- A small user list allows withdrawing consent, to demonstrate the mid-campaign case.
+- A small user list allows withdrawing consent and giving it back, to demonstrate the mid-campaign case. See "Step 8 details".
 - `/healthz`, `/readyz` and `/metrics`.
 
 ## Build order
@@ -186,7 +187,7 @@ The order is 1, 2, 3, 4, 6, 7, 8, 5, editing the audience, 9. Step 5 was moved o
 - Live dashboard with status counts and send rate, and a list of campaigns
 
 **8. Reliability**. *See: the dashboard handling faults, and consent withdrawn mid-campaign.*
-- Audit fixes: reject requests with an unknown host name (finding 1 in `docs/AUDIT.md`), and the mock AI reports what follows "who", or "that" right after a word for people, unless it is on a short harmless list ("are", "live", "our")
+- Audit fixes: the mock AI reports what follows "who", or "that" and "which" right after a word for people, unless it is on a short harmless list ("are", "live", "our"). See "Step 8 details"
 - Provider faults, retries, 429 channel pause
 - Crash and multi-worker tests, metrics. One test fails if the lease time that must be left before a request is shorter than the early check, the request timeout and the database time together
 - Dashboard failures, retries, paused channels, consent list, and a graph of the send rate over the last 60 seconds
@@ -533,6 +534,44 @@ Approved on 2026-12-29. Built in four parts, each reviewed and committed separat
 - Hidden tabs and finished campaigns close their stream, because browsers allow about 6 connections per site.
 
 **Final check:** an automated test from brief to sent, then the example brief in the browser.
+
+## Step 8 details
+Approved on 2026-12-29. Built in four parts, each reviewed and committed separately, with its tests.
+
+**Done when:** "who" and "that" never hide a description of people, provider faults end in the right status, and the dashboard shows failures, retries, pauses and the consent list. All tests pass without an API key.
+
+**Not in this step:** UI polish, the browser test of the full flow, the real Claude client, and "Refresh dates".
+
+**8a. Audit fixes**
+- Finding 1 in `docs/AUDIT.md` (DNS rebinding) is accepted and not fixed. It goes into the README as a limitation.
+- After "that", words such as "we", "this" or "they" start the message, as in "Tell all customers that we have new products", so nothing is reported.
+- "Who just ordered yesterday" and "who have also ordered last month" are normal conditions. "Who only ordered last month" reports the "only", because a rule can't say it.
+- "That" also counts right after a condition, as in "customers in Izmir that write to us".
+- A description can go on after an "and" or a comma. There only "… us" and "keep items" are recognised, because "and offer them …" is about the message.
+
+**8b. Faults and retries**
+- The last check before a request also looks at the pause, because another worker may already hold claimed messages when it starts. Requests that are less than 250 ms from their slot can still leave.
+- A pause can only get longer. Several 429s can arrive together, and a shorter one must not end it early.
+- Both limits (5 attempts and 15 minutes) are also checked before sending, because a crash or stopped workers can use them up without a result.
+- A 429 doesn't count as an attempt, but the time of the first attempt stays as it is.
+
+**8c. Proof and metrics**
+- `/metrics` is on the API and read from the database, so it covers all workers and survives restarts.
+- Tests: a crash, several workers with faults on, a pause longer than the lease, and the lease time.
+
+**8d. Dashboard**
+- Totals, recent failures with reasons, messages waiting for a retry, paused channels, and the graph.
+- The graph counts requests, including failed ones. Counting only successes would show 0 during faults, while 90 requests per second are sent.
+- The consent list shows people whose message is still waiting, the last ones in the queue first, because the example brief is sent in about 3 seconds. When nothing is queued, it shows all users. Addresses are masked.
+- All of it is in the existing live stream, except the consent list, which loads on its own.
+- The consent list loads again when sending starts, but not while somebody uses it.
+
+| Request | Result |
+|---|---|
+| `GET /api/dashboard/events` | Also per channel: the rest of a pause, messages by status, requests by result, and the requests and failures of each of the last 60 seconds. And the last 8 failures |
+| `GET /api/people` | 10 people whose message is still queued, or all users when there are none |
+| `GET /api/people?after=` | 10 of all users, and `next` for the next page. 0 is the start |
+| `PUT /api/people/{id}/consent/{channel}` with `{allowed}` | 200 with the person. 404 for an unknown person or channel |
 
 ## Verification
 `make test` runs everything in Docker with no API key:

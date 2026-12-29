@@ -362,7 +362,7 @@ function waitTime(response: Response): string {
   return seconds === 1 ? 'in 1 second' : `in ${seconds} seconds`
 }
 
-function isOneOf<T extends string>(options: readonly T[]) {
+export function isOneOf<T extends string>(options: readonly T[]) {
   return (value: unknown): value is T => options.some((option) => option === value)
 }
 
@@ -370,7 +370,7 @@ export const isChannel = isOneOf(channels)
 const isChannelsSource = isOneOf(channelsSources)
 const isSource = isOneOf(sources)
 const isStatus = isOneOf(statuses)
-const isMessageStatus = isOneOf(messageStatuses)
+export const isMessageStatus = isOneOf(messageStatuses)
 const isReason = isOneOf(reasons)
 const isTextField = isOneOf(textFields)
 

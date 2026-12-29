@@ -65,7 +65,7 @@ func TestResults(t *testing.T) {
 		{"redirect as GET", status(302), NotAccepted},
 		{"redirect as POST", status(307), NotAccepted},
 		{"bad request", status(400), Refused},
-		{"too many requests", status(429), NotAccepted},
+		{"too many requests", status(429), Limited},
 		{"server error", status(500), NotAccepted},
 		{"unavailable", status(503), NotAccepted},
 		{"dropped connection", func(w http.ResponseWriter, _ *http.Request) { drop(w) }, Uncertain},

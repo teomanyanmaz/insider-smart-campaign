@@ -45,4 +45,35 @@ type Overview struct {
 	// LastApprovedAt shows that there is a new campaign, also when it was sent too
 	// quickly to appear in Sending. It is nil when nothing was approved yet.
 	LastApprovedAt *time.Time
+	Channels       map[campaign.Channel]Activity
+	// Failures are the newest requests that failed, the last one first. Those that hit
+	// a limit are left out. One pause has many, and they would hide everything else.
+	Failures []Failure
+}
+
+// GraphSeconds is how far the graph of the dashboard goes back.
+const GraphSeconds = 60
+
+// Activity is what a channel did so far, for all campaigns together.
+type Activity struct {
+	Metrics
+	// Seconds are the last ones that are surely complete, the oldest first.
+	Seconds [GraphSeconds]Second
+}
+
+// Second counts the requests that left within one second of the clock.
+type Second struct {
+	Requests int
+	Failed   int // How many of them the provider didn't accept.
+}
+
+// Failure is a request that the provider didn't accept.
+type Failure struct {
+	ID         int64
+	At         time.Time
+	CampaignID int64
+	Channel    campaign.Channel
+	Address    string
+	Reason     string
+	Status     Status // Of the message now, so it shows how it went on.
 }

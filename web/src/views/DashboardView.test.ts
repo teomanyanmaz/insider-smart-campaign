@@ -1,6 +1,8 @@
 import { enableAutoUnmount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, expect, test, vi } from 'vitest'
-import { button, later, liveStreams, path, progress, reply, stubServer, visit, words } from '../testing/campaign'
+import {
+  activity, button, later, liveStreams, overview, path, progress, reply, stubServer, visit, words,
+} from '../testing/campaign'
 
 enableAutoUnmount(afterEach)
 afterEach(() => vi.unstubAllGlobals())
@@ -11,8 +13,6 @@ const draft = (id: number, changes = {}) =>
   ({ id, brief: `Brief ${id}`, channels: ['email'], created_at: created, approved_at: null, progress: null, ...changes })
 const approved = (id: number, sent: ReturnType<typeof progress>, changes = {}) =>
   draft(id, { channels: ['sms', 'email'], approved_at: approvedAt, progress: sent, ...changes })
-const overview = (changes = {}) =>
-  ({ per_second: { sms: 0, email: 0 }, limit: 100, sending: [], last_approved_at: approvedAt, ...changes })
 
 /** Answers the list with these pages, in order. The last one stays. */
 function server(...pages: (() => Response | Promise<Response>)[]) {
@@ -174,6 +174,50 @@ test('says when the live numbers are old, and keeps the list', async () => {
   await liveStreams[0]!.fail()
   expect(status(page)).toBe('The live numbers could not be loaded. Trying again…')
   expect(rows(page)).toHaveLength(1)
+})
+
+test('shows pauses, retries, totals and failures', async () => {
+  server(list([]))
+  const page = await visit('/campaigns')
+  expect(page.text()).not.toContain('Recent failures') // Nobody knows them yet.
+  const failure = { id: 5, at: approvedAt, campaign_id: 7, channel: 'email', address: 'a•••@example.com', reason: 'timeout', status: 'queued' }
+  await liveStreams[0]!.update(overview({
+    channels: {
+      sms: activity({ paused_ms: 2400, seconds: [{ requests: 90, failed: 4 }, { requests: 1, failed: 1 }] }),
+      email: activity({ retrying: 1204, messages: { queued: 1300, sent: 20, skipped_consent: 1 }, requests: { accepted: 20, timeout: 3 } }),
+    },
+    failures: [failure, { ...failure, id: 4, channel: 'sms', address: '••• 2233', reason: 'refused', status: 'failed' }],
+  }))
+  expect(page.get('[data-test=pause-sms]').text()).toBe('Paused by the provider for 3 more seconds')
+  expect(page.find('[data-test=pause-email]').exists()).toBe(false)
+  expect(words(page.get('[data-test=graph-sms] figcaption'))).toBe('Last minute: 91 requests, 5 failed')
+
+  const table = (title: string) => page.get(`[data-test="${title}"]`).findAll('tbody tr').map(words)
+  expect(table('Messages')).toEqual([
+    'Queued 0 1,300', 'of these, waiting for a retry 0 1,204', 'Sent 0 20', 'Failed 0 0', 'May have arrived 0 0',
+    'Skipped: no consent any more 0 1', 'Skipped: address changed 0 0',
+  ])
+  expect(table('Requests to the provider')).toContain('No answer in time 0 3')
+  expect(page.findAll('[data-test=failure]').map(words)).toEqual([
+    'No answer in time 13:00:00 · Email to a•••@example.com · Campaign 7 Will be tried again',
+    'Refused for good 13:00:00 · SMS to ••• 2233 · Campaign 7 Failed',
+  ])
+  expect(page.get('[data-test=failure] a').attributes('href')).toBe('/campaigns/7')
+
+  await liveStreams[0]!.update(overview())
+  expect(page.find('[data-test=pause-sms]').exists()).toBe(false)
+  expect(page.get('[data-test=no-failures]').text()).toBe('No failures so far, apart from requests that were too many for the provider.')
+})
+
+test.each([
+  ['a channel is missing', { channels: { sms: activity() } }],
+  ['a result is missing', { channels: { sms: activity(), email: activity({ requests: { timeout: undefined } }) } }],
+  ['a failure has an unknown reason', { failures: [{ id: 1, at: approvedAt, campaign_id: 7, channel: 'sms', address: '', reason: 'magic', status: 'sent' }] }],
+])('does not show live numbers when %s', async (_, changes) => {
+  server(list([]))
+  const page = await visit('/campaigns')
+  await liveStreams[0]!.update(overview(changes))
+  expect(status(page)).toBe('The live numbers could not be loaded. Trying again…')
 })
 
 test('shows a brief as plain text', async () => {
