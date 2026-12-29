@@ -24,8 +24,8 @@ const (
 // Failure is the error of Send.
 type Failure struct {
 	Reason Reason
-	// RetryAfter is only for Limited. It is 0 when the provider didn't say how long
-	// to wait, or said something unusable.
+	// RetryAfter is only for ReasonLimited and ReasonServerError. It is 0 when the
+	// provider didn't say how long to wait, or said something unusable.
 	RetryAfter time.Duration
 	Err        error
 }

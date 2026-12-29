@@ -89,9 +89,14 @@ func outcome(result provider.Result, err error, m Message) Outcome {
 	if m.Attempts+1 >= MaxAttempts {
 		return done.ended()
 	}
-	done.RetryIn = backoff[m.Attempts]
+	wait := backoff[m.Attempts]
 	// Messages that failed together must not all come back together.
-	done.RetryIn += rand.N(done.RetryIn / 5)
+	random := rand.N(wait / 5)
+	if known {
+		// Trying earlier would only use up the attempts.
+		wait = max(wait, failure.RetryAfter)
+	}
+	done.RetryIn = wait + random
 	return done
 }
 

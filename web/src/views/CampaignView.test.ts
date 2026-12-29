@@ -34,6 +34,17 @@ test.each([
   expect(page.get('[data-test=channels]').text()).toMatch(label)
 })
 
+test.each([
+  ['a draft from the mock AI', {}, true],
+  ['a draft from Claude', { ai_source: 'claude' }, false],
+  ['an approved campaign', { status: 'approved', approved_at: '2026-12-31T21:30:00Z' }, false],
+])('asks to check the rule of the mock AI: %s', async (_, changes, shown) => {
+  stubServer(() => reply(200, opened(changes)))
+  const page = await visit('/campaigns/7')
+  expect(page.find('[data-test=source]').exists()).toBe(true)
+  expect(page.find('[data-test=mock-note]').exists()).toBe(shown)
+})
+
 test('shows the brief and its unsupported words as plain text', async () => {
   const html = '<img src=x onerror=alert(1)>'
   stubServer(() => reply(200, opened({ brief: html, unsupported: [item(html)] })))

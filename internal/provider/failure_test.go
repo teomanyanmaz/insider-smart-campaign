@@ -66,7 +66,7 @@ func TestFailuresSayWhy(t *testing.T) {
 		wait    time.Duration
 	}{
 		{"limited", status(429), ReasonLimited, 7 * time.Second},
-		{"unavailable", status(503), ReasonServerError, 0},
+		{"unavailable", status(503), ReasonServerError, 7 * time.Second},
 		{"refused", status(422), ReasonRefused, 0},
 		{"redirect", status(302), ReasonUnexpected, 0},
 		{"dropped", func(w http.ResponseWriter, _ *http.Request) { drop(w) }, ReasonDropped, 0},

@@ -74,4 +74,5 @@ docker compose -f compose.test.yml down -v
 
 ## Limitations
 
+- The mock AI only knows common phrases. It can miss a description of people without telling you, so check the rule and the counts before you approve.
 - There is no login, and the app is meant to run only on your own computer. A malicious website could reach it with a trick called DNS rebinding while it is running.

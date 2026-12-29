@@ -125,14 +125,14 @@ Tests use a mock LLM that returns malicious output on purpose, so they check our
 | Result | Action |
 |---|---|
 | 429 | Release the message and pause the whole channel for `Retry-After` |
-| 5xx, timeout, no connection, dropped connection | Exponential backoff with jitter, same key, max 5 attempts. Waits: about 5 s, 20 s, 1 min and 3 min |
+| 5xx, timeout, no connection, dropped connection | Exponential backoff with jitter, same key, max 5 attempts. Waits: about 5 s, 20 s, 1 min and 3 min, or the `Retry-After` of a 5xx if that is longer |
 | Other 4xx | No retry, the message ends |
 
 - **429 and leases:** no worker waits while holding a message. In one transaction, the worker sets the channel's `paused_until`, returns the message to the queue with its next attempt at that time, and clears the lease. Unsent messages in its batch are released too. The claim query skips paused channels, so no worker can pick them up early, even after a crash or an expired lease. A 5-minute `Retry-After` therefore works with a 30 s lease.
 - When the pause ends, sending resumes at the normal spacing, not in a burst.
 - If consent is withdrawn or the address changes before retrying an uncertain send, we don't resend and the status is `unknown`.
 - 429s don't use up the 5 attempts, but every message has a 15-minute retry limit, counted from its first attempt.
-- If `Retry-After` is missing, invalid or longer than 24 hours, the channel pauses for 5 seconds. If it goes past the 15-minute limit, the message ends instead of retrying early.
+- If `Retry-After` is missing, invalid or longer than 24 hours, it is ignored: after a 429 the channel pauses for 5 seconds, and after a 5xx the normal wait is used. If it goes past the 15-minute limit, the message ends instead of retrying early.
 - If any attempt may have been accepted (timeout, dropped connection or worker crash) and no later attempt succeeds, the final status is `unknown`, not `failed`. `maybe_delivered` remembers this for the whole message: a clear refusal (429, 5xx or other 4xx) puts back its value from before that attempt, anything else leaves it true. A crash just before the request can therefore show `unknown` for a message that was never sent.
 - A message is never sent to an old address. If the phone number or email was changed or removed after approval, that person is skipped.
 - Final statuses: `sent`, `failed`, `unknown`, `skipped_consent`, `skipped_address`. If consent is withdrawn and the address changed too, it is `skipped_consent`. Both skipped statuses are only for messages that surely didn't arrive.
@@ -592,6 +592,6 @@ Approved on 2026-12-29. Built in four parts, each reviewed and committed separat
 
 `make eval` runs about 20 Turkish and English briefs, including injection and unsupported cases. It compares the resulting audience with the expected one and checks content rules. With the mock it only proves the pipeline works; real accuracy needs an API key.
 
-The set also includes the briefs that were hard for the mock, because Claude can make the same mistakes: two groups in one brief, "don't send to …" and other exclusions, a description after the message or in its own sentence ("… about our sale who are rich"), and a count with a time window before it. They are in `internal/llm/mock_test.go`.
+The set also includes the briefs that were hard for the mock, because Claude can make the same mistakes: two groups in one brief, "don't send to …" and other exclusions, a description after the message or in its own sentence ("… about our sale who are rich"), a description without "who" or "that" ("Email customers in Izmir we send offers to", which the mock misses), and a count with a time window before it. Except for the one that the mock misses, they are in `internal/llm/mock_test.go`.
 
 Manual check: fresh clone, no `.env`, `docker compose up`, then run the example brief to the finished dashboard.

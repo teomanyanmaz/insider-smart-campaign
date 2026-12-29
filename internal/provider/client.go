@@ -130,11 +130,10 @@ func (c *Client) Send(ctx context.Context, m Message) (Result, error) {
 		return Limited, &Failure{ReasonLimited, wait, fmt.Errorf("the provider wants a pause of %s", wait)}
 	case status >= 400 && status < 500:
 		return Refused, &Failure{Reason: ReasonRefused, Err: fmt.Errorf("the provider refused the message with status %d", status)}
+	case status >= 500:
+		wait := retryAfter(response.Header, time.Now())
+		return NotAccepted, &Failure{ReasonServerError, wait, fmt.Errorf("the provider answered with status %d", status)}
 	default:
-		reason := ReasonUnexpected
-		if status >= 500 {
-			reason = ReasonServerError
-		}
-		return NotAccepted, &Failure{Reason: reason, Err: fmt.Errorf("the provider answered with status %d", status)}
+		return NotAccepted, &Failure{Reason: ReasonUnexpected, Err: fmt.Errorf("the provider answered with status %d", status)}
 	}
 }

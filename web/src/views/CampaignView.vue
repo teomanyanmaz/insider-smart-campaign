@@ -231,7 +231,12 @@ onUnmounted(() => {
         </div>
         <div>
           <dt>Read by</dt>
-          <dd><span class="badge unknown" data-test="source">{{ sourceNames[campaign.ai_source] }}</span></dd>
+          <dd>
+            <span class="badge unknown" data-test="source">{{ sourceNames[campaign.ai_source] }}</span>
+            <p v-if="campaign.ai_source === 'mock' && !approved" class="note" data-test="mock-note">
+              It can miss a description of people. Check the rule and the counts before you approve.
+            </p>
+          </dd>
         </div>
       </dl>
     </section>

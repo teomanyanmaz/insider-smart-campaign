@@ -8,6 +8,7 @@ insider-campaign/
 ├── .claude/         # Subagents, hooks, coding rules and the /risk-audit command
 ├── ai-sessions/     # Exported session logs
 ├── cmd/             # Go programs
+├── docs/AUDIT.md    # Risk audit findings and fixes
 ├── docs/BRIEF.md    # Case brief in Turkish, gitignored
 ├── docs/PLAN.md     # Approved design and build order
 ├── internal/        # Go packages
