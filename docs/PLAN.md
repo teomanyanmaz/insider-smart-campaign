@@ -186,14 +186,16 @@ The order is 1, 2, 3, 4, 6, 7, 8, 5, editing the audience, 9. Step 5 was moved o
 - Live dashboard with status counts and send rate, and a list of campaigns
 
 **8. Reliability**. *See: the dashboard handling faults, and consent withdrawn mid-campaign.*
+- Audit fixes: reject requests with an unknown host name (finding 1 in `docs/AUDIT.md`), and the mock AI reports what follows "who", or "that" right after a word for people, unless it is on a short harmless list ("are", "live", "our")
 - Provider faults, retries, 429 channel pause
-- Crash and multi-worker tests, metrics
+- Crash and multi-worker tests, metrics. One test fails if the lease time that must be left before a request is shorter than the early check, the request timeout and the database time together
 - Dashboard failures, retries, paused channels, consent list, and a graph of the send rate over the last 60 seconds
 
-**After step 8:** "Refresh dates" on a draft older than 24 hours, and a check that rejects requests with an unknown host name (finding 1 in `docs/AUDIT.md`).
+**After step 8:** "Refresh dates" on a draft older than 24 hours.
 
 **5. Claude and evals**. *See: an eval report.*
 - Claude client behind the same interface, tested against a fake API server
+- API key setup: `ANTHROPIC_API_KEY` in `.env.example`, passed to `api` in `compose.yml`. Without a key, the mock AI is used
 - Eval set and `make eval`
 
 **After step 5: editing the audience.** *See: a brief without an audience becoming a usable campaign.*

@@ -21,8 +21,7 @@ Next: step 8, reliability.
 ## Next
 In this order. Step 5 was moved and keeps its number.
 
-- Step 8: Reliability
-- Host name check (finding 1 in docs/AUDIT.md)
+- Step 8: Reliability, starting with the audit fixes
 - Step 5: Claude and evals
 - Editing the audience (change the rule, or build it by hand)
 - Step 9: Finish

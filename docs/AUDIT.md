@@ -6,7 +6,7 @@
 
 | # | Finding | Type | Fix when | Status |
 |---|---|---|---|---|
-| 1 | Another website can reach the API through DNS rebinding | Gap, Low | After step 8, before delivery | Planned |
+| 1 | Another website can reach the API through DNS rebinding | Gap, Low | Step 8 | Planned |
 | 2 | A message that may have arrived can end as `failed` | Plan | Steps 7 and 8 | Fixed for step 7, retry limits in step 8 |
 | 3 | A message that may have arrived can end as skipped | Plan | Step 7 | Fixed |
 | 4 | The docs disagree on when audience editing is built | Docs | Now | Fixed |
@@ -125,7 +125,7 @@ Because of the crash case, the column should be added in step 7, not step 8.
 1. Fix the docs: findings 4, 5 and 6. Done.
 2. Update the plan for findings 2 and 3, because they affect the database changes in step 7. Done.
 3. Build step 7 with the new column, and step 8 with the retry cases.
-4. Add the host check from finding 1 with its tests. Nothing in step 7 or 8 depends on it.
+4. Add the host check from finding 1 with its tests, as the first part of step 8. Nothing else in step 7 or 8 depends on it.
 5. Run `/risk-audit` again after steps 7 and 8, and before delivery.
 
 ## Decisions
