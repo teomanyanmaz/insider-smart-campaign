@@ -56,7 +56,7 @@ func localOnly(next http.Handler) http.Handler {
 
 ## 2. A message that may have arrived can end as `failed`
 
-**Where:** [PLAN.md:134](PLAN.md#L134), which conflicts with [DECISIONS.md:36](../DECISIONS.md#L36)
+**Where:** [PLAN.md:134](PLAN.md#L134), which conflicts with [DECISIONS.md](../DECISIONS.md)
 
 **Problem:** the plan only looks at the last result. Example: the provider accepts attempt 1, but the connection drops. Attempts 2 to 5 get a 5xx. The message ends as `failed`, although the person may have received it. The same happens if a later attempt gets another 4xx or passes the 15-minute limit.
 
@@ -103,8 +103,8 @@ Because of the crash case, the column should be added in step 7, not step 8.
 
 **Fix:** replace "After step 7" with "After step 5" in:
 - [PLAN.md:369](PLAN.md#L369), the `POST /api/campaigns` row
-- [DECISIONS.md:65](../DECISIONS.md#L65), "A brief without an audience is not 'all users'"
-- [DECISIONS.md:79](../DECISIONS.md#L79), "A changed brief makes a new draft"
+- [DECISIONS.md](../DECISIONS.md), "A brief without an audience is not 'all users'"
+- DECISIONS.md, "A changed brief makes a new draft" (no longer in the file)
 
 ## 5. The plan gives the wrong request size limit
 
