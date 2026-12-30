@@ -5,6 +5,7 @@ ai-sessions
 docs
 *.md
 web/node_modules
+browser-test/node_modules
 web/dist
 evals/*.md
 evals/report.new

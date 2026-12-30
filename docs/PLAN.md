@@ -686,7 +686,9 @@ Approved on 2026-12-30. This is only the first part, changing the rule of a draf
 - **429:** with a pause longer than the lease, no worker sends on that channel until it ends
 - **Recovery:** worker killed mid-send, both `Retry-After` formats, and accept-then-drop: followed by a success → `sent` with one delivery, followed by only refusals or the 15-minute limit → `unknown`. Only 5xx → `failed`
 - **Consent and address:** withdrawn or changed after approval → not sent and shown as skipped, or as `unknown` after an uncertain send or a crash
-- **Frontend:** component tests, plus one browser run of the full flow in a container
+- **Frontend:** component tests
+
+`make test-browser` clicks through the full flow in a real browser, also in Docker and with no API key: an example brief, an edited text, a typed confirmation, the approval, one consent withdrawn while messages are being sent, and the end result. Provider faults are off, so every message has a known end. It uses its own containers and database.
 
 `make eval` runs about 25 Turkish and English briefs, including injection and unsupported cases. It compares the resulting audience with the expected one and checks content rules. With the mock it only proves the pipeline works; real accuracy needs an API key.
 

@@ -34,6 +34,7 @@ Design choices, written before implementation.
 - **Live updates use SSE.** Updates only go from server to browser, and SSE reconnects by itself. WebSocket adds two-way complexity we don't need, and polling can't stream text smoothly.
 - **Over-limit messages block approval.** The whole audience is checked with real names filled in. Skipping people or removing their name would change the campaign without the marketer noticing.
 - **Uncertain sends end as `unknown`, not `failed`.** If the connection drops or a worker crashes, the provider may have accepted the message. One uncertain attempt is enough, even if later ones are clearly refused. Looking only at the last result is simpler, but could show `failed` for a message that arrived. The trade-off is that a crash just before sending also shows `unknown`. Retries use the same idempotency key, so avoiding duplicates depends on the provider supporting it.
+- **The browser test has its own command, `make test-browser`.** It first downloads a browser, and then really sends for almost a minute. In `make test` it would slow down every run, and a failed download would look like a broken app. The trade-off is that somebody has to remember to run it.
 - **LLM output is always untrusted.** It gets the same checks as human edits, and is checked again at approval. Trusting it after one check would leave a gap if stored data changes. Misleading but valid text can still only be caught by the marketer.
 
 ## Audience and test data

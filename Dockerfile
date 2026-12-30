@@ -38,6 +38,14 @@ COPY --from=go-build /out/eval /usr/local/bin/
 USER app
 CMD ["eval"]
 
+# Only for `make test-browser`. The version of Playwright decides which Chromium it needs.
+FROM node:26-slim AS browser-test
+WORKDIR /test
+COPY browser-test/package.json browser-test/package-lock.json ./
+RUN npm ci && npx playwright install --with-deps --only-shell chromium
+COPY browser-test/ ./
+CMD ["npx", "playwright", "test"]
+
 FROM alpine:3 AS app
 RUN adduser -D app
 COPY --from=go-build /out/ /usr/local/bin/

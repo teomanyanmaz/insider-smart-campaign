@@ -1,4 +1,5 @@
 TEST := docker compose -f compose.test.yml
+BROWSER := docker compose -f compose.yml -f compose.browser.yml
 EVAL := docker compose -f compose.eval.yml
 RUNS ?= 1
 
@@ -10,7 +11,7 @@ SHELL := $(GIT_SH)
 endif
 endif
 
-.PHONY: up down test eval
+.PHONY: up down test test-browser eval
 
 up:
 	docker compose up --build
@@ -22,6 +23,11 @@ down:
 test:
 	@$(TEST) build && $(TEST) run --rm web-test && $(TEST) run --rm go-test; \
 	status=$$?; $(TEST) down -v --remove-orphans; exit $$status
+
+# Clicks through the whole app in a real browser. It takes a few minutes the first time.
+test-browser:
+	@$(BROWSER) build && $(BROWSER) run --rm browser-test; \
+	status=$$?; $(BROWSER) down -v --remove-orphans; exit $$status
 
 # Costs money when there is an API key. RUNS=3 tries every brief three times.
 # A report of the mock AI never replaces one of Claude.
