@@ -126,7 +126,7 @@ onUnmounted(() => page.abort())
 </template>
 
 <style scoped>
-.narrow { max-width: 46rem; margin: 0 auto; }
+.narrow { max-width: 58rem; }
 label { font-weight: 600; }
 textarea { width: 100%; margin-top: 0.5rem; font-size: 1.1875rem; resize: vertical; }
 textarea:read-only { color: var(--muted); }
@@ -136,19 +136,22 @@ form .line p, form p:empty { margin: 0; }
 section { margin-top: 1rem; }
 section p { margin: 0 0 0.5rem; }
 ul { margin: 0; padding: 0; list-style: none; }
-.examples { display: grid; gap: 0.5rem; margin-top: 2rem; }
-.examples h2 { margin: 0; }
+.examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 0.875rem; margin-top: 1.75rem; }
+.examples h2 { grid-column: 1 / -1; margin: 0; }
 .example {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.75rem;
   padding: 0.875rem 1rem;
   font: inherit;
   color: inherit;
   text-align: left;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 0.25rem;
+  border-radius: 0.75rem;
   cursor: pointer;
 }
 .example:hover { border-color: var(--accent); }
 .example:disabled { color: var(--muted); border-color: var(--line); cursor: not-allowed; }
-.example span { display: block; }
 </style>

@@ -23,12 +23,12 @@ test.each([
   ['/nothing-here', 'Page not found'],
 ])('the browser tab of %s is named after the page', async (path, name) => {
   await visit(path)
-  expect(document.title).toBe(`${name} | Campaign Composer`)
+  expect(document.title).toBe(`${name} | Edge campaign`)
 })
 
 test('the name follows when another campaign opens on the same page', async () => {
   const page = await visit('/campaigns/7')
   await page.vm.$router.push('/campaigns/8')
   await flushPromises()
-  expect(document.title).toBe('Approved campaign 8 | Campaign Composer')
+  expect(document.title).toBe('Approved campaign 8 | Edge campaign')
 })

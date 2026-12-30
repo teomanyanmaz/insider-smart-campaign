@@ -32,7 +32,7 @@ onUnmounted(() => {
 <template>
   <h1>System status</h1>
   <p v-if="!health" role="status">Checking…</p>
-  <dl v-else class="card status-list">
+  <dl v-else class="sheet status-list">
     <div>
       <dt>API</dt>
       <dd data-test="api" :class="['badge', health.api]">{{ labels[health.api] }}</dd>
