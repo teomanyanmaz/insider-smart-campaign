@@ -1,4 +1,4 @@
-# Insider Smart Campaign Composer
+# Edge campaign
 
 A smart mailing system where SMS/mailing is automated after the user brief and approval steps. The user enters a brief about the content and the segment of an email/SMS, Claude creates the content and the segment rule, after that if the user reviews, edits and approves it, the messages go through a queue to a mock provider and the user can track the mailing live on a dashboard.
 
@@ -7,6 +7,7 @@ A smart mailing system where SMS/mailing is automated after the user brief and a
 insider-campaign/
 ├── .claude/         # Subagents, hooks, coding rules and the /risk-audit command
 ├── ai-sessions/     # Exported session logs
+├── browser-test/    # Browser test of the whole flow
 ├── cmd/             # Go programs
 ├── docs/AUDIT.md    # Risk audit findings and fixes
 ├── docs/BRIEF.md    # Case brief in Turkish, gitignored
@@ -24,6 +25,7 @@ insider-campaign/
 ## Commands
 - `docker compose up --build`: run the app at http://127.0.0.1:8080
 - `make test`: run all tests in Docker
+- `make test-browser`: click through the whole app in a real browser
 - `make eval`: test the AI on all briefs, costs money with an API key (`RUNS=3` repeats each)
 
 ## Tech stack

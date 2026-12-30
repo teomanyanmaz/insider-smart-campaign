@@ -3,9 +3,7 @@
 Last updated: 2026-12-30. Deadline: 2026-12-31.
 
 ## Current state
-The audience of a draft can be changed on its page. This was checked in the browser, and all tests pass.
-
-Next: step 9.
+The whole flow works, and the UI was redesigned as Edge campaign. All tests pass, including a browser test of the whole flow.
 
 ## Done
 - Case brief read, open questions answered.
@@ -22,11 +20,10 @@ Next: step 9.
 - Editing the audience: changing the rule of a draft.
 
 ## Next
-- Step 9: Finish
+- Step 9: Full run with Claude, README screenshots, test of a fresh clone, last `/risk-audit`, session exports.
 
 ## Open decisions
-- Whether to add login or other bonuses, after the core works.
-- Whether to add building an audience by hand and "Refresh dates".
+None. Login, building an audience by hand and "Refresh dates" are not part of this version.
 
 ## Known issues
-- README.md has setup steps. It still needs an architecture summary and limitations before delivery.
+See "Limitations" in README.md.

@@ -1,4 +1,4 @@
-# Architecture plan: Smart Campaign Composer
+# Architecture plan: Edge campaign
 
 Approved on 2026-12-25. This is the design to build from. Progress is in `STATUS.md`, reasons are in `DECISIONS.md`, and rules are in `CLAUDE.md`.
 
