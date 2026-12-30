@@ -31,6 +31,50 @@ test('creates a draft from the start page and opens it', async () => {
   expect(page.text()).toContain('1,200 of 5,000 users match.')
 })
 
+const example = (page: VueWrapper, words: string) => page.findAll('button').find((b) => b.text().includes(words))!
+
+test('an example fills in the brief, but only "Create draft" sends it', async () => {
+  const sent = stubServer((call) => (call.startsWith('POST') ? reply(201, draft()) : reply(200, opened())))
+  const page = await visit('/campaigns/new')
+  await page.get('form').trigger('submit')
+  expect(alertText(page)).toBe('Write a brief first.')
+
+  await example(page, 'Email women over 30').trigger('click')
+  expect(text(page)).toBe('Email women over 30 in Ankara about our sale, 10% off.')
+  expect(document.activeElement).toBe(page.get('textarea').element)
+  expect(page.find('[role=alert]').exists()).toBe(false)
+  expect(sent).toEqual([])
+
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(sent[0]!.body).toEqual({ brief: 'Email women over 30 in Ankara about our sale, 10% off.' })
+})
+
+test('an example replaces another one, but asks before it replaces your own text', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  stubServer(() => later().promise)
+  const page = await visit('/campaigns/new')
+  await example(page, 'all users').trigger('click')
+  await example(page, 'Email women').trigger('click')
+  expect(text(page)).toContain('Email women')
+  expect(confirm).not.toHaveBeenCalled()
+
+  await page.get('textarea').setValue('My own brief')
+  await example(page, 'all users').trigger('click')
+  expect(text(page)).toBe('My own brief')
+
+  confirm.mockReturnValue(true)
+  await example(page, 'all users').trigger('click')
+  expect(text(page)).toContain('all users')
+})
+
+test('an example can’t change the brief while it is being read', async () => {
+  stubServer(() => later().promise)
+  const page = await visit('/campaigns/new')
+  await send(page)
+  expect(example(page, 'all users').element.disabled).toBe(true)
+})
+
 test('makes one draft when it is submitted twice', async () => {
   const { promise, answer } = later()
   const sent = stubServer((call) => (call.startsWith('POST') ? promise : reply(200, opened())))

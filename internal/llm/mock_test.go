@@ -141,6 +141,19 @@ func TestPlanBriefsGiveTheHandWrittenRule(t *testing.T) {
 	}
 }
 
+// The briefs on the start page, in NewCampaignView.vue. It says there what each one shows.
+func TestStartPageExamplesShowWhatThePageSays(t *testing.T) {
+	for _, e := range []example{
+		{"Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul’daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.",
+			[]string{in(`"İstanbul"`), since("abandoned_cart", "30")}, nil, nil},
+		{"Send an SMS and email to all users about our new year sale, 20% off.", []string{allUsersRule}, both, nil},
+		{"Email women over 30 in Ankara about our sale, 10% off.", []string{in(`"Ankara"`)}, email,
+			[]campaign.Unsupported{{Text: "women over 30", Reason: noData}}},
+	} {
+		check(t, e)
+	}
+}
+
 func TestPlanBriefsReachTheSameUsersAsAHandWrittenRule(t *testing.T) {
 	pool := testdb.Pool(t)
 	if _, err := store.SeedUsers(t.Context(), pool); err != nil {
