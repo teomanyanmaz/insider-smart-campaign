@@ -1,0 +1,1047 @@
+> We are building the Insider Smart Campaign Composer. Read CLAUDE.md, STATUS.md,
+  docs/PLAN.md and DECISIONS.md first.
+
+  Where we are
+  - Steps 1 to 4 are done and merged into master
+    A brief becomes a draft with its rule and counts. The mock AI streams both texts
+    into the page, where they can be edited, checked and saved.
+  - The new order is 6 approval, 7 sending and basic dashboard, editing the audience,
+    8 reliability, 5 Claude and evals, 9 finish. Step 5 keeps its number.
+  - Nothing can be approved or sent yet.
+
+  Your task: plan step 6, approval. Don't write code until I say OK.
+
+  Goal: I approve a campaign on its page and see its queued messages.
+  Not in scope: sending, workers, the dashboard, the real Claude API, editing the rule.
+
+  1. Read the real code first, not only the plan: internal/campaign, internal/content,
+     internal/store, internal/httpapi, the migrations, and in web/src the views/,
+     components/, api/campaign.ts and campaign/text.ts.
+  2. Compare everything PLAN.md says about approval ("Approval", "Broad audiences",
+     "Date windows", step 6, and the notes in steps 2 to 4) with that code. Tell me
+     what no longer fits, what is missing and what contradicts itself.
+  3. Look for logical gaps. Start with these, confirm each one in the code, then find
+     more yourself:
+     - The database only allows the status "draft", and no save checks the status:
+       texts, channels, "Continue without this", and the AI's texts (FillTexts).
+       What happens if I approve while the AI is still writing?
+     - The page treats every 409 on a save as a possible change in another tab, reads
+       the campaign again and may retry. What should it show for an approved campaign?
+     - "The audience matches what the marketer saw": the page only gets counts. The
+       same count can be different people. What exactly do we compare?
+     - The page counts the audience live. After approval it is fixed, so where do the
+       numbers come from then?
+     - Broad audience: which number is typed when both channels are selected, and what
+       if it changes before I click approve?
+     - One channel can have 0 recipients while the other has some. Block or warn?
+     - Approving with unsaved text edits on screen.
+     - "Refresh dates" changes the audience and the version. What happens to unsaved
+       edits, and to a confirmation that was already typed?
+     - Which warnings only inform, and which block? What does "approved recently" mean
+       for the warning about the same brief?
+     - Up to 10,000 messages in one transaction: how long does it take, and do the
+       current 3 and 5 second limits fit? Measure it.
+     - Orders and consent can change while the approval transaction runs.
+     - What must the messages table already have so that step 7 needs no rework?
+  4. Ask me the questions only I can answer, each with your recommendation and why.
+  5. Then give me the plan: small parts that can each be reviewed and committed alone,
+     what I can see in the browser at the end, the API requests, the database changes,
+     and the tests for each part. Focus on tests for double approval, two tabs, stale
+     versions, over-limit texts and consent. List the exact changes you'd make to
+     PLAN.md.
+
+  Keep it short and in plain words. Then wait for my approval.
+
+  While building later: work on a new branch, put extra focus on tests, run the
+  code-reviewer after each part, then stop and show me the diff. Don't commit until I
+  say so. Remind me to run /risk-audit when step 6 is done.
+
+● I'll start with the docs, then the code.
+
+  · Ran: Read status and plan
+  · Ran: Read decisions and list files with sizes
+  · Read docs/PLAN.md
+  · Ran: Read store, migrations and draft code
+  · Ran: Read writer and content checks
+  · Ran: Read HTTP API code
+  · Ran: Read campaign page code
+  · Ran: Read the rest of the web code (failed)
+      ⎿ Exit code 1
+        cat: web/src/api/campaign.ts: No such file or directory
+        cat: web/src/api/segment.ts: No such file or directory
+  · Ran: Read segment, seed, test database and setup (failed)
+      ⎿ Exit code 1
+        cat: internal/segment/compile.go: No such file or directory
+        cat: internal/segment/rule.go: No such file or directory
+
+● My `cd` moved the shell. Going back and re-reading the two that failed.
+
+  · Ran: Read the rest of the web code
+  · Ran: Read segment, seed, test database and setup
+  · Ran: Read rule parsing, list tests and check Docker state
+
+● The code is read. You asked for a measurement, so I'll use a throwaway copy with its own database in the scratchpad. Your repo and your running app stay untouched.
+
+  · Ran: Measure a trial approval in a throwaway copy with its own database
+  · Ran: Check remaining details in mock writer, web tests and README
+
+● The measurement worked. I'll remove the image I built and check that the repo is still clean.
+
+  · Ran: Remove my measurement image and check the repo is unchanged
+  · Ran: Get exact line numbers for references
+
+● # Step 6 plan: approval
+
+  I changed nothing in the repo. I tried the approval in a throwaway copy with its own database, since deleted. Page behaviour below comes from reading the code, not running it.
+
+  ## 1. PLAN.md compared with the code
+
+  **Contradicts itself**
+  - A second approval "returns the same result", but a wrong version gives 409. Fix: the same version gives 200 and any other version gives 409 "already approved". Otherwise a tab showing old texts would think it approved those.
+  - "Sending the same change again doesn't give 409" (step 4) clashes with "any change after approval gets 409" (step 6). The second should win.
+  - "Any change clears the confirmation" suggests it is stored. I'd never store it, only send it with the approval.
+
+  **No longer fits**
+  - "Approval page" should be a section on the campaign page, as you described.
+  - The 50% limit is "configurable", but nothing needs that. I'd use a constant.
+
+  **Missing**
+  - A way for the page to tell the 409s apart. All of them only carry a sentence.
+  - What an approved campaign shows.
+  - When the 15-minute retry limit starts. It should be the first send attempt, or messages that waited in the queue would expire unsent.
+  - A page that lists campaigns. An approved one can only be found by its URL. I'd add that in step 7.
+
+  ## 2. Gaps
+
+  | Gap | What I found | Plan |
+  |---|---|---|
+  | Saves after approval | Confirmed: all four saves changed a campaign I had set to approved | Every save requires `draft` |
+  | Approving while the AI writes | [FillTexts](internal/store/campaigns.go#L146) would add its text afterwards. Queued messages stay the same, but the record changes | The AI's text is refused, and the button is off while it writes |
+  | 409 on an approved campaign | [Saving texts](web/src/components/CampaignTexts.vue#L75) would blame another tab. [Channels](web/src/components/ChannelChoice.vue#L37) would say "choose again" forever | 409 gets a `code`. The page turns read-only and keeps unsaved text visible to copy |
+  | Same count, other people | Confirmed: I swapped one person and all counts stayed the same | Compare a fingerprint of user, channel, address and first name for the selected channels |
+  | Counts and name lengths | [Read separately](internal/store/campaigns.go#L89), so they can disagree | One query gives counts, lengths and fingerprint |
+  | Page after a change | [show](web/src/views/CampaignView.vue#L71) only counts again when texts change, not after a channel or date change | Count again after every change |
+  | Numbers after approval | Counted live, and the page says they can still change | Recipients come from the messages. Total and matched users are saved at approval |
+  | Typed number goes stale | – | 409, new numbers are shown and the field is emptied |
+  | Unsaved edits | The server can't see them | Approve is off until they are saved or discarded |
+  | Refresh dates | Unsaved edits survive, because texts don't change. "Last month" can become another month | Empty the typed number, show the new dates and counts |
+  | Orders or consent change during approval | One query sees one moment | Later orders don't count. Consent is checked again at sending |
+  | No undo | Approval is final. Messages approved now will be sent once step 7 runs | Say so next to the button |
+
+  **Blocks approval:**
+  - open unsupported items
+  - unknown variables, new links or missing texts
+  - any text over its limit
+  - no recipients at all
+  - a broad audience without the typed number
+
+  **Only warns:**
+  - a percentage that isn't in the brief
+  - one selected channel with 0 recipients
+  - data older than 24 hours
+  - the same brief approved recently
+
+  **Time measured, 2 to 3 runs or more each:**
+
+  | Case | Total |
+  |---|---|
+  | All seed users, 7,361 messages | 0.26–0.31 s |
+  | 10,000 messages | 0.36 s |
+  | 10,000 messages with 5,000-character emails | 0.55–0.64 s |
+  | Rule with ten conditions, 1,243 messages | 0.12–0.14 s |
+
+  - The 3-second query limit fits. The whole approval would fit in 5 seconds, but I'd allow 10 because it may wait for another save. The browser waits 15.
+  - 20 parallel approvals created one set of messages in 0.3 s. With PostgreSQL's stricter "repeatable read" mode, 11 of them failed with an error, so I'd keep the default mode.
+
+  **Messages table:** it needs what only approval knows: ID, campaign, user, channel, address, final subject and text, status and next attempt time. The ID is a UUID, because it is also the idempotency key and plain numbers restart after a database reset. Step 7 can add leases and attempts without rework.
+
+  ## 3. Questions for you
+
+  1. **Which number is typed when both channels are selected?** I recommend total messages, shown as "7,361 = SMS + email". That is what goes out.
+  2. **One channel has 0 recipients: block or warn?** I recommend warning. Nobody gets a wrong message, and blocking adds a step.
+  3. **What is "approved recently"?** I recommend the same brief text within 7 days, with a link to that campaign. An edited brief won't be noticed.
+  4. **What if someone's phone or email changes after approval?** I recommend saving the address at approval and skipping that person in step 7 if it changed. The old number may belong to someone else.
+  5. **Can "Refresh dates" wait until after step 8?** I recommend yes. The deadline is in two days, and it only matters for drafts older than 24 hours. The warning stays in step 6 and suggests a new draft via "Edit brief".
+
+  ## 4. Build plan
+
+  **In the browser at the end:** you open a draft, see what blocks it, type the number if the audience is broad, and approve. The page becomes read-only and shows the approval time, fixed numbers and queued messages.
+
+  | Part | Content | Main tests |
+  |---|---|---|
+  | **6a. Lock** | `approved` status, draft check on all saves, 409 codes, read-only page | Each save on an approved campaign; AI finishing after approval; two tabs with unsaved text; no retry loop |
+  | **6b. Review** | One audience query, fingerprint, blockers and warnings, count again after every change | Same count with other people; consent, address or name change; unselected channel ignored; 160/161 and 80/81; exactly 50% and just above |
+  | **6c. Approve** | Messages table and approval transaction | 20 parallel approvals; repeat after a lost answer; stale version; save and approve at once; order or consent change before approval; over-limit name; changed stored rule or text; broad audience without a number through the API; an error saves nothing |
+  | **6d. Page** | Approval section, typed number, message list | Double click; number emptied after a change; unsaved edits; AI writing; lost answer; late answer can't undo "approved" |
+
+  **API**
+
+  | Request | Result |
+  |---|---|
+  | `GET /api/campaigns/{id}` | Draft: adds fingerprint, blockers, warnings and the number to type. Approved: fixed numbers instead |
+  | `POST /api/campaigns/{id}/approval` with `{version, audience, confirmed}` | 200 approved. 409 `changed`, `audience_changed` or `approved`. 422 with the blockers. 503 too slow |
+  | `GET /api/campaigns/{id}/messages?after=` | 50 messages at a time, with masked addresses |
+
+  **Database**
+  - 6a: `campaigns` allows `approved` and gets the approval time, total users and matched users.
+  - 6c: new `messages` table, with one row per campaign, user and channel.
+
+  ## 5. Changes to PLAN.md
+
+  - **Data:** add address and UUID to `messages`, and the approval fields to `campaigns`.
+  - **Broad audiences:** fixed 50%, total messages typed, confirmation never stored.
+  - **Approval:** the fingerprint, the repeat rule, the block and warn lists, and one query for the audience.
+  - **Retries:** the 15 minutes start at the first attempt.
+  - **Step 4 details:** repeating a save is safe only while the campaign is a draft.
+  - **Step 6:** "section on the campaign page", parts 6a–6d, and a new "Step 6 details".
+  - **Step 7:** campaign list and the changed-address check.
+  - **After step 8:** "Refresh dates".
+
+  I'd also record the decisions in DECISIONS.md. After each part I'll run the tests and the code-reviewer, then stop with the diff. When step 6 is done, I'll remind you to run `/risk-audit`.
+
+  Do you approve this plan with my five recommendations, so I can create the branch `step-6-approval`, update docs/PLAN.md and DECISIONS.md, and build part 6a?
+
+> 1. Total messages of course because thats the number of messages to send.
+  2. Blocking does not make sense. if a rule has 0 recipients on sms and some number on email, just send the emails, an info is enough like "The sms channel has 0 recipients so only emails will be sent" should be enough.
+  3. agree
+  4. yes never sent to an old number
+  5. agree
+
+  Yes i approve
+
+● Approved, with your wording for the zero-recipient info. Creating the branch and reading the tests and files that 6a touches.
+
+  · Ran: Create the branch and read the HTTP tests
+  · Ran: Read the store and writer tests
+  · Ran: Read the field component and the text tests
+  · Ran: Read the campaign page tests
+
+● Docs first, then 6a. Starting with the PLAN.md changes you approved.
+
+  · Ran: Apply the approved changes to PLAN.md and DECISIONS.md
+  · Read internal/campaign/draft.go
+  · Read internal/campaign/writer.go
+  · Read internal/store/campaigns.go
+  · Read internal/httpapi/campaign.go
+  · Read internal/httpapi/stream.go
+  · Write migrations/00004_campaign_approval.sql
+  · Edit internal/campaign/draft.go
+  · Edit internal/campaign/draft.go
+  · Edit internal/campaign/writer.go
+  · Edit internal/campaign/writer.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/stream.go
+  · Read web/src/api/campaign.ts
+  · Read web/src/components/CampaignTexts.vue
+  · Read web/src/components/ChannelChoice.vue
+  · Read web/src/views/CampaignView.vue
+
+● Backend side is in. Now the page.
+
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Read web/src/api/campaign.ts
+  · Read web/src/campaign/text.ts
+  · Read web/src/campaign/text.test.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/campaign/text.ts
+  · Write web/src/components/LostEdits.vue
+  · Edit web/src/components/ChannelChoice.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Write internal/store/approved_test.go
+  · Read internal/campaign/writer_test.go
+  · Read internal/httpapi/stream_test.go
+  · Read internal/httpapi/campaign_test.go
+  · Read migrations/migrations_test.go
+  · Read web/src/components/CampaignTexts.test.ts
+  · Read web/src/views/CampaignView.test.ts
+  · Edit internal/campaign/writer_test.go
+  · Edit internal/httpapi/stream_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit migrations/migrations_test.go
+  · Edit web/src/campaign/text.test.ts
+  · Edit web/src/campaign/text.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/views/CampaignView.test.ts
+  · Ran: Run web and Go tests side by side in Docker
+
+● Go passes. On the web side my edits dropped a space in four places. I'll fix them and run lint, type check and tests in parallel.
+
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Ran: Run web lint, type check and tests in parallel
+      ⎿ [2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m7 passed[39m[22m[90m (8)[39m
+        [2m Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m207 passed[39m[22m[90m (208)[39m
+        [2m Start at [22m 13:05:09
+        [2m Duration [22m 5.77s[2m (environment 42%, tests 31%, transform 20%, import 6%)[22m
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Ran: Rerun web checks and start a separate trial app on port 8096
+      ⎿ Container step6-try-db-1 Healthy
+        Container step6-try-api-1 Healthy
+        {"id":1,"brief":"Bursa kullanicilarina yarin yaz","as_of":"2026-12-28T13:05:59.193642Z","description":["Lives in Bursa"],"channels":["email"],"channels_source":…
+
+        data: {"id":1,"brief":"Bursa kullanicilarina yarin yaz","as_of":"2026-12-28T13:05:59.193642Z","description":["Lives in Bursa"],"channels":["email"],"channels_so…
+
+● All checks pass. Next I'll do a real browser run where another tab approves mid-edit. The code-reviewer runs at the same time.
+
+  · Started subagent code-reviewer: Review step 6a changes
+  · Ran: Check the trial campaign
+  · playwright__browser_run_code_unsafe
+
+● Edits are on screen. Approving through the database, as another tab would, then saving.
+
+  · Ran: Approve the trial campaign in the database and try every save
+  · playwright__browser_run_code_unsafe
+  · Read C:/Users/user/AppData/Local/Temp/claude/s/205668568226/scratchpad/approved.png
+  · Ran: Read the browser console log and check for stray files
+  · playwright__browser_close
+  · Ran: Remove the trial app, its data and my log file
+
+● The code-reviewer is still running. When it finishes I'll check its findings, fix the real ones, rerun the tests and show you the 6a diff. Nothing is committed.
+
+● All three findings are real, so I'm fixing them, and moving the late edits to the top of the card.
+
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit internal/store/approved_test.go
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/views/CampaignView.test.ts
+  · Ran: Run all Go and web checks in parallel
+      ⎿ web/src/components/CampaignTexts.vue | 74 +++++++++++-----
+        web/src/components/ChannelChoice.vue | 4 +
+        web/src/views/CampaignView.test.ts | 45 ++++++++++
+        web/src/views/CampaignView.vue | 41 ++++++---
+        19 files changed, 528 insertions(+), 124 deletions(-)
+  ◦ Agent "Review step 6a changes" finished
+
+● Part 6a is done: an approved campaign can't be changed any more, by the marketer or the AI. All Go and web tests, lint and type checks pass. Nothing is committed; the diff is on branch `step-6-approval`.
+
+  **What changed**
+  - **Database:** [the migration](migrations/00004_campaign_approval.sql) allows the status `approved` and stores the approval time, total users and matched users.
+  - **Saves:** all four now go through [updateDraft](internal/store/campaigns.go), which only changes drafts. A save that arrives during an approval waits, then gets refused.
+  - **409 answers:** each has a `code`: `changed`, `approved`, `written` or `writing`.
+  - **Page:** an approved campaign is read-only. Edits that came too late are listed at the top of the Texts card, ready to copy ([LostEdits.vue](web/src/components/LostEdits.vue)).
+
+  **Browser check:** in a separate trial app, since removed, I edited a subject, approved the campaign with SQL and clicked Save. The page switched to "Approved campaign" and kept my edit. This was before the review fixes below, which are only covered by the tests.
+
+  **Code review: 3 findings, all real and fixed**
+  1. **Medium:** if the page learned of the approval while the AI was writing, unfinished AI text could show as the approved text. The approved text now always wins, and the AI is stopped.
+  2. **Low:** a late answer to an earlier click could cancel the reload that shows the approval.
+  3. **Low:** a failure in my new approval test would have hung instead of reporting.
+
+  The first two fixes have their own tests. Existing tests were only added to.
+
+  **Good to know**
+  - You can't approve in the browser yet. That comes with 6c and 6d.
+  - Approved campaigns show no audience numbers until 6d, because live counts would be wrong.
+
+  **Docs:** PLAN.md has the changes you approved. DECISIONS.md has a new "Approval" section with eight decisions, including your wording for the zero-recipient info and "never sent to an old address". Please check that they match what you meant.
+
+  Shall I commit part 6a to `step-6-approval` and start on 6b, the review of audience, blockers and warnings?
+
+> i approve the commit, before starting 6b, check changed code and anything related, and check if you would change anything with the plan, ask me if you have more questions or things to decide, and wait for my approval
+
+  · Ran: Commit part 6a
+      ⎿ A web/src/components/LostEdits.vue
+        M web/src/views/CampaignView.test.ts
+        M web/src/views/CampaignView.vue
+        e319e0a locked approved campaigns against changes
+        68962ca moved claude after sending and reliability
+  · Ran: Read the audience code and who uses it
+  · Ran: Read the campaign page state, plan changes and related tests
+  · Ran: Read length tests, reasons and fields
+  · Ran: Try the single query and always counting again in a throwaway copy
+
+● Part 6a is committed (`e319e0a`). The plan for 6b holds, with four changes I'd make. I tried the uncertain parts in a throwaway copy; no 6b code is written.
+
+  ## What I checked
+  - **One query works.** It gave the same counts as today for all four rules I tried, including one that matches nobody. It took 2–8 ms, or 72–93 ms for a rule with ten conditions.
+  - **Counting again after every change** breaks 3 existing page tests, because they expect no extra request. See question 3.
+
+  ## What I'd change in the plan
+  1. **Show the review on the page in 6b.** The plan only adds it to the API, so you'd see nothing until 6d. I'd add a "Before you approve" section now, listing what blocks and what only informs. 6d then adds the typed number and the button.
+  2. **Tie the review to its version.** After a change, the old review could briefly sit next to the newer campaign. The page will show "Checking again…" until the new one arrives, and 6d keeps the button off until then.
+  3. **Say what "make a new draft" costs.** For data older than 24 hours we suggest "Edit brief", but text edits aren't copied to the new draft. The message should say so.
+  4. **Leave approved campaigns out of the review.** They still run a live count that the page hides. 6c replaces it with the fixed numbers.
+
+  ## Questions
+  1. **SMS is selected but has 0 recipients, and its text is missing or has a problem. Should that block?** I recommend no, only the info line. It follows your answer that we just send the emails, and nobody would get that SMS. Without this, "There is no SMS text yet" would still block.
+  2. **Is it fine to show the review section already in 6b?** I recommend yes, so you can check the wording before a button depends on it.
+  3. **May I change these 6 existing tests?** I recommend yes. What they check stays the same.
+     - **Three page tests** get the extra request:
+       - `saves "Continue without this", keeps the counts and can undo it`
+       - `the numbers are fine again when the old texts come back`
+       - `adds and removes a channel, and keeps the text`
+     - **Three Go tests** call `RecipientNames`, which the single query replaces, so they would call the new function:
+       - `TestRecipientNames`
+       - `TestLengthsOnTheFullSeed`
+       - `TestSlowCountIsStopped`
+
+  ## 6b in detail
+  - **Backend:** one query returns the people, total users and database time. From that come the counts, lengths and fingerprint. The `/audience` page keeps its own count.
+  - **Rules:** one function decides what blocks and what informs. 6c uses the same one, so the page and the approval can't disagree.
+  - **API:** `GET /api/campaigns/{id}` adds `review` with the fingerprint, messages per channel, the number to type for a broad audience, blockers and infos. It is `null` once approved.
+  - **Database:** no changes.
+  - **Tests:**
+    - same count with other people, and a consent, address or name change
+    - a change on an unselected channel doesn't matter
+    - 160/161 and 80/81 characters
+    - exactly 50% of users and one more
+    - a channel with 0 recipients, and both with 0
+    - just under and over 24 hours and 7 days
+    - the same brief as a draft, and as an approved campaign
+    - two tabs, and late answers on the page
+
+  Do you approve these four plan changes and my three recommendations, so I can update docs/PLAN.md and DECISIONS.md, change those six tests and build 6b?
+
+> yes i approve all of them, build 6b
+
+  · Write internal/campaign/review.go
+  · Read internal/store/audience.go
+  · Read internal/store/campaigns.go
+  · Read internal/httpapi/campaign.go
+  · Read internal/store/audience_test.go
+  · Read web/src/components/CampaignTexts.test.ts
+  · Read web/src/testing/campaign.ts
+  · Read web/src/api/campaign.ts
+  · Read web/src/api/campaign.ts
+  · Edit internal/store/audience.go
+  · Edit internal/store/audience.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/store/audience_test.go
+  · Edit internal/store/audience_test.go
+  · Edit internal/store/audience_test.go
+  · Write internal/campaign/review_test.go
+  · Write internal/store/review_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Ran: Check and test the changed Go packages
+      ⎿ Image insider-campaign-test-go-test Building
+        Image insider-campaign-test-go-test Built
+        internal/campaign/review.go
+        internal/campaign/review_test.go:178:41: (*testing.common).Errorf format %q has arg got.Infos of wrong type []insider-campaign/internal/campaign.Info
+
+─── Claude Code summarized the conversation here to free up space ───
+
+● Two small problems in my own files. I'll look at the formatting difference and fix both.
+
+  · Edit internal/campaign/review_test.go
+  · Ran: Show the formatting differences
+  · Read web/src/views/CampaignView.vue
+  · Read web/src/components/CampaignTexts.vue
+  · Ran: List web files and show the existing page test
+
+● Go side next needs just that one formatting fix. Now the page: API type and check, the new section, and the version-tied review.
+
+  · Edit internal/campaign/review.go
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/testing/campaign.ts
+  · Write web/src/components/CampaignReview.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Ran: Run all Go and web checks in parallel
+      ⎿ ok insider-campaign/internal/seed 1.835s
+        ok insider-campaign/internal/segment 1.113s
+        ok insider-campaign/internal/store 7.667s
+        ok insider-campaign/internal/testdb 1.559s
+        ok insider-campaign/migrations 1.323s
+
+● Go, lint and typecheck pass. Three of the four web failures are the ones you allowed me to change; the fourth ("shows both texts bit by bit…") isn't on that list, so I'll find out why it fails.
+
+  · Ran: Show the unexpected failure and the tests around it
+
+● That test found a real flaw, so it stays as it is. While the AI is writing, the new section claimed "There is no email text yet". The review should wait until the writing is done.
+
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Read web/src/views/CampaignView.test.ts
+  · Ran: Read the plan and decision texts for step 6
+
+● Now the three allowed web tests (same checks, only how they find the call) and the new page tests.
+
+  · Edit web/src/views/CampaignView.test.ts
+  · Edit web/src/views/CampaignView.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Write web/src/components/CampaignReview.test.ts
+  · Ran: Update the plan and run all checks in parallel
+      ⎿ ok insider-campaign/internal/seed 1.751s
+        ok insider-campaign/internal/segment 1.108s
+        ok insider-campaign/internal/store 7.014s
+        ok insider-campaign/internal/testdb 1.551s
+        ok insider-campaign/migrations 1.286s
+
+● Everything passes: 226 web tests and all Go packages. I'll record the decisions, then start the code review and a trial app for the browser check at the same time.
+
+  · Ran: Record decisions and start a separate trial app
+  · Started subagent code-reviewer: Review step 6b diff
+  · playwright__browser_run_code_unsafe (failed)
+      ⎿ ### Error
+        TimeoutError: page.waitForURL: Timeout 30000ms exceeded.
+        =========================== logs ===========================
+  · playwright__browser_take_screenshot (failed)
+      ⎿ ### Error
+        Error: "section[aria-labelledby=review-title]" does not match any elements.
+  · playwright__browser_run_code_unsafe
+  · Ran: Check the trial app's state
+
+● The app works; the mock AI just didn't understand my second brief (correct behaviour). Using a simpler one.
+
+  · playwright__browser_run_code_unsafe
+  · playwright__browser_take_screenshot (failed)
+      ⎿ ### Error
+        Error: File access denied: C:\Users\user\AppData\Local\Temp\claude\s\205668568226\scratchpad\review-card.png is outside allowed roots. Allowed roots: d:\user\in…
+
+● The 153-characters-plus-name SMS should have been blocked for long names, unless it wasn't saved or no name is over 7 letters. I'll check that directly.
+
+  · Ran: Inspect the saved draft in the trial app
+  · Ran: Prepare an approved and an old campaign in the trial database
+  · Ran: Show how tests mark a campaign approved
+  · playwright__browser_run_code_unsafe
+  · Read .playwright-mcp/review-card.png
+
+● Every case behaves as planned. I'll check the two console errors and remove the trial app while the review finishes.
+
+  · playwright__browser_close
+  · Ran: Show browser errors and remove the trial app
+
+● The browser errors are the expected 422 and 409 answers, plus one from my own test script. The trial app is gone and your own app is untouched. I'm waiting for the code review; when it's in, I'll handle its findings and show you the diff.
+
+● The review found nothing serious, four low points. My verdict: 1 (a lost save answer keeps the old check on screen), 3 (asks for a text nobody would get) and 4 (missing test) are real. I'll look at the affected code before fixing.
+
+  · Ran: Read the code the findings point at
+  ◦ Agent "Review step 6b diff" finished
+  · Edit internal/campaign/review.go
+  · Edit internal/campaign/review.go
+  · Edit internal/campaign/review_test.go
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/components/ChannelChoice.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignReview.test.ts
+  · Ran: Run all checks in parallel
+      ⎿ ok insider-campaign/internal/seed 1.700s
+        ok insider-campaign/internal/segment 1.111s
+        ok insider-campaign/internal/store 6.887s
+        ok insider-campaign/internal/testdb 1.533s
+        ok insider-campaign/migrations 1.267s
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/components/ChannelChoice.vue
+  · Edit web/src/components/ChannelChoice.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignReview.test.ts
+  · Edit web/src/components/CampaignReview.test.ts
+  · Ran: Run the web checks in parallel
+      ⎿ ?? internal/campaign/review_test.go
+        ?? internal/store/review_test.go
+        ?? web/src/components/CampaignReview.test.ts
+        ?? web/src/components/CampaignReview.vue
+        14 files changed, 274 insertions(+), 64 deletions(-)
+
+● **6b is done and nothing is committed.** All 231 web tests, all Go tests, lint and type checks pass. I also tried it in a real browser on a separate copy of the app, before the review fixes below; those are only covered by tests.
+
+  **What you see now:** a "Before you approve" card at the bottom of a draft. For example, with an SMS that is one character too long:
+  > 1 thing blocks the approval.
+  > 9 of 145 recipients would get an SMS over 160 characters. The longest has 161.
+  > This campaign would send 320 messages: 145 SMS and 175 emails.
+
+  After every change it says "Checking again…" until the new answer is there. "All users" says you will have to type the number of messages (7,361 in the trial).
+
+  **Diff, by part**
+  - **Rules:** [review.go](internal/campaign/review.go) decides what blocks and what only informs.
+  - **Database:** [audience.go](internal/store/audience.go) and [campaigns.go](internal/store/campaigns.go) now use one query for counts, names and the check of who gets it.
+  - **API:** [campaign.go](internal/httpapi/campaign.go) adds `review`, for drafts only.
+  - **Page:** [CampaignReview.vue](web/src/components/CampaignReview.vue) and [CampaignView.vue](web/src/views/CampaignView.vue), with small changes in [CampaignTexts.vue](web/src/components/CampaignTexts.vue), [ChannelChoice.vue](web/src/components/ChannelChoice.vue) and [campaign.ts](web/src/api/campaign.ts).
+  - **Docs:** [PLAN.md](docs/PLAN.md) describes 6b as built. [DECISIONS.md](DECISIONS.md) has two additions: a faulty text on a channel with 0 recipients doesn't block, and the page never shows an old check.
+
+  **Code review: 4 small findings**
+  - **Fixed:** if a save fails or its answer gets lost, the old check disappears and you get a "Check again" button.
+  - **Fixed:** if nobody can be reached, it no longer also asks for a missing text.
+  - **Added:** a test for opening another campaign while the AI is still writing.
+  - **Not fixed:** a text on a channel with 0 recipients can show "To fix" for a moment after a change, until the new check arrives. If that check fails, it stays until you check again. It can't lead to a wrong approval.
+
+  **Tests:** I changed only the six existing tests you allowed, and they still check the same things. I also added a default review to the shared web test data. While the AI writes, the card waits, because an existing test showed it would complain about texts still on their way.
+
+  Should I commit 6b to the `step-6-approval` branch and then start 6c, the approval itself?
+
+> i approve the commit, before starting 6c, check changed code and anything related, and check if you would change anything with the plan, ask me if you have more questions or things to decide, and wait for my approval
+
+  · Ran: Commit part 6b on the step branch
+      ⎿ web/src/views/CampaignView.test.ts | 5 +-
+        web/src/views/CampaignView.vue | 41 ++++--
+        19 files changed, 1158 insertions(+), 64 deletions(-)
+        980dcab added a check of what blocks the approval
+        e319e0a locked approved campaigns against changes
+  · Ran: Read the plan and the approval migration
+  · Ran: Read migrations, campaign storage and draft rules
+  · Ran: Read the API, startup code, review rules and decisions
+
+● Committed as `980dcab`. Now I'll read the plan's parts on messages, sending and approval, since 6c has to fit those.
+
+  · Ran: Find everything in the plan about messages and approval
+  · Ran: Read the design part of the plan
+  · Ran: Read the API errors, timeouts and text filling
+  · Ran: Read status, decisions, migration code and seeding
+  · Ran: Read how names are filled in and cleaned
+  · Ran: Find tests and page code that depend on approved numbers
+  · Ran: Read the case brief on approval and order of work
+  · Ran: Try a read-only section inside a writing transaction
+
+● **6b is committed as `980dcab`.** I went through the changed code, the plan for sending and the case brief again, and wrote no code for 6c. The plan holds, but I'd change six things and need two decisions from you.
+
+  ## What I would change
+  1. **The audience query stays read-only.** The plan promises this for AI-made rules, but the approval has to write. I tried it in a throwaway database: the query can run read-only inside the approval, with its own time limit, and saving still works afterwards.
+  2. **Fixed numbers after approval.** An approved campaign still counts live today, so its numbers would drift. In 6c, the recipients and text lengths come from the saved messages, and the totals from the approval.
+  3. **Approval raises the version by one.** Otherwise a late answer with the old draft could replace the approved campaign on screen. Repeating the approval with the version you approved still gives the same result.
+  4. **The database also refuses an SMS over 160 characters or a subject over 80.** This is a last safety net after the normal check.
+  5. **`messages` only gets the columns 6c needs.** Attempts, lease and next attempt come in step 7, with the code that uses them.
+  6. **Clear answers when an approval is refused:**
+
+  | Reason | Answer |
+  |---|---|
+  | Texts or channels changed | 409 `changed` |
+  | The check on the card is no longer true | 409 `review_changed` (was `audience_changed`) |
+  | Already approved with another version | 409 `approved` |
+  | Something blocks it | 422 `blocked`, with the list |
+  | Broad audience and the number is missing or wrong | 422 `confirm` |
+
+  ## Tests for 6c
+  - **Approving twice:** 20 approvals at once create one set of messages, a lost answer can be repeated, and an old version is refused.
+  - **Changes in between:** consent, address, name or a purchase changes between looking and approving.
+  - **Limits:** 160/161 and 80/81 characters, also directly in the database.
+  - **Broad audience:** number missing, wrong or right, directly through the API.
+  - **Failure halfway:** nothing is saved, neither messages nor status.
+  - **Message list:** pages without gaps or duplicates, and masked addresses.
+
+  I don't expect to change what any existing test checks.
+
+  ## Decisions for you
+  1. **Should a new warning stop the approval once?** Say you open a draft, and a campaign with the same brief is approved in another tab. Your open page doesn't show that warning, so you could send twice without knowing. I recommend refusing the first click, showing the updated card, and letting you approve on the second. The same goes for the 24-hour warning.
+  2. **Should "Editing the audience" move to after step 5, only if time is left?** It is now planned before step 8. The deadline is in 2 days, and the case doesn't ask for it. It does ask for retries, 429 handling and an eval set, which are steps 8 and 5. I recommend moving it, and listing it in the README if we don't get to it.
+
+  If you agree, I'll update PLAN.md with the changes above and the new order, and DECISIONS.md with the reasons. STATUS.md lists the same order, so there I would move "Editing the audience (change the rule, or build it by hand)" to after "Step 5: Claude and evals".
+
+  Do you approve the six changes, both recommendations and the STATUS.md edit, so that I can build 6c?
+
+> 1. you mean the same draft with different versions? if its the case i agree. but if i open 2 tabs, use the same brief for both and approve them separately, i needs to send it 2 times no?
+  2. i think we should definitely do editing the audience part, tell me where would be the best place to make it.
+  other than that, i approve the changes. answer my questions and wait for approval
+
+● **1. Yes, it sends twice.** I meant two separate campaigns with the same brief, not two versions of one draft:
+  - **Same draft in two tabs:** it's approved once and sent once. The second tab just shows the approved campaign.
+  - **Two drafts with the same brief, approved separately:** both are sent, because you approved each one. The warning never blocks.
+
+  My question was only about when you see the warning. If your second tab was already open when you approved the first, it doesn't show "The same brief was already approved" yet. There are two ways to handle that:
+  - **Stop once (my recommendation):** your first click updates the card and shows the warning. Your second click approves, and it sends. This costs one extra click, but only if the warning is new to that page.
+  - **Don't stop:** the first click approves right away, and you may never see the warning.
+
+  **2. The best place is after step 5 and before step 9, as a fixed step instead of "if time is left".** The order would be 6 → 7 → 8 → 5 → editing the audience → 9.
+  - **Why not earlier:** sending, retries and the Claude part with evals are required by the case, and the deadline is in 2 days. Nothing in those steps needs audience editing.
+  - **Why it's fine this late:** it changes drafts only, and the rule editor already exists on the Audience page. The approval from 6c already refuses an outdated draft, so a changed rule is covered too.
+  - **In two parts:** first changing the rule of a draft, which is small and the most useful. Then building an audience by hand when the brief gives no usable rule, which is bigger because a draft can then exist without a rule. If time gets short, the first part is still finished.
+
+  In STATUS.md I would only move "Editing the audience (change the rule, or build it by hand)" to between step 5 and step 9. PLAN.md gets the same order.
+
+  Do you approve "stop once" for new warnings, the new place for editing the audience, and the STATUS.md edit, so that I can build 6c?
+
+> yes i approve all of them, build 6c
+
+● Approved, so I'm building 6c. First the helpers and tests I need to fit into.
+
+  · Ran: Look at Go version, audience code and test helpers
+  · Ran: Read API tests, routes and migration tests
+  · Ran: Read the plan's build order
+
+● Go 1.27 has a built-in `uuid` package, so no new library is needed. Writing the backend now.
+
+  · Write migrations/00005_messages.sql
+  · Write internal/campaign/approve.go
+  · Edit internal/campaign/review.go
+  · Edit internal/campaign/review.go
+  · Edit internal/campaign/review.go
+  · Ran: Read the test database cleanup and routes
+
+● The shared test helper that empties the database must also empty `messages`, because of the foreign key. That's setup, not a check. Now the storage and API.
+
+  · Edit internal/campaign/review.go
+  · Edit internal/campaign/approve.go
+  · Edit internal/store/seed_test.go
+  · Edit internal/store/audience.go
+  · Edit internal/store/audience.go
+  · Edit internal/store/audience.go
+  · Edit internal/store/audience.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/store/campaigns.go
+  · Write internal/store/approval.go
+  · Edit internal/httpapi/server.go
+  · Write internal/httpapi/approval.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Ran: Compile and vet the new code
+
+● Only the test fake is missing, as expected. Now the tests.
+
+  · Edit internal/store/approval.go
+  · Edit internal/store/approval.go
+  · Write internal/campaign/approve_test.go
+  · Write internal/store/approval_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Write internal/httpapi/approval_test.go
+  · Ran: Check and test the changed Go packages
+      ⎿ ok insider-campaign/internal/campaign 1.920s
+        ok insider-campaign/internal/store 9.621s
+        ok insider-campaign/internal/httpapi 2.952s
+        ok insider-campaign/migrations 1.202s
+  · Ran: Update docs, and check the tests catch deliberate mistakes in a copy
+      ⎿ caught infos not in the fingerprint: --- FAIL: TestANewWarningStopsTheApprovalOnce
+        caught audience query can write: --- FAIL: TestTheAudienceQueryOfAnApprovalOnlyReads
+        caught version stays: --- FAIL: TestApprovalSavesTheMessagesAndFixesTheNumbers
+        caught approved is counted live: --- FAIL: TestApprovalSavesTheMessagesAndFixesTheNumbers
+        caught broad not checked: build failed
+
+● Five mistakes are caught. The sixth didn't count: my replacement didn't compile, so I'll repeat it. Then the full test run, the code review and a real run in a separate trial app, side by side.
+
+  · Ran: Run all checks and start the trial app in parallel
+      ⎿ ok insider-campaign/internal/store 10.292s
+        ok insider-campaign/internal/testdb 1.560s
+        ok insider-campaign/migrations 1.270s
+        Container step6-try-db-1 Healthy
+        Container step6-try-api-1 Healthy
+  · Started subagent code-reviewer: Review step 6c diff
+
+● All six mistakes are caught, and all checks pass. Now the full flow over the real API with 5,000 seeded users.
+
+  · Ran: Run the whole approval flow against the trial app
+
+● Everything works on real data: 20 approvals at once saved exactly 7,361 messages, in 0.44 seconds. Removing the trial app while the review finishes.
+
+  · Ran: Remove the trial app and list changed files
+
+● The trial app is removed and yours is untouched. I'm waiting for the code review; then I'll handle its findings and show you the diff.
+
+● Two small findings, both valid, and I'm fixing both. The first matters because of what we agreed: two campaigns with the same brief, approved at the same instant, would both miss the warning. One extra database lock per brief solves that.
+
+  · Edit internal/store/approval.go
+  · Edit internal/store/approval_test.go
+  · Ran: Check one line of the new test
+  · Edit internal/store/approval_test.go
+  · Ran: Run all Go checks, and the new test without the lock in a copy
+      ⎿ approval_test.go:193: got [<nil> <nil>], want one approval and ErrReviewChanged
+        FAIL
+        FAIL insider-campaign/internal/store 0.215s
+        FAIL
+        10 files changed, 121 insertions(+), 58 deletions(-)
+  ◦ Agent "Review step 6c diff" finished
+
+● **6c is done and nothing is committed.** All Go tests, 231 web tests, lint and type checks pass. There is no approve button yet; that comes in 6d, so for now approving only works through the API.
+
+  **Tried with the 5,000 seeded users in a separate app (now removed)**
+  - 20 approvals of "all users" at the same moment saved exactly 7,361 messages, each once, in 0.44 seconds.
+  - A missing or wrong number is refused, and so is an SMS of 161 characters.
+  - With the same brief in a second draft, the first click was stopped with the warning and the second click approved it.
+  - After 1,000 users withdrew SMS consent, the approved numbers stayed the same. Checking consent again before sending comes in step 7.
+
+  **Diff, by part**
+  - **Rules:** [approve.go](internal/campaign/approve.go) decides if a draft can be approved and makes its messages. In [review.go](internal/campaign/review.go), the check now also covers the warnings.
+  - **Database:** [00005_messages.sql](migrations/00005_messages.sql) adds the messages table. [approval.go](internal/store/approval.go) saves messages and status together or not at all, with small changes in [audience.go](internal/store/audience.go) and [campaigns.go](internal/store/campaigns.go).
+  - **API:** [approval.go](internal/httpapi/approval.go) adds approving and the message list, with masked addresses like `••• 4567`. Smaller changes are in [campaign.go](internal/httpapi/campaign.go) and [server.go](internal/httpapi/server.go).
+  - **Docs:** [PLAN.md](docs/PLAN.md) and [STATUS.md](STATUS.md) have the new order. [DECISIONS.md](DECISIONS.md) has two new decisions (a new warning stops the approval once, messages are saved completely at approval) and the new place for editing the audience.
+
+  **Code review: 2 small findings, both fixed**
+  - Two campaigns with the same brief, approved at the same instant, both missed the warning. Now they wait for each other. I added this after the trial, so it's covered by a test that fails without the fix.
+  - A test was missing for the numbers of a channel that sends nothing.
+
+  **Tests:** I broke the code on purpose in six places, and the tests caught all six. No existing check changed. The helper that empties the test database now also empties `messages`, and the fake store in the API tests got the two new functions.
+
+  Should I commit 6c to the `step-6-approval` branch and then start 6d, the approve button and the message list on the page?
+
+> i approve the commit, check the plan again before starting 6d
+
+  · Ran: Commit part 6c on the step branch
+      ⎿ M internal/store/audience.go
+        M internal/store/campaigns.go
+        M internal/store/seed_test.go
+        A migrations/00005_messages.sql
+        524b4d2 added approval of campaigns with queued messages
+  · Ran: Read the campaign page and its audience card
+  · Ran: Read the page's API code, approved-page tests and plan for 6d
+
+● **6c is committed as `524b4d2`.** I checked the 6d plan against the code and wrote no code yet. The plan is short ("approve button, typed number, approved campaign with its messages"), so here is how I would fill it in.
+
+  ## How the page would work
+  1. **One click approves, without an extra pop-up.** The button shows the number, such as "Approve 320 messages", with a note that this is final. A broad audience has a field for the number first. It accepts `7361`, `7,361` and `7.361`, and empties when the audience changes.
+  2. **The button is off, with the reason next to it,** while something blocks the approval, texts are unsaved or being saved, the AI is writing, or the check is still running.
+  3. **If a warning or the audience changed,** the page says nothing was approved, shows the updated card and lets you click again.
+  4. **If the answer gets lost,** the page loads the campaign again by itself, so you see if it was approved. Clicking again is safe either way.
+  5. **The approved campaign shows its messages,** 50 at a time with "Show more", including channel, masked address and status. Long emails are folded.
+
+  ## What I would add to the plan
+  - **Show when it was approved.** The time is saved, but the API doesn't return it yet. The campaign list in step 7 can use it too.
+  - **Show "Who it reaches" on an approved campaign again.** I hid it in 6a because it was counted live. Since 6c the numbers are fixed, and without this card you can't see who the campaign was for.
+
+  ## Existing tests I would need to change
+
+  | Test | Change |
+  |---|---|
+  | "an approved campaign shows no live counts and no choices" | It expects no audience card. It would expect the fixed numbers instead. |
+  | `TestApprovalSavesTheMessagesAndFixesTheNumbers` (from 6c) | It compares all numbers exactly, so it also needs the approval time. |
+  | The fake server that the page tests share | It would answer the new message list with an empty page, so older tests don't need their own answer. |
+
+  Everything else these tests check stays the same.
+
+  ## New tests
+  - **Approving:** normal and broad, a wrong number, and a double click that sends one request.
+  - **Button off:** for each reason above.
+  - **Refused or lost:** a changed audience, a new warning, something that blocks, already approved in another tab, and a lost answer.
+  - **Message list:** more pages, empty, failed and tried again, late answers, and HTML shown as plain text.
+  - **Browser:** the full flow from brief to approved, also on a phone-sized screen.
+
+  I would write this into PLAN.md under 6d. After 6d, step 6 is complete: I'll propose the STATUS.md and README.md updates and remind you to run `/risk-audit`.
+
+  Do you approve this plan for 6d, with the two additions and the test changes in the table, so that I can build it?
+
+> yes update mds and build it
+
+● I'll start with PLAN.md, then the backend field, then the page. First a quick look at the shared styles.
+
+  · Ran: Read shared styles and API checks
+  · Ran: Write the 6d design into the plan
+  · Edit internal/store/campaigns.go
+  · Edit internal/store/approval.go
+  · Edit internal/store/approval_test.go
+  · Ran: Find the other exact comparison from 6c
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Write web/src/campaign/format.ts
+  · Edit web/src/components/AudienceCounts.vue
+  · Edit web/src/components/AudienceCounts.vue
+  · Edit web/src/components/AudienceCounts.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Write web/src/components/CampaignApproval.vue
+  · Write web/src/components/CampaignMessages.vue
+  · Edit web/src/components/ChannelChoice.vue
+  · Edit web/src/components/ChannelChoice.vue
+  · Edit web/src/components/ChannelChoice.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/testing/campaign.ts
+  · Edit web/src/views/CampaignView.test.ts
+  · Edit web/src/views/CampaignView.test.ts
+  · Write web/src/components/CampaignApproval.test.ts
+  · Write web/src/components/CampaignMessages.test.ts
+  · Edit internal/httpapi/approval_test.go
+  · Edit internal/httpapi/approval_test.go
+  · Ran: Run all checks in parallel
+      ⎿ FAIL
+        FAIL insider-campaign/internal/store 10.404s
+        ok insider-campaign/internal/testdb 1.741s
+        ok insider-campaign/migrations 1.359s
+        FAIL
+
+● Only the test I already named fails, plus one type mistake in my own new test. Fixing that, then code review and a real browser run together.
+
+  · Edit web/src/components/CampaignApproval.test.ts
+  · Started subagent code-reviewer: Review step 6d diff
+  · Ran: Start the separate trial app
+  · playwright__browser_run_code_unsafe
+  · Ran: Check the saved messages and list screenshots
+
+● The full flow works in a real browser with no console errors, including the double click and the warning in the second tab. Let me look at the screenshots.
+
+  · Read .playwright-mcp/a-ready.png
+  · Read .playwright-mcp/b-approved.png
+  · Read .playwright-mcp/c-phone.png
+
+● It looks right. One clumsy line: "Showing 175 of 175: 175 emails." I'll make that "Showing 175 of 175 emails.", then clean up.
+
+  · Edit web/src/campaign/format.ts
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignMessages.vue
+  · Edit web/src/components/CampaignMessages.vue
+  · Edit web/src/components/CampaignMessages.test.ts
+  · playwright__browser_close
+  · Ran: Remove the trial app and screenshots
+
+● The trial app is gone and yours is untouched. I'm waiting for the code review, then I'll run all checks again and show you the diff.
+
+─── Claude Code summarized the conversation here to free up space ───
+
+● The review found 1 medium and 4 low issues. I'll check each one against the code.
+
+  · Read web/src/components/CampaignApproval.vue
+  · Read web/src/components/CampaignMessages.vue
+  · Read web/src/views/CampaignView.vue
+  · Read web/src/components/CampaignApproval.test.ts
+  · Read web/src/components/CampaignMessages.test.ts
+  · Read web/src/components/CampaignTexts.vue
+  · Read web/src/testing/campaign.ts
+  ◦ Agent "Review step 6d diff" finished
+
+● All five are real, so I'm fixing each one and adding the missing tests.
+
+  · Edit web/src/components/CampaignApproval.vue
+  · Edit web/src/components/CampaignApproval.vue
+  · Edit web/src/components/CampaignApproval.vue
+  · Edit web/src/components/CampaignApproval.vue
+  · Edit web/src/components/CampaignApproval.vue
+  · Edit web/src/components/CampaignMessages.vue
+  · Edit web/src/components/CampaignMessages.vue
+  · Edit web/src/components/CampaignMessages.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignMessages.test.ts
+  · Edit web/src/components/CampaignApproval.test.ts
+  · Edit web/src/components/CampaignApproval.test.ts
+  · Ran: Run lint, typecheck, web tests and Go tests
+  · Ran: Verify the test fix and the new tests in throwaway containers, then show the state
+      ⎿ 7:> **In development:** right now you can build an audience by hand on the **Audience** page and see how many fake users it reaches. Writing, approving and send…
+        8-
+        9-## Start the project
+        10-
+        11-You don't need an API key, and you don't need to install Go, Node or a database.
+
+● **Step 6d is built but not committed, and one Go test still fails because it needs your permission to change.** Lint, the typecheck, all 266 web tests and the other Go tests pass.
+
+  I also tried it in a real browser: one-click and double-click approval, a broad audience on a phone, the same brief in two tabs, and "Show more". Every message was saved exactly once, and there were no console errors. That was before the review fixes below, which only the automated tests cover. The trial app is removed and yours is untouched.
+
+  ## What changed
+  - **Approve:** [CampaignApproval.vue](web/src/components/CampaignApproval.vue) has the button, the typed number for broad audiences, and the reason when the button is off.
+  - **Messages:** [CampaignMessages.vue](web/src/components/CampaignMessages.vue) lists the queued messages, 50 at a time.
+  - **Page:** [CampaignView.vue](web/src/views/CampaignView.vue) shows the approval time and the fixed numbers once approved.
+  - **API:** an approved campaign now returns `approved_at` ([campaign.go](internal/httpapi/campaign.go), [approval.go](internal/store/approval.go)).
+  - **Docs:** only the 6d part of [PLAN.md](docs/PLAN.md) changed, and there was nothing new for DECISIONS.md.
+
+  ## Code review
+  It found 1 medium and 4 low issues. All were real and are handled:
+  - **Medium:** pressing Enter in the number field lost the keyboard focus when the approval was refused.
+  - **Low:** a failed "Show more" also lost the focus.
+  - **Low:** the refusal message stayed after its cause was fixed.
+  - **Low:** if another tab approved the campaign during a save, the draft's counts could appear as the fixed numbers.
+  - **Low:** there was no test for a late approval answer after opening another campaign. The code was already right, so I only added the test.
+
+  ## Needs your OK
+  1. **Failing test:** `TestApprovedNumbersOfAChannelWithoutMessages` compares the whole result, which now includes the approval time. I'd add `ApprovedAt: got.ApprovedAt,` to [approval_test.go:222](internal/store/approval_test.go#L222). With that line, it passes in a throwaway copy.
+  2. **STATUS.md:**
+     - Current state: "Step 6 done: a campaign can be approved on its page, which fixes its audience and queues its messages. Nothing is sent yet. All tests pass."
+     - Next: "step 7, sending and basic dashboard."
+     - Move step 6 from "Next" to "Done".
+  3. **README.md**, the "In development" note: "right now you can write a brief, edit the texts, approve the campaign and see its queued messages. The texts come from a mock AI, and nothing is sent yet. Sending and the dashboard come next."
+
+  Step 6 is complete with this part, so **please run `/risk-audit`**, ideally before the commit.
+
+  Can I add that line to the Go test, update STATUS.md and README.md as written above, and then commit 6d?
+
+> yes i approve all of them, commit 6d
+
+  · Read internal/store/approval_test.go
+  · Read STATUS.md
+  · Read README.md
+  · Edit internal/store/approval_test.go
+  · Edit STATUS.md
+  · Edit STATUS.md
+  · Edit STATUS.md
+  · Edit README.md
+  · Ran: Run every check before committing
+
+● Everything passes, so I'm committing.
+
+  · Ran: Commit step 6d
+      ⎿ f70eeb3 added approval and queued messages to the campaign page
+        524b4d2 added approval of campaigns with queued messages
+        980dcab added a check of what blocks the approval
+        e319e0a locked approved campaigns against changes
+        68962ca moved claude after sending and reliability
+
+● 6d is committed as `f70eeb3` on `step-6-approval`, so **step 6 is complete**. All tests pass, including the Go test you let me change, and STATUS.md and README.md are updated. Nothing is pushed or merged.
+
+  **Next:**
+  1. Run `/risk-audit` now, before step 7 builds on the approval. I'll check what it finds and show you which fixes I'd make.
+  2. After that, tell me to merge `step-6-approval` into `master`, and I'll plan step 7 (sending and basic dashboard).

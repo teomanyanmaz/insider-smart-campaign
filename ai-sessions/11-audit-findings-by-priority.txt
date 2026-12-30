@@ -1,0 +1,186 @@
+
+> <ide_opened_file>The user opened the file
+  d:\user\insider-project\insider-campaign\docs\AUDIT.md in the IDE. This may or
+  may not be related to the current task.</ide_opened_file>
+
+> I want you to read docs/AUDIT.md and provide me a solution for the fixes in
+  it. Give them a severity and tag them as must_fix and can_wait so we now our
+  priority. then wait for my approval for fixes
+
+  Read 3 files, ran 1 shell command (ctrl+o to expand)
+
+● The audit is clear. I'll check its claims and proposed fixes against the code
+  and docs before ranking them.
+
+  Searched for 1 pattern, read 1 file, ran 4 shell commands (ctrl+o to expand)
+
+● All six findings are correct; I checked each against the code and docs. I
+  haven't changed anything. Findings 2 and 3 need extra plan edits that the
+  audit missed.
+
+  ┌─────┬───────────────────────┬──────────┬──────────┬─────────────────────┐
+  │  #  │        Finding        │ Severity │ Priority │        When         │
+  ├─────┼───────────────────────┼──────────┼──────────┼─────────────────────┤
+  │     │ Message that may have │          │          │ Plan now, code in   │
+  │ 2   │  arrived ends as      │ Medium   │ must_fix │ steps 7 and 8       │
+  │     │ failed                │          │          │                     │
+  ├─────┼───────────────────────┼──────────┼──────────┼─────────────────────┤
+  │     │ Message that may have │          │          │ Plan now, code in   │
+  │ 3   │  arrived ends as      │ Medium   │ must_fix │ step 7              │
+  │     │ skipped               │          │          │                     │
+  ├─────┼───────────────────────┼──────────┼──────────┼─────────────────────┤
+  │     │ Docs disagree on when │          │          │ Now, because it     │
+  │ 4   │  audience editing is  │ Low      │ must_fix │ misleads right      │
+  │     │ built                 │          │          │ after step 7        │
+  ├─────┼───────────────────────┼──────────┼──────────┼─────────────────────┤
+  │ 1   │ DNS rebinding         │ Low      │ can_wait │ After step 8,       │
+  │     │                       │          │          │ before delivery     │
+  ├─────┼───────────────────────┼──────────┼──────────┼─────────────────────┤
+  │ 6   │ README describes the  │ Low      │ can_wait │ Before delivery     │
+  │     │ old start page        │          │          │                     │
+  ├─────┼───────────────────────┼──────────┼──────────┼─────────────────────┤
+  │ 5   │ Wrong request size    │ Low      │ can_wait │ Any time            │
+  │     │ limit in the plan     │          │          │                     │
+  └─────┴───────────────────────┴──────────┴──────────┴─────────────────────┘
+
+  must_fix
+
+  2 and 3: one shared fix
+  - Step 7 adds maybe_delivered to messages. One UPDATE just before each request
+    checks the lease, sets the column to true and saves the attempt.
+  - A clear refusal (429, 5xx or other 4xx) restores the previous value. A
+    timeout, dropped connection or crash leaves it true.
+  - If a message ends without being accepted and the column is true, it becomes
+    unknown. Otherwise it becomes failed, skipped_consent or skipped_address.
+  - A removed address counts as changed. If consent is also withdrawn,
+    skipped_consent wins.
+  - Trade-off: a crash after the update but before the request can show unknown
+    for a message that was never sent.
+  - Plan edits: lines 131 and 134 as the audit says. It missed these:
+    - 42: the new column
+    - 133: "the message fails" also has to allow unknown
+    - 136: the final statuses
+    - 184 and 188: unknown moves from step 8 to step 7
+  - I'd also update the matching entries in DECISIONS.md.
+
+  4: change "after step 7" to "after step 5" in PLAN.md:369 (docs/PLAN.md#L369),
+  DECISIONS.md:65 (DECISIONS.md#L65) and DECISIONS.md:79 (DECISIONS.md#L79).
+
+  can_wait
+
+  1: add the audit's localOnly check in server.go
+  (internal/httpapi/server.go#L42-L48), with its tests. The audit wants this
+  before step 7, but nothing in step 7 depends on it.
+  - Seven existing test requests need a local host name. Their expected results
+    stay the same.
+  - One of them, stream_test.go:117 (internal/httpapi/stream_test.go#L117),
+    would still pass without that change, but only because of the new host
+    check. It would no longer test the cross-origin protection.
+
+  5: change PLAN.md:375 (docs/PLAN.md#L375) to 128 KB, with the reason.
+
+  6: use the audit's text for README.md:38 (README.md#L38).
+
+  Order
+
+  1. Make all the doc and plan edits now (2 to 6), since the can_wait ones are
+     one line each.
+  2. Build steps 7 and 8 with the new column and its tests.
+  3. Add the host check (1), then you run /risk-audit again.
+
+  Your approval
+
+  Do you approve these three things?
+  1. Edit docs/PLAN.md, DECISIONS.md and README.md now for findings 2 to 6, and
+     update the statuses in docs/AUDIT.md.
+  2. Use maybe_delivered as the column and skipped_address as the status in
+     step 7.
+  3. Add the host check after step 8, including the host name change in those
+     seven test requests.
+
+> <ide_selection>The user selected the lines 115 to 115 from
+  d:\user\insider-project\insider-campaign\docs\AUDIT.md:
+  README
+
+  This may or may not be related to the current task.</ide_selection>
+
+> approved, make the doc and plan edits now
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The doc and plan edits for findings 2 to 6 are done. No code changed, so I
+  didn't run the tests, and nothing is committed.
+
+  - PLAN.md (docs/PLAN.md):
+    - Findings 2 and 3 are in the sending and retry rules, the message columns,
+      the final statuses and steps 7 and 8.
+    - The "after step 5" and 128 KB corrections are in.
+  - DECISIONS.md:
+    - Uncertain sends: one uncertain attempt is enough for unknown. I added the
+      rejected alternative (looking only at the last result) and the crash
+      trade-off.
+    - Old addresses: the status is skipped_address, or unknown if an earlier
+      attempt may have arrived.
+    - Audience editing: two places now say "after step 5".
+  - README.md (README.md#L38): step 4 now describes the "New campaign" start
+    page and where to check the system status.
+  - AUDIT.md (docs/AUDIT.md): 4, 5 and 6 are fixed. 2 and 3 are "Plan fixed,
+    code open", and 1 is planned after step 8. I also updated its order and
+    decisions sections.
+
+  Small plan edits beyond the list you approved:
+  - The retry table now says "No retry, the message ends" for other 4xx errors,
+    because "Failed" contradicted the new rule.
+  - The host check is listed under "After step 8", so it isn't forgotten.
+  - The "Verification" section now covers the new retry and address cases.
+
+  STATUS.md doesn't mention the host check yet. I suggest adding this line under
+  "Next", after step 8:
+
+  ▎ - Host name check (finding 1 in docs/AUDIT.md)
+
+  Should I add that line to STATUS.md?
+
+> <ide_opened_file>The user opened the file
+  d:\user\insider-project\insider-campaign\docs\PLAN.md in the IDE. This may or
+  may not be related to the current task.</ide_opened_file>
+
+> yes, add that line to STATUS.md
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● I added the line to STATUS.md (STATUS.md#L25), after step 8. Nothing is
+  committed yet.
+
+  Next is step 7, sending and the basic dashboard. It touches many files, so
+  I'll plan it with you before building.
+
+> commit the doc changes
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● I committed the doc changes as 0070bca on step-6-approval: DECISIONS.md,
+  README.md, STATUS.md, docs/PLAN.md and the new docs/AUDIT.md. Nothing is
+  pushed.
+
+  I left out SKILL.md (.claude/skills/risk-audit/SKILL.md), the /risk-audit
+  command. It was already changed before this session and isn't part of these
+  fixes, so it's still uncommitted.
+
+> <ide_opened_file>The user opened the file
+  d:\user\insider-project\insider-campaign\.claude\skills\risk-audit\SKILL.md in
+  the IDE. This may or may not be related to the current
+  task.</ide_opened_file>
+
+> merge step 6 branch to master
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Step 6 is merged into master, including your f54b859 commit for the audit
+  skill. It was a fast-forward, like the earlier steps, so there is no merge
+  commit and there were no conflicts. I didn't rerun the tests.
+
+  You're now on master, which is 6 commits ahead of origin/master because I
+  haven't pushed. I kept the step-6-approval branch.
+
+  Want me to push master to origin?

@@ -1,0 +1,627 @@
+> Check STATUS.md and confirm where we are in the project.
+  Read docs/PLAN.md, step 7.
+
+  Goal for the step: I should be able to:
+  -  see in the live dashboard the rate of sending to the mock provider.
+  - a list of campaigns where i can click to see the sending and other info in it.
+  The step is finished when: The full flow from working to brief to send is working  All tests pass.
+  Not in scope: the dashboard handling faults, and consent withdrawn mid-campaign.
+
+  For now, only plan. Give me:
+  1. a short plan
+  2. edge cases the plan misses
+  3. your questions
+  Don't write code until I say OK.
+
+  · Ran: Read the status and plan documents
+  · Ran: List project files, commits and sizes
+  · Read docs/PLAN.md
+  · Ran: Read migrations, approval code and Docker setup
+  · Ran: Read decisions and audit findings
+  · Ran: Read API server, content and approval UI code
+
+● I still need the sending parts of DECISIONS.md, the audit and the campaign page.
+
+  · Ran: Read the rest of the decisions
+  · Ran: Read audit findings and coding rules
+  · Ran: Read campaign page, event parsing, test database helper and brief mentions of the dashboard
+
+● Step 6 is done and step 7 is next. The code matches [STATUS.md](STATUS.md): messages can only be `queued`, and there is no worker or mock provider yet. I didn't rerun the tests.
+
+  The deadline is tomorrow, and step 8 must not be dropped, so I kept this step small.
+
+  ## 1. Plan
+  Four parts, each reviewed and committed separately with its tests.
+
+  - **7a. Mock provider:** a new service with a small random delay and no faults. It enforces 100/s per channel and ignores repeated keys. Our HTTP client for it is included.
+  - **7b. Sending:** two workers with a separate loop per channel.
+    - A migration adds the sending columns, `channel_limits` and the final statuses.
+    - Each message goes through claim, send slot, consent and address check, send, and saving the result.
+  - **7c. Dashboard data:** the campaign list, and an SSE stream with status counts and send rate.
+  - **7d. Pages:**
+    - A "Dashboard" page (`/campaigns`) shows the live rate per channel and the campaign list.
+    - Clicking a campaign opens its existing page, which gets live progress.
+
+  **Final check:** an automated test from brief to sent, then the example brief in the browser.
+
+  The consent check before each send is included, because it is a hard rule. The screen to withdraw consent stays in step 8.
+
+  ## 2. Edge cases the plan misses
+  **Sending**
+  1. **Hidden retries:** Go's HTTP client can resend a request by itself when it has an `Idempotency-Key` header. That would bypass our rate limit, so I'll turn it off, along with redirects.
+  2. **Too few parallel sends:** at 200 ms per request, 90/s needs about 18 requests at once. The plan sets no number. I suggest up to 20 per channel and worker.
+  3. **Late slots:** delayed sends can bunch up and pass 100/s. A slot more than 50 ms late is given up, and `maybe_delivered` is put back because nothing was sent.
+  4. **Provider not reachable:** if the connection was never made, the message surely didn't arrive. The plan would mark it as maybe delivered.
+  5. **Normal shutdown:** `docker compose down` should finish running sends and release the rest. Otherwise every restart looks like a crash.
+
+  **Dashboard**
+
+  6. **Very short campaigns:** the example brief matches about 223 users, so sending takes under 3 seconds. The campaign page should also show the duration and average rate afterwards.
+  7. **Many open tabs:** browsers allow about 6 connections per site, so several live tabs could freeze the app. Hidden tabs and finished campaigns close their stream.
+  8. **Lost stream:** `EventSource` doesn't reconnect after an error status such as 503. The page needs its own retry and must mark old numbers as outdated.
+  9. **Old statuses in the message list:** it loads only once. I'd reload it when sending ends and add a "Refresh" button.
+  10. **"Sending" and "Finished":** I'd work these out from the messages instead of storing them, so they can't disagree.
+
+  ## 3. Questions
+  1. **What should happen on a 429, 5xx or timeout before step 8 exists?** I suggest trying again after 5 seconds with the same key and no attempt limit. Other 4xx errors end the message. Step 8 then adds backoff, `Retry-After` and the limits.
+  2. **Should campaigns you already approved be sent?** Their messages are still queued, so they go out when the workers first start. I suggest yes, because they were approved and the provider is fake.
+  3. **Should the list include drafts?** I suggest yes, with a label. Today a draft can only be found again through its URL.
+  4. **Is a live number per channel enough, such as "88/s, limit 100"?** I suggest yes, with a 60-second graph in step 9 if there is time. The number covers all campaigns, because they share the limit.
+
+  Are you OK with this plan and my four suggestions, so that I add them to docs/PLAN.md as "Step 7 details" and start building 7a, the mock provider?
+
+> okay first the deadline is not tomorrow its the 31th so change that.
+  would you still keep the plan for step 7 if we had more time if now, check my answers to your questions and re plan with that extra information. you can ask more questions if you have any.
+  i like your recommendations for sending, dashboard and questions. answer my questions about the time limit, and if you would keep the plan the same, wait for my approval
+
+● I'll change the deadline first, wherever it's written.
+
+  · Ran: Find deadline mentions and change them to December 31
+
+● The deadline is now 2026-12-31 in [STATUS.md](STATUS.md) and [docs/PLAN.md](docs/PLAN.md), not committed yet.
+
+  ## Would I keep the plan with more time?
+  **Yes, 7a to 7d stay the same.** The time limit only affected two of my suggestions:
+
+  - **60-second graph:** I'd move it from step 9 to step 8. Faults and 429 pauses show up there as dips and gaps, so that is where it becomes useful. In step 7 it would be an almost flat line at 90/s.
+  - **Simple retry after 5 seconds:** I'd keep it. Building the real retries now would mix steps 7 and 8, and they can only be tested properly once the mock provider has faults.
+
+  I'd use the extra day for what comes after: step 8, the host name check, step 5 with the evals, and the final check on a fresh clone.
+
+  ## The plan with your answers
+  - **7a. Mock provider:** the service and our HTTP client, with hidden retries and redirects turned off.
+  - **7b. Sending:**
+    - Two workers, each with up to 20 parallel sends per channel.
+    - Slots more than 50 ms late are given up.
+    - After a 429, 5xx or timeout, the message is tried again after 5 seconds with the same key and no attempt limit. Other 4xx errors end it.
+    - If the provider was never reached, the message doesn't count as maybe delivered.
+    - A normal shutdown finishes running sends and releases the rest.
+    - Campaigns you already approved are sent when the workers first start.
+  - **7c. Dashboard data:** the campaign list with labelled drafts, and the live stream. "Sending" and "Finished" are worked out from the messages.
+  - **7d. Pages:**
+    - The dashboard shows a live number per channel and the campaign list.
+    - The campaign page shows live progress, then the duration and average rate.
+    - The message list reloads when sending ends and has a "Refresh" button.
+    - Lost streams reconnect, and hidden tabs close theirs.
+
+  One addition: the oldest approved messages are sent first. A campaign to all 5,000 users takes under a minute per channel, so a small campaign behind it never waits long.
+
+  I have no more questions.
+
+  Do you approve this plan, so that I add it to docs/PLAN.md as "Step 7 details", move the graph to step 8 there, and start building 7a, the mock provider?
+
+> yes, add it to the plan and start building the mock provider
+
+● Approved. I'll look at the remaining files that 7a touches first.
+
+  · Ran: Read the files the mock provider builds on (failed)
+      ⎿ Exit code 1
+        // Command migrate prepares the database and adds the fake users, then exits.
+        package main
+  · Read docs/PLAN.md
+  · Read internal/httpapi/segment.go
+  · Read compose.yml
+  · Read DECISIONS.md
+
+● Docker isn't running and the tests need it, so I'll start Docker Desktop. Meanwhile I'll update the plan.
+
+  · Ran: Start Docker Desktop
+  · Edit docs/PLAN.md
+  · Edit docs/PLAN.md
+  · Edit docs/PLAN.md
+  · Edit DECISIONS.md
+  · Read migrations/00005_messages.sql
+  · Ran: Read store conventions, channel type and README
+
+● Now the code: the migration, the provider service, our client and their tests.
+
+  · Write migrations/00006_mock_provider.sql
+  · Write internal/store/deliveries.go
+  · Write internal/mockprovider/limit.go
+  · Write internal/mockprovider/server.go
+  · Write internal/mockprovider/server_test.go
+  · Write internal/provider/client.go
+  · Write internal/provider/client_test.go
+  · Write cmd/mockprovider/main.go
+  · Edit compose.yml
+  · Ran: Wait until Docker is ready
+
+● The editor reports a duplicate `mock-provider` key in compose.yml, so I'll check that before testing.
+
+  · Ran: Show compose.yml and changed files
+
+● The file has the key only once, so the warning was a stale editor state. Now the tests.
+
+  · Ran: Check compose.yml and run the Go tests in Docker
+  · Ran: Run web tests, test-quality checks and the real mock provider in parallel
+      ⎿ real 0m0.393s
+        user 0m0.015s
+        sys 0m0.060s
+        Volume step7a-check_db-data Removed
+        Network step7a-check_default Removed
+  · Started subagent code-reviewer: Review step 7a changes
+  · Edit internal/provider/client_test.go
+  · Edit internal/provider/client_test.go
+  · Ran: Check that the improved test catches redirects
+      ⎿ --- FAIL: TestResults/redirect_as_GET (0.00s)
+        client_test.go:96: 10 requests
+        FAIL
+        FAIL insider-campaign/internal/provider 0.514s
+        FAIL
+
+● The test now catches redirects. Waiting for the code review; I'll check its findings and report when it's done.
+
+● The review found three things. I had already fixed the redirect test. The missing timeout test is a fair point, so I'm adding it.
+
+  · Ran: Locate the timeout in the client
+  · Edit internal/provider/client.go
+  · Edit internal/provider/client.go
+  · Edit internal/provider/client.go
+  · Edit internal/provider/client_test.go
+  · Ran: Run all Go tests and check that the new test catches a missing timeout
+      ⎿ ?? ../../cmd/mockprovider/
+        ?? ../mockprovider/
+        ?? ./
+        ?? ../store/deliveries.go
+        ?? ../../migrations/00006_mock_provider.sql
+  ◦ Agent "Review step 7a changes" finished
+
+● That ran in the wrong folder, because my earlier `cd` was still active. I'll run it again from the project root.
+
+  · Ran: Run all Go tests and check that the new test catches a missing timeout
+      ⎿ ?? cmd/mockprovider/
+        ?? internal/mockprovider/
+        ?? internal/provider/
+        ?? internal/store/deliveries.go
+        ?? migrations/00006_mock_provider.sql
+
+● **7a is built: the mock provider works, but nothing uses it until 7b.** All Go tests pass, and so do the 266 web tests. Nothing is committed yet.
+
+  ## What's there
+  - **[Mock provider](internal/mockprovider/server.go):** a new service in [compose.yml](compose.yml). I ran it in a throwaway project, so your data wasn't touched:
+    - Of 150 SMS sent at once, 100 were accepted and 50 got a 429 with `Retry-After: 1`.
+    - One key sent 50 times was delivered once.
+  - **[Our client](internal/provider/client.go):** sends exactly one request per message. It tells apart accepted, refused, surely not accepted and uncertain.
+  - **Docs:** "Step 7 details" is in [docs/PLAN.md](docs/PLAN.md), and the graph moved to step 8. I also added `internal/mockprovider` to its folder list. [DECISIONS.md](DECISIONS.md) has a new "Sending" section with six decisions; please check that they match what you meant.
+
+  ## Code review: three findings, all real
+  1. **Weak redirect test (fixed):** it passed even with redirects turned on. It now fails without the protection.
+  2. **The client's 5-second timeout had no test (fixed).**
+  3. **The mock can answer 500 for a message it did deliver (open):** this happens if the database saves the delivery but its reply gets lost. We would then treat the message as surely not delivered. I suggest dropping the connection instead, which our client reads as uncertain. That changes the "database down" test I wrote today from "answers 500" to "drops the connection", so I need your OK.
+
+  ## Proposed STATUS.md update
+  - **Last updated:** 2026-12-29
+  - **Current state:** "Step 7a done: the mock provider and our client for it work. Nothing is sent yet, because the workers come in 7b. All tests pass."
+  - **Next:** "step 7b, sending."
+
+  I started Docker Desktop for the tests, and it is still running.
+
+  Can I fix the third finding by making the mock provider drop the connection and changing its "database down" test, and apply the STATUS.md update above?
+
+> yes, fix the third finding and update STATUS.md
+
+  · Edit internal/mockprovider/server.go
+  · Ran: Update the test and STATUS.md, then run all Go tests
+
+● Both are done, and all Go tests pass.
+
+  - **Third finding:** when the database reports an error, the [mock provider](internal/mockprovider/server.go#L74) now drops the connection instead of answering 500, so our client reads the send as uncertain. The "database down" case is now its own test, which expects no answer at all.
+  - **Trade-off:** if the mock's database is really down, sends also count as uncertain, although nothing was delivered. That is the careful side: retries use the same key, so nobody gets a message twice.
+  - **[STATUS.md](STATUS.md):** updated as proposed. It now says 7a is done and 7b is next.
+
+  I didn't run the code reviewer again, because this change is the fix it suggested.
+
+  7a is ready for your review and nothing is committed yet. After that comes 7b: the two workers, the shared rate limit, and the consent and address check before each send.
+
+  Should I commit 7a on `master` with the message "added the mock provider and the client for it", and then start building 7b?
+
+> yes, commit 7a and start building 7b
+
+● Committing 7a first, then I'll look at what 7b touches in the store and the page.
+
+  · Ran: Commit step 7a
+      ⎿ A internal/provider/client_test.go
+        A internal/store/deliveries.go
+        A migrations/00006_mock_provider.sql
+        a5bb7a5 added the mock provider and the client for it
+        f54b859 updated audit skill
+  · Ran: Find uses of the message status and test helpers
+  · Read web/src/components/CampaignMessages.vue
+  · Read web/src/style.css
+  · Read web/src/components/CampaignMessages.test.ts
+
+● Now the database part and the sending logic. The message page also needs the new statuses, or it would break as soon as the first message is sent.
+
+  · Write migrations/00007_sending.sql
+  · Write internal/dispatch/message.go
+  · Write internal/dispatch/dispatcher.go
+  · Write internal/store/queue.go
+  · Write cmd/worker/main.go
+  · Edit compose.yml
+  · Ran: Add the new message statuses to the page's types and look at test helpers
+  · Edit web/src/components/CampaignMessages.vue
+  · Edit web/src/components/CampaignMessages.vue
+  · Edit web/src/components/CampaignMessages.test.ts
+
+● Now the tests: the queue against the real database, and the whole dispatcher against the real mock provider.
+
+  · Write internal/store/queue_test.go
+  · Write internal/dispatch/message_test.go
+  · Write internal/dispatch/dispatcher_test.go
+  · Ran: Run the Go and web tests side by side
+  · Ran: Fix test setup, then run all Go tests next to a real all-users campaign with a killed worker
+  · Started subagent code-reviewer: Review step 7b changes
+  · Ran: Kill both workers mid-send in a throwaway project and inspect the recovery
+  · Ran: Repeat the crash check with a valid brief
+
+● That confirms crash recovery for real. After both workers were killed, 15 messages had a started request and 50 were only leased. When the leases ran out, those 15 went out as a second attempt, and all 2,222 messages were delivered exactly once.
+
+  In the first run, the killed worker probably had no request open at that moment. The case "delivered, but the worker crashed before saving it" is covered by an automated test.
+
+  I'm waiting for the code review and will report once I've checked its findings.
+
+● The review found two Medium problems in the code, one Medium test gap and two Low issues. I checked each one and they are all real. My fixes:
+
+  1. **Slow database:** the consent check runs up to 250 ms before the slot instead of after it starts, and booking slots takes one round trip instead of four.
+  2. **Slow connecting:** it is limited to 50 ms, so waiting requests can't pile up and leave together.
+  3. **Shutdown:** after an error, messages are released in parallel.
+  4. **Tests:** a database that stays slow, a failed slot booking, real retries and a connection that hangs.
+
+  · Ran: Apply the review fixes, run all Go tests and check that the new tests catch each problem
+      ⎿ client_test.go:137: took 5.004153135s
+        FAIL
+        FAIL insider-campaign/internal/provider 5.008s
+        FAIL
+        [This command modified 6 files you've previously read: internal\dispatch\dispatcher_test.go, internal\store\queue_test.go, internal\provider\client.go, internal…
+  ◦ Agent "Review step 7b changes" finished
+  · Ran: Send to all users in a throwaway project while the provider restarts
+
+● **7b is built: approved campaigns are now really sent, by two workers sharing the limit.** All Go tests and 272 web tests pass. 7a is committed as `a5bb7a5`; 7b isn't committed yet.
+
+  ## Real runs in throwaway projects
+
+  | Run | Result |
+  |---|---|
+  | 7,361 messages to all users, one worker killed | done in 46 s, no 429, each delivered once |
+  | 2,222 messages, both workers killed | 15 requests were cut off and sent again, each message delivered once |
+  | 7,361 messages, provider restarted halfway | done in 47 s, no 429, each delivered once |
+
+  The first two ran before the review fixes, the third after them.
+
+  ## What's new
+  - **Sending:** the logic is in [dispatcher.go](internal/dispatch/dispatcher.go), and its database side is in [queue.go](internal/store/queue.go).
+  - **Campaign page:** it knows the new statuses, such as "Sent" and "Skipped: address changed". Until 7d you have to reload to see changes.
+  - **Your data:** campaigns you already approved are sent the next time you start the app.
+
+  ## Code review: five findings, all real and fixed
+  1. **Slow database:** every message could miss its slot, so nothing was sent. The consent and address check now runs up to 250 ms before the slot.
+  2. **Slow connecting:** waiting messages could leave together and break the limit. Connecting now takes 50 ms at most.
+  3. **Missing tests:** I added tests for a failed slot booking and for real retries.
+  4. **Shaky test:** one of today's tests could fail on a busy computer, so I gave it more tolerance.
+  5. **Shutdown:** it could take too long during a database problem.
+
+  I added findings 1 and 2 to [DECISIONS.md](DECISIONS.md).
+
+  ## Proposed doc updates
+  - **STATUS.md:** "Step 7b done: approved campaigns are sent by two workers. The page doesn't update live yet. All tests pass." Next: "step 7c, dashboard data."
+  - **README.md:** "right now you can write a brief, edit the texts, approve the campaign, and it is sent to the fake SMS/email service. The texts come from a mock AI. The live dashboard comes next."
+  - **docs/PLAN.md, 7b:** add "The check runs up to 250 ms before the slot, so a slow database doesn't make messages miss it."
+  - **docs/AUDIT.md:** finding 3 becomes "Fixed". Finding 2 becomes "Fixed for step 7, retry limits in step 8".
+
+  Should I apply these four doc updates, commit 7b on `master` with the message "added sending with two workers and a shared rate limit", and then start building 7c, the dashboard data?
+
+> okay update the docs and commit, checking the plan and the newly updated code, would you change anything for 7c and 7d? or do you have any questions or decisions to make
+
+● I'll apply the docs and commit first. Alongside, I'll measure two things that matter for 7c in a throwaway project: whether the saved attempt times still give a correct send rate now that the check runs early, and how expensive the dashboard's counts are.
+
+  · Ran: Apply the approved doc updates and commit 7b
+      ⎿ +++ b/docs/PLAN.md
+        -- One update checks the lease, consent and address and saves the attempt, so nothing can change between them.
+        +- One update checks the lease, consent and address and saves the attempt, so nothing can change between them. The check runs up to 250 ms before the slot, so a…
+        5ef8b6b added sending with two workers and a shared rate limit
+        a5bb7a5 added the mock provider and the client for it
+  · Ran: Measure send rate accuracy and dashboard query times in a throwaway project
+  · Ran: Read the API and page code that 7c and 7d build on
+
+● The four docs are updated and 7b is committed as `5ef8b6b`. I haven't started 7c.
+
+  **I'd keep 7c and 7d, with six small changes.** The first one matters most.
+
+  ## 7c: dashboard data
+  1. **The live rate would be wrong at the start of a campaign.** I measured 113/s from the saved attempt times, which would look like we break the limit of 100. We don't: the provider refused nothing in the all-users runs. The number is off because the check now runs up to 250 ms before the message is sent. I'd save the real send time with the result and calculate the rate from that.
+  2. **Only stream what changes.** Finished campaigns never change, so the list loads normally, 20 at a time with "Show more". The stream only carries the rate and the campaigns that are still sending. With 300,000 messages, counting everything took 30 ms, but finding the unfinished campaigns took 0.1 ms.
+  3. **End open streams when the API stops.** Otherwise one open dashboard delays every shutdown by 10 seconds.
+
+  ## 7d: pages
+  4. **Progress goes to the top of an approved campaign.** Now the messages are at the bottom, below the texts and counts, so you could miss the sending completely.
+  5. **Campaigns have no name, so the list shows the start of the brief.** Next to it are the status, channels, date and progress, such as "1,200 of 3,397 sent".
+  6. **The average rate only appears if sending took at least a second.** For one or two messages the number means nothing.
+
+  ## Decisions
+  None are left open, but I'd do these two unless you disagree:
+  - **Start page:** it stays "New campaign", and the dashboard is a menu link.
+  - **After approval:** you stay on the campaign page and see the sending there, instead of moving to the dashboard.
+
+  While the provider is down, messages will just stay "Queued" at 0/s without a reason. That is fine for now, because showing faults and retries is step 8.
+
+  Do you approve these six changes and two decisions, so that I add them to "Step 7 details" in docs/PLAN.md and start building 7c?
+
+> i approve
+
+● First I'll add the approved changes to the plan, and check which existing tests cover the routes I'm extending.
+
+  · Ran: Update the plan and read the API tests
+  · Read internal/dispatch/dispatcher.go
+  · Read internal/store/queue.go
+  · Read internal/httpapi/server.go
+  · Read cmd/api/main.go
+  · Read internal/httpapi/stream.go
+  · Ran: Save the real send time, add the index and wire the new routes
+  · Write internal/dispatch/progress.go
+  · Write internal/store/progress.go
+  · Write internal/httpapi/live.go
+  · Write internal/dispatch/progress_test.go
+  · Write internal/store/progress_test.go
+  · Write internal/httpapi/live_test.go
+  · Ran: Format the code and run all Go tests
+  · Ran: Run all Go tests next to a real campaign watched through both live streams
+  · Started subagent code-reviewer: Review step 7c changes
+  · Ran: Fix the last literal and run all Go tests
+
+● All Go tests pass now. I'm waiting for the code review, then I'll check its findings and report.
+
+● All five findings are real, and I'm fixing them all:
+
+  1. **Shaky rate test:** the test times get far more room.
+  2. **Missing test:** nothing checked that the dispatcher measures the real send time.
+  3. **HEAD requests:** a stream now answers them once and ends.
+  4. **Huge page numbers:** they gave a 500, which I'll fix in the query.
+  5. **Slow saving could shift the send time:** I'll now add the measured delay to the time saved at the check, so it no longer matters when the result is saved.
+
+  · Ran: Fix the review findings, then run all tests, test-quality checks and a real campaign in parallel
+      ⎿ worker-1 | 2026/12/29 09:04:24 WARN slot given up, because the database was slow message=01a2c10b-292a-7fbc-9813-a4ebdebc80e6
+        worker-1 | 2026/12/29 09:04:24 WARN slot given up, because the database was slow message=01a2c10b-292b-710d-a93c-25e13184dc4a
+        worker-1 | 2026/12/29 09:04:24 WARN slot given up, because the database was slow message=01a2c10b-292b-7166-9ebb-8bb1b9463ec0
+        Network step7c-run_default Removed
+        [This command modified 8 files you've previously read: internal\httpapi\live_test.go, internal\dispatch\dispatcher.go, internal\store\progress_test.go, internal…
+  ◦ Agent "Review step 7c changes" finished
+
+● **7c is built: the dashboard data is there, as a campaign list and two live streams.** All Go tests pass, and nothing in the web app changed. It isn't committed yet.
+
+  I watched a real campaign (2,222 messages) through both streams in a throwaway project:
+  - **Rate:** 88–92/s per channel once running, and never above 92. Before the fix it showed 113/s at the start.
+  - **Campaign stream:** when everything was sent, it gave the final numbers and ended by itself. Email took 13.4 s, on average 89/s.
+  - **Stopping the API:** 0.4 s with a dashboard open.
+
+  ## New addresses
+
+  | Address | What it gives |
+  |---|---|
+  | `/api/dashboard` | the campaign list, 20 at a time |
+  | `/api/dashboard/events` | live rate per channel and the campaigns still sending |
+  | `/api/campaigns/{id}/progress` | live progress of one campaign |
+
+  The list isn't at `GET /api/campaigns`, because an existing test says that isn't allowed, and I didn't want to change what it expects. The other existing API tests only got field names so that they compile.
+
+  ## Code review: five findings, all real and fixed
+  1. **Shaky rate test:** it depended on a 0.3-second window.
+  2. **Missing test:** nothing checked that the real send time is measured.
+  3. **HEAD requests:** a stream could run without end after one.
+  4. **Very large page numbers:** these gave a 500.
+  5. **Slow database:** it could still make the shown rate too high.
+
+  In the last run, a few messages missed their first slot because the tests were running at the same time. They were sent right after, as intended.
+
+  ## Proposed doc updates
+  - **STATUS.md:** "Step 7c done: the data for the live dashboard is ready. The pages come in 7d. All tests pass." Next: "step 7d, dashboard pages."
+  - **docs/PLAN.md, 7c:** add the three addresses above.
+
+  Should I apply these two doc updates, commit 7c on `master` with the message "added the campaign list and live sending data", and then start building 7d, the pages?
+
+> yes, update the docs, commit 7c and start building 7d
+
+● Docs and commit first, then I'll read the page code that 7d builds on.
+
+  · Ran: Apply docs, commit 7c and read the page's API code
+      ⎿ web/src/components/CampaignApproval.test.ts:276: approval.answer(reply(200, approved({ unsupported })))
+        web/src/components/CampaignApproval.test.ts:294: approval.answer(reply(200, approved()))
+        web/src/components/CampaignApproval.test.ts:301:test('shows the fixed numbers when a save finds out that another tab approved it', async () => {
+        web/src/components/CampaignApproval.test.ts:304: const reads = [reply(200, ready()), reply(200, approved({ audience }))]
+        web/src/components/CampaignApproval.test.ts:325: approval.answer(reply(200, approved()))
+  · Skill dataviz
+
+● The dataviz guidance fits: these are stat tiles and simple meters, so one accent colour and plain text, no chart. Let me check a few more things for the automated brief-to-sent test before writing.
+
+  · Ran: Read the database tests of the API, the seed and page tests
+  · Ran: Move shared request code, add the route and menu link, and prepare the campaign page
+  · Write web/src/api/live.ts
+  · Write web/src/api/dashboard.ts
+  · Write web/src/components/SendingProgress.vue
+  · Write web/src/views/DashboardView.vue
+
+● Now the tests: a stand-in for the browser's event stream, the pages, and the automated test from brief to sent.
+
+  · Ran: Write the page tests and the full-flow test, then run Go and web checks side by side
+      ⎿ Start at 09:15:15
+        Duration 6.81s (environment 42%, tests 27%, transform 23%, import 7%)
+        Isolate 13 workers spawned · ~2.12s startup each (spawn + environment, per file)
+        at least ~385ms faster with isolate: false — reuses workers across files instead of one per file
+        exit 1
+  · Ran: Fix the text comparison in the new tests, run the web checks and start a throwaway app
+  · Started subagent code-reviewer: Review step 7d changes
+
+─── Claude Code summarized the conversation here to free up space ───
+
+● Web checks pass (299 tests) and the throwaway app is up. Next I'll go through the real flow in the browser.
+
+  · Searched: <button|type="checkbox"|<textarea|<label
+  · playwright__browser_navigate http://127.0.0.1:8099/
+  · playwright__browser_run_code_unsafe (failed)
+      ⎿ ### Error
+        TimeoutError: page.click: Timeout 30000ms exceeded.
+        Call log:
+  · Ran: Look at my earlier flow script for a brief with a large audience
+  · playwright__browser_run_code_unsafe
+
+● The example brief works from brief to sent in the browser. Now a large campaign, watching the dashboard while it sends.
+
+  · playwright__browser_run_code_unsafe
+
+◆ Report from subagent:
+  ### [Medium] A campaign's row jumps back to old numbers when its sending ends, and stays wrong if the reload fails
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\views\DashboardView.vue:78` (`sending.value.get(c.id) ?? c.progress`), with the watcher at lines 71-75
+    - **Problem:** `c.progress` is only as new as the last list load. Stream numbers are never kept.
+      1. The list loads just after approval, so `c.progress` is "0 of 3,000 sent". The stream then moves the row up to "2,950 of 3,000 sent".
+      2. Sending ends, and the next event leaves the campaign out. The row falls back to "Sending, 0 of 3,000 sent" until the reload answers. The request may take up to 15 s (`OPEN_TIMEOUT_MS`).
+      3. If that reload fails (503 or network), the row stays at "Sending, 0 of 3,000 sent". `problem.value` then stops every later automatic reload, so only a click on "Try again" fixes it. Meanwhile the live part says "Nothing is being sent right now."
+    - **Confirmed by:** `Overview` in `internal\store\progress.go:131-136` drops finished campaigns. `rows` has no other source than `sending` and `c.progress`. The watcher returns early when `problem` is set.
+    - **Not covered by tests:** "the numbers in the list follow the stream" answers the reload immediately, so it never sees the state in between.
+    - **Solution:** keep the last live numbers in the row, before the early return:
+      ```ts
+      watch(overview, (now) => {
+        for (const c of campaigns.value) c.progress = sending.value.get(c.id) ?? c.progress
+        if (!now || !loaded.value || problem.value) return
+        ...
+      ```
+      Tests to add in `DashboardView.test.ts`:
+      - Stream shows 7 of 10, then an event without the campaign while the reload is held with `later()`. The row must still say "7 of 10 sent".
+      - The same, with a 503 as the reload's answer.
+
+    ### [Low] A campaign can go back to "Draft" after it was sent, when two approvals overlap
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\views\DashboardView.vue:73-74`
+    - **Problem:** the page notices an approval only when `last_approved_at` changes. That value is `max(approved_at)`, and `approved_at` is the start of the transaction, not the commit.
+      1. Large campaign A starts its approval. Small campaign B starts later but commits first.
+      2. The page reloads for B. When A commits, the maximum stays at B's time, so nothing reloads.
+      3. While A is sending, its row shows "Sending" with a "Created" date, because its loaded data is still the draft's.
+      4. When A leaves the stream, `c.progress` is null. The `finished` check skips it and the row says "Draft" again, until another approval or a page reload.
+    - **Confirmed by:** `internal\store\approval.go:64` (`approved_at = now()` in the same transaction that copies all messages), `internal\store\progress.go:96`. The advisory lock at `approval.go:44` only serialises approvals of the same brief.
+    - **Solution:** also reload when the stream has a campaign that the loaded list still shows as a draft. This ends after one successful reload, because the list then has `approved_at`:
+      ```ts
+      const approvedNow = campaigns.value.some((c) => c.approved_at === null && sending.value.has(c.id))
+      ```
+      Test to add: the list has a draft and `last_approved_at` stays the same, but the draft's ID appears in `sending`. The list must load again.
+
+    ### [Low] A failed automatic reload loses the keyboard focus from "Show more"
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\components\CampaignMessages.vue:46` and `d:\user\insider-project\insider-campaign\web\src\views\DashboardView.vue:47`
+    - **Problem:** both pages now reload without a click. If the focus is on "Show more" and that reload fails, `v-if="problem"` replaces the button with "Try again". Both functions return before moving the focus when `again` is true, so the focus falls back to `<body>` and a keyboard user starts at the top of the page.
+    - **Confirmed by:** the `v-if` / `v-else-if` pairs in both templates, and the early returns, which assume that the focus is on "Refresh" or nowhere.
+    - **Solution:** keep a ref to "Show more". Before setting `problem`, check whether it is `document.activeElement`, and focus `tryAgain` after `nextTick()` in that case too.
+
+    ### [Low] The full flow test hangs for 10 minutes instead of failing when sending breaks
+    - **Where:** `d:\user\insider-project\insider-campaign\internal\httpapi\full_flow_test.go:77`
+    - **Problem:** `call("GET", target+"/progress", ...)` returns only when everything is finished. If a later change leaves one message queued, which is likely while step 8 changes retries, the stream never ends. The test then runs into Go's default 10 minute limit, which panics and stops the package's remaining tests, without the "last event" message.
+    - **Confirmed by:** `sendTo` (`internal\httpapi\campaign_test.go:79`) uses a request without a deadline. `Live.Stopping` is nil here, so `follow` has no other way to end. The Dockerfile runs `go test` without `-timeout`.
+    - **Solution:** give the stream a limit through the existing field. The test then fails at line 82 with the last counts:
+      ```go
+      limit, stop := context.WithTimeout(t.Context(), time.Minute)
+      defer stop()
+      ... Live: Live{Store: db, Stopping: limit.Done()},
+      ```
+
+    ## Checked without findings
+    - **Go and Vue types:** paths, field names, nulls and empty lists match `live.go`.
+    - **Streams and timers:** `live.ts` closes both on unmount, in a hidden tab, for another campaign and after the last event. Events from an old connection are ignored.
+    - **Late answers:** aborted requests are ignored in both lists, and `:key` separates campaigns.
+    - **Reload loops:** the first live update always causes one extra list load. I found no endless loop in `DashboardView`. `CampaignMessages` would only loop if the server returned "queued" after "finished", which the SQL rules out.
+    - **Moved code:** `request`, `send` and `failed` are unchanged.
+    - **Untrusted text:** briefs, addresses and message texts are only rendered as text.
+    - **Project risks:** this change doesn't touch LLM validation, duplicate sends, consent or the rate limit.
+    - **Existing tests:** none were removed, skipped or loosened.
+
+  ◦ Agent "Review step 7d changes" finished
+
+● The real runs work. The review found one medium and three low issues, and all four look plausible. I'll check them against the code and look at the screenshots.
+
+  · Read web/src/views/DashboardView.vue
+  · Read web/src/components/CampaignMessages.vue
+  · Read C:/Users/user/AppData/Local/Temp/claude/s/408782236687/scratchpad/a1.png
+  · Read C:/Users/user/AppData/Local/Temp/claude/s/408782236687/scratchpad/a2.png
+  · Read C:/Users/user/AppData/Local/Temp/claude/s/408782236687/scratchpad/b1.png
+  · Read C:/Users/user/AppData/Local/Temp/claude/s/408782236687/scratchpad/b3.png
+  · Read C:/Users/user/AppData/Local/Temp/claude/s/408782236687/scratchpad/b4.png
+
+● All four findings are real, and the layout looks right on desktop and phone. I'll fix them and add a test for each.
+
+  · Ran: Fix the four findings with tests, check the real run's deliveries, and rerun all Go and web tests in parallel
+
+● The new test caught a gap in my fix: a list answer arriving after a live update could put older numbers back. I'll apply the live numbers in one place, for both cases.
+
+  · Ran: Apply the fix, rerun the web checks and confirm each fix is covered by a test
+      ⎿ ?? web/src/api/request.ts
+        ?? web/src/components/SendingProgress.test.ts
+        ?? web/src/components/SendingProgress.vue
+        ?? web/src/views/DashboardView.test.ts
+        ?? web/src/views/DashboardView.vue
+  · Ran: Read the docs that need an update
+
+● All 302 web tests pass, and removing any one fix makes a test fail. One last look at the final build in the browser, then cleanup.
+
+  · Ran: Rebuild the throwaway app with the fixes and check the docs for the live update decision
+  · playwright__browser_run_code_unsafe
+  · playwright__browser_close
+  · Ran: Remove the throwaway app and my browser snapshot, check for whitespace errors
+
+● Step 7d is finished, and with it step 7: the full flow from brief to sent works. All Go tests and all 302 web tests pass.
+
+  **What's new**
+  - **Dashboard page:** it shows the live rate per channel next to the limit of 100. Below it is the list of campaigns, each with its status and live progress, and a click opens the campaign.
+  - **Campaign page:** after approval, the sending progress is at the top. The message list has a "Refresh" button and reloads by itself when sending ends.
+  - **Full flow test:** [full_flow_test.go](internal/httpapi/full_flow_test.go) goes from your example brief to delivered emails, with two dispatchers and a double approval.
+
+  **Checked in the real app**
+
+  | Campaign | Messages | Result |
+  |---|---|---|
+  | Example brief | 175 | sent in 2 seconds |
+  | All users, SMS and email | 7,361 | about 90 per second per channel |
+
+  All 7,536 messages were delivered exactly once.
+
+  **Review: 4 findings, all fixed, none rejected**
+  1. **Medium:** when sending ended, a campaign's row jumped back to old numbers until the list reloaded.
+  2. **Low:** when two approvals overlapped, a sent campaign could show as "Draft" again.
+  3. **Low:** a failed automatic reload lost the keyboard focus.
+  4. **Low:** the full flow test would have hung for 10 minutes if sending broke. It now fails after one minute.
+
+  The first three have new tests, which fail without the fix.
+
+  **Proposed doc updates** (DECISIONS.md and docs/PLAN.md need no change)
+  - **STATUS.md, current state:** "Step 7 done: approved campaigns are sent, and the dashboard shows it live. The full flow from brief to sent works. All tests pass. Next: step 8, reliability." I would also move step 7 from "Next" to "Done".
+  - **README.md:** "**In development:** right now you can write a brief, edit the texts, approve the campaign, and watch it being sent to the fake SMS/email service on a live dashboard. The texts come from a mock AI. Handling faults comes next."
+
+  **Next for you:** please run `/risk-audit` before step 8, now that sending is built.
+
+  Should I update STATUS.md and README.md as above and commit everything to master as "added the dashboard and live sending progress"?
+
+> yes, update the docs and commit
+
+  · Ran: Apply the approved doc updates and commit step 7d
+      ⎿ M web/src/testing/campaign.ts
+        M web/src/views/CampaignView.vue
+        A web/src/views/DashboardView.test.ts
+        A web/src/views/DashboardView.vue
+        f3b0ff9 added the dashboard and live sending progress
+
+● I updated STATUS.md and README.md and committed everything to master as `f3b0ff9`. Step 7 is done.
+
+  Next, please run `/risk-audit`. After that I'll plan step 8 (reliability) and show you the plan before I write any code.

@@ -1,0 +1,65 @@
+> /claude-security:claude-security
+
+● Question to the user: What would you like to do? For a threat model, leave this menu and type /claude-security:threat-model.
+  - Scan codebase (Recommended): Find vulnerabilities across the codebase: the whole repository or a scoped part of it.
+  - Scan changes: Find vulnerabilities in what changed: a branch's or pull request's diff, or one specific commit.
+  - Vulnerability Triage: Check a list of findings you already hold, from another scanner or an earlier scan, against the code.
+  - Suggest patches: Turn reported vulnerabilities into targeted patch files that you review and apply when you choose.
+
+  ⎿ Your questions have been answered: "What would you like to do? For a threat model, leave this menu and type /claude-security:threat-model."="Scan codebase (Recommended)". You can now continue with these answers in mind.
+
+  · Read C:/Users/user/.claude/plugins/cache/claude-plugins-official/claude-security/0.13.1/skills/claude-security/jobs/scan-codebase.md
+
+● I'll check the repository's size first.
+
+  · Ran: List tracked files (failed)
+      ⎿ Exit code 128
+        fatal: detected dubious ownership in repository at 'D:/user/insider-project/scan-clone'
+        'D:/user/insider-project/scan-clone' is on a file system that does not record ownership
+  · Searched: .claude-security/**
+  · Ran: Count tracked files per second-level directory
+
+● Git won't read this folder because its drive doesn't record who owns the files. The scan still works, so I'll size it from a plain file listing.
+
+  · Ran: List files outside .git and node_modules
+
+● Question to the user: How much of the codebase should the scan cover?
+  - Whole repository (~240 files, medium) (Recommended): Reads everything: the Go backend, Vue app, migrations and config. The tree is small enough to read whole, though it still takes a while and uses many tokens.
+  - Scoped scan: one area (medium): Covers a single area, such as the HTTP API or the sending pipeline. You pick the area next.
+  - I don't know, you choose: Runs the default for a repository this size: the whole repository at medium effort.
+  Should the scan read anything about this system first? You can also type paths of files in the scanned folder, your own notes, or both.
+  - Use the scanned folder's docs: Claude picks its architecture, design and security documents, and lists them before the scan starts.
+  - No, go on: The scan works from the code. To have this question offer your notes, keep them in a .claude-security/ folder at the top of the scanned folder.
+
+  ⎿ Your questions have been answered: "How much of the codebase should the scan cover?"="Whole repository (~240 files, medium) (Recommended)", "Should the scan read anything about this system first? You can also type paths of files in the scanned folder, your own notes, or both."="Use the scanned folder's docs". You can now continue with these answers in mind.
+
+● **Context for this scan**
+  - `README.md`
+  - `DECISIONS.md`
+  - `docs/PLAN.md`
+  - `docs/AUDIT.md`
+
+  A wrong or outdated statement in these can lower a flaw's severity, or keep the flaw out of the report.
+
+● Question to the user: This scan may take a while and may use a significant number of tokens. You will need to leave Claude Code open while the scan completes. Are you sure you want to continue?
+  - Yes: Start the scan.
+  - No: Stop here. No scan is started.
+
+  ⎿ Your questions have been answered: "This scan may take a while and may use a significant number of tokens. You will need to leave Claude Code open while the scan completes. Are you sure you want to continue?"="Yes". You can now continue with these answers in mind.
+
+● The scan pipeline is unavailable in this session (it needs the Workflow tool), so no scan was run. To turn workflows on, enable 'Dynamic workflows' under /config, or set `enableWorkflows` to true in your Claude Code settings file (for a cloud session, commit the setting to the repository's `.claude/settings.json`), then start a new session. If that does not help, workflows are unavailable here, or your organization's policy disables them.
+
+> enable workflows in my settings
+
+  · Skill update-config
+  · Read C:/Users/user/.claude/settings.json
+  · Edit C:/Users/user/.claude/settings.json
+  · Searched: Workflows|WORKFLOWS
+
+● I added `"enableWorkflows": true` to your user settings (`C:\Users\user\.claude\settings.json`), so it applies to all your projects. Nothing else in the file changed, and this project's settings don't override it.
+
+  It won't take effect in this session. To run the scan:
+  1. Start a new Claude Code session in this folder.
+  2. Type `/claude-security:claude-security scan the whole repository at medium effort, using the docs as context`. It will ask you to confirm before it starts.
+
+  If the new session still says the Workflow tool is missing, your plan or an organization policy is probably blocking it.

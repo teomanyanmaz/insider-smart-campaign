@@ -1,0 +1,555 @@
+> Read STATUS.md, then docs/PLAN.md: "After step 5: editing the audience", and the details of steps 2, 3, 4 and 6 for how rules, drafts, versions and approval work. Then look at the code this touches.
+
+  We're planning only the first part of "editing the audience": changing the rule of a draft on its page. Goal: if the AI got the audience wrong or missed a condition, I can fix it on the draft's page instead of rewriting the brief.
+
+  It's finished when:
+  - I can open a draft, change, add or remove conditions, see the new counts, save, and approve it.
+  - Every approval check works with the edited rule.
+
+  Not in this part: building an audience by hand when the AI finds none (later, if there's time) and "Refresh dates". The deadline is 2026-12-31, so keep it as small as possible and reuse what exists. Step 9 still has to be done after this.
+
+  Useful starting points, check them yourself:
+  - Rule editor: web/src/views/AudienceView.vue, ConditionRow.vue, CityPicker.vue, web/src/segment/draft.ts, and POST /api/segment/preview
+  - Draft page: web/src/views/CampaignView.vue, CampaignTexts.vue, CampaignReview.vue, UnsupportedPart.vue, LostEdits.vue
+  - Backend: internal/segment, internal/campaign (draft.go, review.go, approve.go), internal/store/campaigns.go, internal/httpapi/campaign.go. PUT /content and PUT /channels already save changes with a version.
+
+  For now, only plan. Give me:
+  1. A short plan, split into parts that can each be reviewed and committed separately, with the tests for each.
+  2. Edge cases the plan in docs/PLAN.md misses. Include at least:
+     - date windows after an edit (they must stay locked to when the brief was submitted)
+     - unsupported items after the rule changed
+     - editing while the AI is still writing, or with unsaved texts
+     - two tabs, and approving while someone edits
+     - an edit that makes the audience broad, or empty
+     - texts written for the old audience, such as mentioning a cart
+     - an approved campaign, which must never change
+     - showing that a person changed the rule and not the AI
+  3. Your questions, with a recommendation for each.
+  4. What you would leave out if time runs short.
+
+  Keep it short. Don't write code or change docs/PLAN.md until I say OK.
+
+  · Read STATUS.md
+  · Ran: wc -c docs/PLAN.md DECISIONS.md; grep -n '^#' docs/PLAN.md; git ls-files internal web/src migrations .claude | xargs wc -l
+  · Ran: sed -n 1,280p docs/PLAN.md
+  · Ran: sed -n 279,490p docs/PLAN.md
+  · Ran: cat internal/campaign/draft.go internal/campaign/review.go internal/campaign/approve.go internal/campaign/suggestion.go
+  · Ran: cat internal/store/campaigns.go internal/store/approval.go internal/httpapi/approval.go internal/httpapi/segment.go; cat migrations/00002* migrations/…
+  · Ran: cat internal/httpapi/campaign.go; cat internal/campaign/writer.go
+  · Ran: cat internal/segment/rule.go internal/segment/periods.go internal/segment/describe.go internal/segment/fields.go internal/store/audience.go
+  · Ran: cd web/src; cat views/AudienceView.vue components/ConditionRow.vue segment/draft.ts components/AudienceCounts.vue api/segment.ts components/Unsupporte…
+  · Ran: cd web/src; cat views/CampaignView.vue components/CampaignReview.vue components/CampaignApproval.vue
+  · Ran: cd web/src; cat components/CampaignTexts.vue api/campaign.ts
+  · Ran: cat components/CampaignTexts.vue
+  · Ran: cat api/campaign.ts
+  · Ran: cd ../..; cat .claude/rules/web.md; grep -n -i 'rule\|audience\|edit' DECISIONS.md | cut -c1-400; sed -n 60,115p internal/httpapi/server.go; cat inter…
+  · Ran: cat testing/campaign.ts; sed -n 1,80p views/CampaignView.test.ts; grep -n "it(\|test(" views/CampaignView.test.ts components/CampaignApproval.test.ts …
+
+● Two more checks: what the AI sees when it writes after an edit, and how the channel save handles conflicts.
+
+  · Ran: sed -n 1,75p internal/llm/prompt.go; grep -n -i 'audience' internal/llm/prompt.go | cut -c1-500; sed -n 60,199p internal/llm/mock_writer.go; cat web/s…
+  · Ran: sed -n 1,165p internal/httpapi/campaign_test.go; grep -n 'Rule' -r internal/httpapi/*_test.go internal/campaign/review_test.go internal/campaign/appro…
+  · Ran: cat internal/segment/compile.go | head -60; sed -n 53,90p internal/store/campaigns_test.go; sed -n 1,75p web/src/views/AudienceView.test.ts; cat docs/…
+
+● ## 1. Plan
+
+  No approval logic changes: `Approve` already re-reads and re-validates the stored rule. The edit only has to save safely and raise the version.
+
+  **Part 1: Backend**
+  - **Migration:** `rule_edited boolean NOT NULL DEFAULT false`. The campaign response gets `rule` and `rule_edited`.
+  - **`PUT /api/campaigns/{id}/rule`** with `{version, rule}` goes through `updateDraft`, like the channels. It never touches `as_of`. An invalid rule gives 422 with the problem for each condition.
+  - **`POST /api/campaigns/{id}/audience`** with `{conditions}` previews with the draft's own `as_of`. The existing preview counts from now, so its numbers would differ from the draft's.
+  - **Review:** a new "Good to know" line after an edit (see section 2).
+  - **Tests:**
+    - Saving: `as_of` unchanged, stale version, repeated save, invalid or empty rule, approved campaign, many tabs at once.
+    - Preview: gives the same counts as opening the draft after saving, also days later.
+    - Approval with an edited rule: right recipients, broad, nobody matches, and longer names pushing an SMS over 160.
+    - Approving with the version from before the edit gets 409.
+
+  **Part 2: Move the editor out of `AudienceView` into `RuleEditor.vue`**
+  - It takes starting conditions and a preview function. `draft.ts` gets the reverse of `toCondition`.
+  - `/audience` behaves the same.
+  - **Tests:** the existing `AudienceView` tests pass unchanged. New ones load every kind of condition and convert it back.
+
+  **Part 3: Draft page**
+  - "Change audience" swaps the counts card for the editor, with "Save audience" and "Cancel".
+  - **Tests:** change, add, remove, save and approve; cancel; server problems shown at the right condition; conflict; approved meanwhile; AI writing; unsaved texts kept; leaving the page.
+  - **Final check in the browser:** compare the counts with SQL.
+
+  ## 2. Edge cases the plan misses
+
+  | Case | Handling |
+  |---|---|
+  | **Date windows** | They count from the brief, so "yesterday" on a 3-day-old draft is the day before the brief. The editor says so and shows the date. |
+  | **Unsupported items** | They stay open and earlier choices stay. We can't know if an edit covers "loyal customers". "Counted without: …" could become false, so after an edit it says "The AI couldn't use: … Check that your conditions cover it." |
+  | **AI is writing** | "Change audience" is off while the AI writes, and "Write" is off while the editor is open. If another tab edits meanwhile, the texts are still saved and the review line appears. |
+  | **Unsaved texts** | They survive an audience save, because text saves already compare texts and not only versions. Unsaved audience changes block approval and warn before leaving. |
+  | **Two tabs** | If only something else changed, it saves again by itself. If the rule changed, your edit stays on screen and you can load the newest one. |
+  | **Approving during an edit** | The database runs them one after the other. If the edit is first, the approval gets 409. If the approval is first, the edit is refused and the page says it was not saved. |
+  | **Broad** | After saving, the review asks for the number again, and a number typed earlier is cleared. |
+  | **Empty** | A rule without conditions can't be saved. A rule matching nobody can, but blocks approval. |
+  | **Old texts** | "You changed the audience. Check that the texts still fit, for example if they mention a cart." It shows after any edit once there are texts, even if they were written later. |
+  | **Approved campaign** | Saving and previewing are refused, and the editor is hidden. |
+  | **Who changed it** | "Audience: changed by you" next to "Read by Claude". |
+  | **Old counts beside a new rule** | After a save, the page keeps the old numbers until new ones load, or for good if loading fails. They must be dimmed, or replaced by an error. |
+  | **"Edit brief"** | The new draft loses the audience edit. Both existing notes must say so. |
+  | **Broken stored rule** | It must stay a 500 ("create a new draft") and not look like a mistake in your edit. |
+
+  ## 3. Questions
+
+  1. **Should old texts block approval after an edit?** I recommend only informing. Often they still fit, and you can empty a text to have the AI write it again for the new rule.
+  2. **Must "Continue without this" still be clicked if you added the condition by hand?** I recommend yes. It is one click, and nothing gets dropped silently.
+  3. **Should we keep the AI's original rule to compare or restore?** I recommend no. The brief and the "changed by you" label are enough.
+  4. **May I update existing test data?** `TestCampaignResponses` compares the exact JSON, and the shared web `draft()` fixture needs the two new fields. I recommend yes: only fields are added, and no existing check is loosened.
+
+  ## 4. If time runs short, cut in this order
+
+  1. Saving again by itself when only something else changed. Show the conflict message instead.
+  2. The new "Counted without" wording. Hide the line after an edit.
+  3. The live preview and its endpoint. Counts would then appear only after saving.
+
+  I would keep the version check, the locked dates, the old-texts line, the "changed by you" label and the old-counts fix. If part 3 isn't working by midday tomorrow, I'd stop and do step 9, because parts 1 and 2 are safe to leave in.
+
+  Are you OK with the four recommendations, and shall I add this plan to `docs/PLAN.md` and start part 1, including the test data update?
+
+> yes im ok you can start
+
+● I'll add the plan to the docs first, then build part 1.
+
+  · Read docs/PLAN.md
+  · Read docs/PLAN.md
+  · Read DECISIONS.md
+  · Read internal/campaign/draft.go
+  · Read internal/campaign/review.go
+  · Read internal/store/campaigns.go
+  · Read internal/httpapi/campaign.go
+  · Read internal/httpapi/segment.go
+  · Read internal/httpapi/server.go
+  · Read internal/httpapi/campaign_test.go
+  · Read internal/store/campaign_texts_test.go
+  · Read internal/store/approval_test.go
+  · Read internal/campaign/review_test.go
+  · Ran: cat migrations/migrations_test.go Makefile compose.test.yml; sed -n 1,52p internal/store/campaigns_test.go; sed -n 90,130p internal/store/campaigns_te…
+  · Ran: grep -rn "campaign.Draft{\|campaign.NewDraft{" internal --include=*_test.go | grep -v "return\|, error" ; grep -rn "text edits\|not copied" internal w…
+  · Ran: sed -n 1,75p internal/httpapi/stream_test.go; sed -n 1,60p internal/httpapi/approval_test.go; sed -n 1,60p internal/store/approved_test.go
+  · Ran: cat > "C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad/docs.py" <<'EOF' def sub(path, pairs): s = open(path, encoding='utf-8', newli…
+  · Write migrations/00011_rule_edited.sql
+  · Edit internal/campaign/draft.go
+  · Edit internal/campaign/review.go
+  · Edit internal/campaign/review.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/segment.go
+  · Edit internal/httpapi/segment.go
+  · Write internal/httpapi/rule.go
+  · Edit internal/httpapi/server.go
+  · Edit internal/httpapi/segment.go
+  · Read internal/store/approved_test.go
+  · Read internal/httpapi/stream_test.go
+  · Read migrations/migrations_test.go
+  · Ran: sed -n 20,50p internal/store/audience_test.go; sed -n 168,186p internal/store/audience_test.go; grep -n "campaign.Draft" internal/httpapi/*_test.go | …
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/store/approved_test.go
+  · Edit internal/store/approved_test.go
+  · Edit internal/store/approved_test.go
+  · Edit internal/store/approval_test.go
+  · Edit migrations/migrations_test.go
+  · Edit internal/campaign/review_test.go
+  · Write internal/store/rule_test.go
+  · Ran: cat Dockerfile | grep -n -A14 "go-test"; which go gofmt
+  · Edit internal/store/rule_test.go
+  · Ran: sed -i 's/\t\tedited := tt.rule\n//' internal/store/rule_test.go; gofmt -d internal migrations | head -40; make test > "C:/Users/user/AppData/Local/Te…
+      ⎿ [2m [22m [2mlearn more: https://vitest.dev/guide/improving-performance#test-environments[22m
+
+        internal/httpapi/campaign.go
+        internal/store/rule_test.go
+        make: *** [Makefile:23: test] Error 1
+
+● Only formatting failed, so the Go tests never ran. I'll fix that and run the static checks, Go tests and web tests at the same time.
+
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/store/rule_test.go
+  · Ran: L="C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad"; T="docker compose -f compose.test.yml" gofmt -l internal migrations cmd $T buil…
+      ⎿ ok insider-campaign/internal/seed 2.175s
+        ok insider-campaign/internal/segment 1.174s
+        ok insider-campaign/internal/store 16.842s
+        ok insider-campaign/internal/testdb 2.185s
+        ok insider-campaign/migrations 1.551s
+
+● All tests and checks pass. Next is the project's required code review of this part.
+
+  · Started subagent code-reviewer: Review part 1 backend diff
+
+● Part 1 (the backend) is built and all tests pass. A code review is running now. I'll check its findings, fix the real ones and then give you the summary to review before anything is committed.
+
+● The finding is real: the test comment describes something the store doesn't do. I'll add the missing store test and correct the comment.
+
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/store/rule_test.go
+  · Ran: L="C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad"; T="docker compose -f compose.test.yml" gofmt -l internal migrations cmd $T buil…
+      ⎿ M internal/store/campaigns.go
+        M migrations/migrations_test.go
+        ?? internal/httpapi/rule.go
+        ?? internal/store/rule_test.go
+        ?? migrations/00011_rule_edited.sql
+  ◦ Agent "Review part 1 backend diff" finished
+
+● Part 1 (the backend) is ready for your review, and all tests pass. Nothing is committed yet, and the draft page doesn't use any of it until part 3.
+
+  **What works now**
+  - **Saving:** `PUT /api/campaigns/{id}/rule` saves an edited rule. It never changes `as_of`, and it refuses old versions, approved campaigns and invalid rules.
+  - **Preview:** `POST /api/campaigns/{id}/audience` counts an unsaved rule from the draft's own date, so the numbers match what you get after saving.
+  - **Review:** after an edit it says "You changed the audience. Check that the texts still fit…", without blocking. The old-dates message now says that audience edits aren't copied to a new draft either.
+  - **Approval:** I didn't change its logic. Tests cover an edited rule with the right recipients, a broad audience, no matches, longer names pushing an SMS over 160, and approving with an outdated page.
+
+  **Code review:** it found one low-severity issue, now fixed. A test comment wrongly said that saving over a broken stored rule fails. In fact a valid new rule repairs the draft, which is harmless because the page can't open such a draft. I corrected the comment and added a test for it.
+
+  **Existing tests:** only `TestCampaignResponses` has a changed expected result, with the two new fields. Other test files only got new cases.
+
+  **Docs to check**
+  - `docs/PLAN.md` has a new section, "Editing the audience: details".
+  - `DECISIONS.md` has four new entries:
+    - An edited audience keeps the dates of the brief.
+    - Old texts only get a warning.
+    - Unsupported parts stay open after an edit.
+    - The AI's original rule isn't kept.
+
+  Shall I commit part 1 to `master` as "added changing the audience of a draft to the backend" and start part 2, moving the rule editor into its own component?
+
+> yes commit part 1 and start part 2
+
+  · Ran: git add -A && git diff --cached --name-only && git commit -q -m "added changing the audience of a draft to the backend Co-Authored-By: Claude Opus 5.6…
+      ⎿ expect(sent).toEqual([])
+        })
+        web/src/router/index.ts:2:import AudienceView from '../views/AudienceView.vue'
+        web/src/router/index.ts:14: { path: '/audience', component: AudienceView },
+        web/src/App.vue:7: <RouterLink to="/audience">Audience</RouterLink>
+  · Read web/src/views/AudienceView.vue
+  · Read web/src/segment/draft.ts
+  · Edit web/src/segment/draft.ts
+  · Write web/src/components/RuleEditor.vue
+  · Write web/src/views/AudienceView.vue
+  · Write web/src/testing/segment.ts
+  · Write web/src/segment/draft.test.ts
+  · Write web/src/components/RuleEditor.test.ts
+  · Ran: L="C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad"; T="docker compose -f compose.test.yml" $T build web-test >"$L/build.log" 2>&1 |…
+      ⎿ [32m✓[39m src/segment/draft.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+        [2m Tests [22m [1m[32m349 passed[39m[22m[90m (349)[39m
+        web/src/segment/draft.ts | 9 +++
+        web/src/views/AudienceView.vue | 152 ++---------------------------------------
+        2 files changed, 13 insertions(+), 148 deletions(-)
+  · Edit web/src/components/RuleEditor.vue
+  · Edit web/src/components/RuleEditor.test.ts
+  · Ran: L="C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad"; T="docker compose -f compose.test.yml" $T build web-test >"$L/build.log" 2>&1 |…
+      ⎿ < const answer = await previewAudience(conditions, mine.signal)
+        ---
+        > const answer = await props.preview(conditions, mine.signal)
+        122d130
+        < <h1 ref="title" tabindex="-1">Audience</h1>
+
+● Lint, type check and all 349 web tests pass, with the `AudienceView` tests unchanged. Now the code review of this part.
+
+  · Started subagent code-reviewer: Review part 2 rule editor
+
+● Part 1 is committed as `5264b97`. Part 2 is built: the rule editor is now its own component, `/audience` uses it, and all web tests pass. The code review is running, and I'll report back once I've checked its findings.
+
+● Part 2 is ready for your review. The code review found no issues, and lint, type check and all 349 web tests pass. I didn't rerun the Go tests, because no Go file changed since they passed for part 1.
+
+  **What changed**
+  - **`RuleEditor.vue`:** this is the editor from `/audience`, moved into its own component. It can start with an existing rule, and the page tells it how to count, so the draft page can count from the draft's own date.
+  - **`AudienceView.vue`:** now only has the heading and the editor. Its tests pass without changes, so `/audience` should work as before. I haven't opened it in the browser; that check comes with part 3.
+  - **`draft.ts`:** can now turn a saved condition back into an editable one.
+  - **New tests:** starting with an existing rule, changing, adding and removing its conditions, and keeping your edits if a newer rule arrives. One also checks that every kind of condition stays the same when opened for editing.
+
+  Part 3 puts the editor on the draft page with "Change audience", "Save audience" and "Cancel". It also handles conflicts and unsaved changes, and shows "changed by you". I'll finish it with a check in the browser and compare the counts with SQL.
+
+  Shall I commit part 2 to `master` as "moved the rule editor into its own component" and start part 3?
+
+  ◦ Agent "Review part 2 rule editor" finished
+
+> yes commit part 2 and start part 3 and first check if you would change anything in the plan of part 3
+
+  · Ran: git add web/src && git diff --cached --name-only && git commit -q -m "moved the rule editor into its own component Co-Authored-By: Claude Opus 5.6 <no…
+      ⎿ <legend class="visually-hidden">Cities</legend>
+        <label v-for="city in found" :key="city" class="city">
+        <input v-model="chosen" type="checkbox" :value="city">
+        {{ city }}
+        </label>
+
+● Part 2 is committed as `0f80d3a`. I checked the plan for part 3 and would make one real change, so I haven't started yet.
+
+  **Change: approval stays off the whole time the editor is open**
+  - The plan only blocks approval when you have unsaved audience changes.
+  - The problem is that the open editor replaces the counts card, so another tab can change the rule while yours still shows the old one. You could then approve a rule that isn't on your screen.
+  - With my change, the approve button says "Save or cancel your audience changes first." Leaving the page still only warns if you changed something.
+
+  **Two details missing from `docs/PLAN.md`** (you already approved both in the first plan)
+  - The note next to "Edit brief" says that audience changes aren't copied to the new draft.
+  - The editor says that dates count from when the brief was submitted, and shows that date.
+
+  **Two things that stay simple**
+  - **Invalid rule:** the live preview already shows the problem next to its condition. If saving is refused too, the page only adds a short message instead of listing the problems twice.
+  - **Unsaved texts and audience:** if both are unsaved, the browser asks twice when you leave. Merging the two questions would mean changing how the texts warn today, which isn't worth it for such a rare case.
+
+  I'd keep the rest of the plan as it is, including saving again by itself when another tab only changed something else.
+
+  Shall I add the change and the two details to `docs/PLAN.md` and build part 3 this way?
+
+> yes update the plan and build part 3
+
+  · Read web/src/api/check.ts
+  · Read web/src/api/segment.ts
+  · Read web/src/api/campaign.ts
+  · Read web/src/views/CampaignView.vue
+  · Read web/src/components/AudienceCounts.vue
+  · Read web/src/components/CampaignTexts.vue
+  · Read web/src/testing/campaign.ts
+  · Read web/src/views/CampaignView.test.ts
+  · Ran: cat web/eslint.config.* | head -60; cat web/src/style.css | sed -n 1,91p; sed -n 500,545p web/src/components/CampaignTexts.test.ts; sed -n 80,140p web…
+  · Ran: cat > "C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad/docs2.py" <<'EOF' p='docs/PLAN.md' s=open(p,encoding='utf-8',newline='').read…
+  · Edit web/src/api/segment.ts
+  · Edit web/src/api/segment.ts
+  · Edit web/src/api/segment.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/segment/draft.ts
+  · Read web/src/components/RuleEditor.vue
+  · Edit web/src/components/RuleEditor.vue
+  · Edit web/src/components/RuleEditor.vue
+  · Write web/src/components/AudienceEditor.vue
+  · Edit web/src/components/AudienceCounts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/testing/campaign.ts
+  · Edit web/src/testing/campaign.ts
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+
+─── Claude Code summarized the conversation here to free up space ───
+
+● The code is in place. Next, the tests.
+
+  · Read web/src/segment/draft.ts
+  · Read web/src/components/RuleEditor.test.ts
+  · Read web/src/testing/segment.ts
+  · Read web/src/testing/campaign.ts
+  · Ran: cat web/src/components/ConditionFields.vue web/src/components/ConditionRow.vue 2>/dev/null | head -150; ls web/src/components web/src/views web/src/ap…
+  · Ran: L="C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad"; T="docker compose -f compose.test.yml" $T build web-test >"$L/build.log" 2>&1 |…
+      ⎿ [2m Duration [22m 10.11s[2m (environment 38%, tests 33%, transform 21%, import 7%)[22m
+
+        [2mEnvironment [22m [33mjsdom was created 17 times[39m[2m · 34.43s total, 38% of tracked time[22m
+        [2m [22m [2mcreate it once per worker with [22m[33mpool: 'vmThreads'[39m[2m (keeps per-file isolation) or [22m[33misolate: false[39m[2m (shares it ac…
+        [2m [22m [2mlearn more: https://vitest.dev/guide/improving-performance#test-environments[22m
+  · Write web/src/components/AudienceEditor.test.ts
+  · Ran: cat > "C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad/web.sh" <<'EOF' L="C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scr…
+      ⎿ M web/src/segment/draft.ts
+        M web/src/testing/campaign.ts
+        M web/src/views/CampaignView.vue
+        ?? web/src/components/AudienceEditor.test.ts
+        ?? web/src/components/AudienceEditor.vue
+
+● Only a selector in my own new test is wrong.
+
+  · Ran: sed -n '/<template>/,/<\/template>/p' web/src/components/ChannelChoice.vue; grep -n "setChannels" -A8 web/src/api/campaign.ts; grep -n "channel" web/s…
+
+● Fixing it, and starting the app for the browser check meanwhile.
+
+  · Edit web/src/components/AudienceEditor.test.ts
+  · Ran: S="C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad" echo "before:"; docker compose ps --format '{{.Service}} {{.State}} {{.Status}}'… (failed)
+      ⎿ PreToolUse:Bash hook error: [node "${CLAUDE_PROJECT_DIR}/.claude/hooks/protect-env.mjs" || exit 2]: Blocked: docker compose config prints the key. Don't work ar…
+
+● The hook blocked that command because `docker compose config` can print the API key. I don't need it, so I'm leaving it out.
+
+  · Ran: S="C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad" echo "before:"; docker compose ps --format '{{.Service}} {{.State}} {{.Status}}'…
+
+● All 373 web tests, lint and type check pass. Next I'm running the code review and the browser check at the same time.
+
+  · Started subagent code-reviewer: Review audience editing part 3
+  · Ran: docker compose exec -T db psql -U app -d campaigns -c "\d campaigns" | head -50; docker compose exec -T db psql -U app -d campaigns -c "select id,stat…
+
+● Those 12 drafts belong to the user, and approving is final. So I'll test on a separate copy of the app with its own database and no API key.
+
+  · Ran: cat compose.yml; ls data db* 2>/dev/null; sed -n 1,200p internal/segment/compile.go | grep -nE "cart|orders" | head -20
+  · Ran: S="C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad" printf 'services:\n api:\n env_file: !reset []\n' > "$S/nokey.yml" API_PORT=8099…
+
+● The mock AI is in use, so this costs nothing. Now I'm going through the whole flow in the browser.
+
+  · playwright__browser_run_code_unsafe (failed)
+      ⎿ ### Error
+        TimeoutError: page.waitForFunction: Timeout 30000ms exceeded.
+  · Ran: sleep 45; docker compose -p audience-check exec -T db psql -U app -d campaigns -c "select id,version,rule_edited,rule from campaigns" -c " with c as (…
+  · playwright__browser_evaluate
+
+● The page itself is right; my script was waiting on the wrong element. Continuing from here, with "at least 2" to match my SQL.
+
+  · playwright__browser_run_code_unsafe
+  · Ran: sleep 20; docker compose -p audience-check exec -T db psql -U app -d campaigns -c "select id,version,status,rule_edited,approved_matched_users,rule fr…
+
+◆ Report from subagent:
+  ### [Medium] A second failed save makes the editor blame another tab for your own rule, and it can't be saved any more
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\components\AudienceEditor.vue:31`, `:59-60`, `:92`
+    - **Problem:** `maybeSaved` holds only the latest failed attempt. If an earlier attempt is the one that was stored, it is forgotten.
+      1. The draft is at version 1. The user saves rule A, the server stores it as version 2, and the answer is lost. `maybeSaved = A`.
+      2. The user edits to rule B and saves. The PUT gets 409, and the follow-up GET fails (for example 503 "counting took too long"). Line 74 turns that into `failed`, so `maybeSaved = B`, although B was certainly refused. A network error on the second PUT has the same effect.
+      3. The user saves again. The PUT gets 409 and the GET returns rule A. A is neither `from.conditions` nor B, so `usable` is false.
+      4. The page says "The audience was changed in another tab". Every retry ends the same way, and the only way out is "Cancel", which discards the edit.
+    - **Confirmed by:** `save()`, and `SetRule` in `internal\store\campaigns.go:226-237`, which accepts only the current version or an identical rule. The test "can save again when only the answer got lost" covers a single failure only. Nothing is overwritten, so this is a lost edit and a false message, not data corruption.
+    - **Solution:** remember every attempt that may have been stored:
+      ```ts
+      const maybeSaved = ref<Condition[][]>([])
+      const usable = ({ rule: saved }: Campaign) =>
+        [conditions, ...maybeSaved.value].some((known) => sameRule(saved.conditions, known))
+      // case 'failed': maybeSaved.value.push(mine)
+      ```
+      Then use `maybeSaved.value.length > 0` in `changed` and `cancel`. Add a test with this sequence: PUT lost, edit, PUT 409 with a failed GET, then PUT 409 with a GET that returns the first rule. It should save with that version.
+    - **Related:** `CampaignTexts.vue:94-106` has the same single-value pattern. It is older code and not part of this diff.
+
+    ### [Medium] A finished save takes the focus away from the text the user is typing
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\views\CampaignView.vue:137-148`
+    - **Problem:** `closeEditor()` always focuses "Change audience", also when it runs after an async save. Only the rule editor is `inert` while saving. The text fields stay editable, and editing both side by side is supported.
+      - The user clicks "Save audience" and starts typing in the SMS field. When the answer arrives, the focus jumps to the button and the rest of the typing is lost.
+      - The next space presses the button, which reopens the editor and turns approval off. A slow save makes this more likely: the 409 path does PUT, GET, PUT.
+    - **Confirmed by:** `showSavedAudience` calls `closeEditor` without looking at the current focus. `locked` in `CampaignTexts.vue:67` doesn't include the audience save.
+    - **Solution:** only move the focus when closing the editor really loses it:
+      ```ts
+      async function closeEditor() {
+        editorOpen.value = false
+        await nextTick()
+        if (document.activeElement === document.body) changeButton.value?.focus()
+      }
+      ```
+      The clicked "Save audience" or "Cancel" button is removed from the page, so the focus falls back to `body` in the normal case. Safari doesn't focus a button on click, and there `body` is active too. Test: hold the PUT open, focus `#sms`, answer it, and expect `#sms` to keep the focus.
+
+    ### [Medium] Missing test: switching campaigns with the editor open or a save running
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\components\AudienceEditor.test.ts`
+    - **Problem:** the only navigation test goes to `/campaigns/new`, which removes the whole page. Going from `/campaigns/7` to `/campaigns/8` reuses `CampaignView`, so it depends on `load()` resetting `editorOpen` and `audienceSaved`, on `onBeforeRouteUpdate`, and on `page.abort()`. The review links to other campaigns (`CampaignReview.vue:51`), so users can get there. The code looks correct when read, but nothing protects it. The texts, review and approval tests all have a `/campaigns/8` case.
+    - **Confirmed by:** `campaigns/8` appears in the other campaign test files but not in this one.
+    - **Solution:** add two cases:
+      1. Edit on 7 and push `/campaigns/8`. With `confirm` false, the page stays on 7 with the edit. With `confirm` true, 8 shows its own counts, no editor and no "Audience saved."
+      2. Hold the PUT for 7 open, move to 8, then answer it. Campaign 8 must not change.
+
+    ### [Low] A second 409 is always reported as a changed audience, and "Cancel" may not show the newest one
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\components\AudienceEditor.vue:70`, `:82-85`
+    - **Problem:** if the campaign changes again between the GET and the second PUT, the second `changed` falls into the "changed in another tab" branch.
+      - If only the channels or texts changed, the message is false.
+      - If the rule changed, the GET that `show` started may have run before that change. "Cancel" doesn't reload here because `maybeSaved` is empty, so the page can show an older rule although the message promises the newest one. Approval is still safe, because the backend refuses the old version.
+    - **Confirmed by:** the code after line 70 never compares the rule again, and `cancel()` emits `reload` only when `maybeSaved` is set.
+    - **Solution:** track whether the loaded rule was really different. If `usable(latest.campaign)` was true and the second PUT still returns `changed`, show "Your audience could not be saved. Try again." and emit `reload`.
+
+    ### [Low] After a save that was certainly refused, undoing the edit still counts as a change
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\components\AudienceEditor.vue:33-35`, `:91-92`
+    - **Problem:** `maybeSaved` is also set after a 422, where nothing was stored. Enter 999 days, save, get 422, then set it back to 30. `changed` stays true, so "Save audience" stays on, and leaving or closing the page warns about unsaved changes that don't exist. The plan says leaving only warns when something was changed.
+    - **Confirmed by:** `setRule` returns the same `failed` status for a 422 and for a lost answer (`web\src\api\campaign.ts:280-289`).
+    - **Solution:** let `setRule` say whether the rule may have been stored, for example `{ status: 'failed', message, maybeSaved: boolean }`, false for 4xx. Remember the attempt only when it is true. Test: 422, undo, expect "Nothing is changed yet." and no `confirm`.
+
+    ### Checked without findings
+    - **`show`, `measure`, `load`, `forgetReview`:** every accepted change starts a new measurement and aborts the old one. An older answer can't leave the page stuck on "Updating…" or show old counts as new.
+    - **Another tab approves:** the editor closes, `audienceLost` is right for unfinished, unchanged and already saved edits, and the running save is aborted.
+    - **AI and editor:** each blocks the other in the handler, not only through `aria-disabled`.
+    - **API against Go:** paths, methods, `{version, rule}` and `{conditions}`, the 409 codes, 422 problems, `rule` and `rule_edited` all match. The key and city order survive saving, so `sameRule` works on saved rules.
+    - **Project risks:** the backend validates the rule on save and again when reading it. Consent, sending and the rate limit are untouched. No `v-html`.
+    - **Weakened tests:** none. No existing test file was changed, and the shared fixture only gained `rule` and `rule_edited`.
+
+  ◦ Agent "Review audience editing part 3" finished
+  · Ran: cat > "C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad/noop.txt" <<<''; grep -n "ChangeResult" -B2 -A6 web/src/api/campaign.ts | hea…
+  · Edit web/src/components/AudienceEditor.vue
+  · Edit web/src/components/AudienceEditor.vue
+  · Edit web/src/components/AudienceEditor.vue
+  · Edit web/src/components/AudienceEditor.vue
+  · Edit web/src/components/AudienceEditor.vue
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/views/CampaignView.vue
+  · Read C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad/editor.png
+  · Read C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad/saved.png
+
+● The layout looks right. The invalid-save fix also gets rid of the misleading "The campaign could not be checked" from the first screenshot. Next, tests for each finding.
+
+  · Edit web/src/components/AudienceEditor.test.ts
+  · Ran: S="C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad" bash "$S/web.sh"; git diff --stat; sed -n 1,40p STATUS.md; grep -n -i "audience\…
+
+● All 378 tests pass. Last steps: record the one new decision, remove my test copy, and put the final version on port 8080.
+
+  · Ran: S="C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad" cat > "$S/dec.py" <<'EOF' import re p='DECISIONS.md' s=open(p,encoding='utf-8',n…
+  · playwright__browser_close
+
+● The entry landed in the Content section, so I'm moving it next to the part 1 decisions.
+
+  · Ran: git show 5264b97 -- DECISIONS.md | grep -E "^[+@ -]" | cut -c1-170 python - <<'EOF' import subprocess p='DECISIONS.md' s=open(p,encoding='utf-8',newli…
+
+● Part 3 is built: you can now change, add or remove conditions on a draft's page, see the new counts, save and approve. It isn't committed yet.
+
+  **Checks**
+  - All 378 web tests, lint and type check pass, 29 of the tests are new. I didn't rerun the Go tests, because no Go file changed.
+  - I ran the whole flow in the browser on a temporary copy of the app with the mock AI. Your drafts weren't touched, and the copy is removed.
+  - After each saved edit, the counts matched my own SQL. After approval, exactly the 160 expected emails were sent.
+  - Another tab changing the audience or approving during an edit also worked. `/audience` still works.
+  - I fixed the review findings after the browser check, so those fixes are only covered by tests.
+
+  **Code review: 5 findings, all real and fixed, with tests**
+  - After two failed saves, the editor blamed another tab for your own change, and you couldn't save any more.
+  - A finished save took the focus away while you were typing in a text.
+  - If the campaign changed twice during a save, the page wrongly said the audience had changed.
+  - After a refused save, undoing the edit still counted as unsaved.
+  - Tests for switching to another campaign during an edit were missing.
+
+  The text editor has the same weakness as the first finding. It's older code, so I left it alone.
+
+  **Docs**
+  - `docs/PLAN.md` has the changes you approved.
+  - `DECISIONS.md` has one new entry: a draft can't be approved while the audience editor is open, even without changes.
+
+  **Proposed for `STATUS.md`** (not applied)
+  - **Current state:** "The audience of a draft can be changed on its page. This was checked in the browser, and all tests pass. Next: step 9."
+  - **Done:** add "Editing the audience: changing the rule of a draft."
+  - **Next:** remove "Editing the audience", so only step 9 is left.
+  - **Open decisions:** add "Whether to add building an audience by hand and 'Refresh dates'."
+
+  The final version is running at http://127.0.0.1:8080 if you want to try it. Please run `/risk-audit` before delivery.
+
+  Do you want me to commit part 3 and apply these `STATUS.md` changes?
+
+> yes commit part 3 and update STATUS.md
+
+  · Ran: cat > "C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad/status.py" <<'EOF' p='STATUS.md' s=open(p,encoding='utf-8',newline='').read()…
+  · Ran: git add DECISIONS.md STATUS.md docs/PLAN.md web/src && git commit -q -F - <<'EOF' added changing the audience on the page of a draft Co-Authored-By: C…
+      ⎿ web/src/components/RuleEditor.vue | 3 +
+        web/src/segment/draft.ts | 3 +
+        web/src/testing/campaign.ts | 7 +
+        web/src/views/CampaignView.vue | 98 +++++-
+        13 files changed, 814 insertions(+), 19 deletions(-)
+
+● Part 3 is committed as `3ca1c81`, including the `STATUS.md` update. Nothing is pushed.
+
+  The new "Current state" text in `STATUS.md` replaced the old one, which included the step 5 eval results (51 of 51 safety checks, 38 of 42 others). Step 9 could put those in the README.
+
+  Only step 9 is left: the README architecture summary and limitations, and the final checks. Run `/risk-audit` before delivery, ideally before step 9 so that any fixes can still go in. The deadline is tomorrow.

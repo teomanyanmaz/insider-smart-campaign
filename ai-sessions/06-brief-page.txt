@@ -1,0 +1,677 @@
+
+> <ide_selection>The user selected the lines 77 to 77 from
+  d:\user\insider-project\insider-campaign\DECISIONS.md:
+  draft
+
+  This may or may not be related to the current task.</ide_selection>
+
+> Build step 3, part 5 "Brief page" of docs/PLAN.md. The spec is "Step 3
+  details" → "5. Brief page". This is the last part of step 3.
+
+  First check the plan against the existing code, then give me a short plan,
+  any edge cases the plan misses, and your questions. Don't edit files until I
+  approve. After approval: build it, all tests pass, code-reviewer run once,
+  real findings fixed, short summary, then stop. Don't commit, I review and
+  commit each part myself.
+
+  Where things stand
+  - Steps 1 and 2 and step 3 parts 1-4 are done. The backend for this page is
+  finished, so change Go code only if you find a real bug, and tell me first.
+
+  API (internal/httpapi/campaign.go)
+  - POST /api/campaigns {brief}: 201 with the draft, without counts. Can take
+  about 40 seconds at worst, so the browser timeout must be longer.
+  - GET /api/campaigns/{id}: the draft plus "audience" with the counts.
+  - PUT /api/campaigns/{id}/unsupported/{index} {ignored}: the updated draft,
+  without counts. index starts at 0.
+  - A 422 with an "unsupported" list (can be empty) means no usable rule and
+  nothing saved. A 422 without it means an empty or too long brief.
+  - Other errors: 400, 404, 413, 429 with Retry-After, 500, 502 when the AI
+  fails, 503 when the database is too slow. The body is {"error": "..."}.
+  - The backend counts the 500 characters after cleaning the brief
+  (campaign.CleanBrief), as Unicode characters. JavaScript's .length counts
+  emoji differently.
+
+  Frontend to build on
+  - web/src/api/segment.ts shows the style for typed API calls, response checks
+  and error messages.
+  - AudienceView.vue shows loading, error and late-response handling.
+  AudienceCounts.vue shows the counts. Check if it can be reused, because the
+  campaign response has a different shape.
+  - Routes are in web/src/router/index.ts, the menu is in App.vue.
+
+  Decisions already made (reasons in DECISIONS.md)
+  - Drafts can't be edited. "Edit brief" makes a new draft, and the old one
+  stays. I still want your opinion on this, this can change, does draft not
+  being editable make sense? the user can be frustrated never getting the draft
+  they want. compare both options and suggest one.
+  - A double submit would make two drafts, so the button is disabled while
+  waiting.
+  - Not in this part: editing the rule or channels, message content, approval.
+
+  How I want tests
+  - Meaningful, including failure cases, and passing on any computer and in any
+  time zone. Check that they fail when the code is broken.
+  - At the end, do the plan's final check in the browser: the case example on
+  the brief page against the same rule on /audience.
+
+● I'll check the plan and the existing code first.
+
+  Ran 11 shell commands (ctrl+o to expand)
+
+● The plan mostly fits the code. I'm checking one thing before I answer: whether
+  the browser can count characters exactly the way CleanBrief does.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The plan fits the backend, and no Go change is needed. The browser counter can
+  match CleanBrief exactly: I compared which characters each one removes across
+  all of Unicode and found 0 differences.
+
+  Should drafts be editable?
+
+  I'd keep it as it is: changing the brief makes a new draft, but the draft
+  itself becomes editable in step 4. DECISIONS.md only rules out changing the
+  brief, and the plan already lets you edit the rule, channels and content in
+  step 4.
+
+  ┌───────────────┬───────────────────────────────────┬─────────────────────┐
+  │               │     New draft per brief (now)     │  Re-read into the   │
+  │               │                                   │     same draft      │
+  ├───────────────┼───────────────────────────────────┼─────────────────────┤
+  │ Bad second    │ The old draft is still there      │ It overwrites a     │
+  │ reading       │                                   │ good draft          │
+  ├───────────────┼───────────────────────────────────┼─────────────────────┤
+  │ Two tabs      │ No conflict                       │ Needs version       │
+  │               │                                   │ checks and 409s     │
+  ├───────────────┼───────────────────────────────────┼─────────────────────┤
+  │ Later manual  │ Stay on the old draft             │ Lost, or need       │
+  │ edits         │                                   │ merging             │
+  ├───────────────┼───────────────────────────────────┼─────────────────────┤
+  │ Downside      │ Unused drafts, and "Continue      │ More backend work   │
+  │               │ without this" is asked again      │                     │
+  └───────────────┴───────────────────────────────────┴─────────────────────┘
+
+  Re-reading replaces the rule, dates and content anyway, so little of the old
+  draft would survive.
+
+  The real frustration is a brief the AI never understands: nothing is saved, so
+  there is no rule to fix by hand. For step 4, I suggest adding "Build the
+  audience by hand" to that error.
+
+  Plan
+
+  1. API: api/campaign.ts has the three calls, response checks and messages,
+     with a 50 s timeout for creating. The small check helpers move out of
+     segment.ts so both files share them.
+  2. Counter: campaign/brief.ts cleans and counts like the backend, tested with
+     the same cases as brief_test.go.
+  3. /campaigns/new: the form, waiting state, errors and unusable parts. Success
+     opens the draft.
+  4. /campaigns/:id: everything the plan lists. AudienceCounts.vue can be reused
+     by reshaping the response, plus a slot for the "without: …" line.
+  5. Routes, menu link and tests, then break the code on purpose to check that
+     the tests fail.
+  6. Final browser check in a separate Docker project on another port, so your
+     running app isn't touched.
+
+  Edge cases the plan misses
+
+  - Slow count: GET returns no draft at all on a 503. The page will say the
+    draft is saved and offer "Try again", which doesn't create a second one.
+  - Unusable draft (500): retrying never helps, so I'll show the backend's
+    message and a "New campaign" link. The brief text isn't in that response, so
+    the marketer has to retype it.
+  - Two quick "Continue" clicks: answers can arrive in the wrong order, so I'll
+    ignore any with an older version.
+  - "Without: …": "yarın 10'da" or "WhatsApp" never affected the counts. I'll
+    leave out timing, channel and consent items there.
+  - Default channel text: "The brief names no channel" is wrong for a WhatsApp
+    brief. I'll write "Default, because the brief doesn't ask for SMS or email".
+  - Counts change on reload while "Data as of" stays the same, because of new
+    orders and consent changes. I'll add a short note.
+  - Lost connection while creating: the draft may have been saved, so the
+    message won't claim it wasn't. Retrying can leave an unused draft.
+  - Leaving while waiting cancels the request, and usually nothing is saved. The
+    text is read-only while waiting.
+  - "Edit brief" carries the text in the browser history, so it survives a
+    reload and Back returns to the old draft.
+  - Not scheduled anywhere: the 24-hour warning and "Refresh dates" are in the
+    plan's design but in no build step. I suggest step 6.
+
+  Questions
+
+  1. One "Edit brief" button? The plan puts it on every item. I suggest one
+     beside the brief and only "Continue without this" / "Undo" per item. With
+     no usable rule, the form is already open, so no button is needed.
+  2. Start page: should / open /campaigns/new instead of System status? I
+     suggest yes.
+  3. Hints: the backend explanations already contain examples such as "in the
+     last 30 days". Is that enough? I suggest yes, with no separate hint text.
+
+  Do you approve this plan with my three suggestions, including updating
+  docs/PLAN.md to match (one "Edit brief" button, the new start page, and
+  "Refresh dates" in step 6)?
+
+> 1. only one button is enough
+  2. yes
+  3. yes
+     update plan and start the plan md and wait for my approval
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● I updated docs/PLAN.md and haven't written any code yet.
+
+  - "5. Brief page" now has one "Edit brief" button, the new start page, the
+    backend's explanations as hints, and the edge cases from my last message.
+  - Step 6 now includes the 24-hour data warning and "Refresh dates".
+
+  I left "Build the audience by hand" out, because you didn't answer that one.
+  It belongs to step 4, so it can wait until then.
+
+  Do you approve the updated docs/PLAN.md, so I can start building the brief
+  page?
+
+> <ide_opened_file>The user opened the file
+  d:\user\insider-project\insider-campaign\docs\PLAN.md in the IDE. This may or
+  may not be related to the current task.</ide_opened_file>
+
+> approved, start building the brief page but stay withing its scope
+
+● Approved, so I'm building now. First I'm opening the files I'll change.
+
+  Read 5 files, ran 2 shell commands (ctrl+o to expand)
+  ⎿  Loaded ..\.claude\rules\web.md
+  ⎿  Loaded ..\.claude\rules\go.md
+
+● Write(web\src\api\check.ts)
+  ⎿  Wrote 24 lines to web\src\api\check.ts
+      1 // Checks for the shape of API answers, shared by the files in th
+        is folder.
+      2
+      3 export function isObject(value: unknown): value is Record<string,
+         unknown> {
+      4   return typeof value === 'object' && value !== null
+      5 }
+      6
+      7 export function isListOf<T>(value: unknown, check: (item: unknown
+        ) => item is T): value is T[] {
+     … +17 lines (ctrl+o to expand)
+
+● Update(web\src\api\segment.ts)
+  ⎿  Added 1 line, removed 5 lines
+      79        body: JSON.stringify({ conditions }),
+      80        signal: AbortSignal.any([signal, AbortSignal.timeout(PREV
+          IEW_TIMEOUT_MS)]),
+      81      })
+      82 -    // An error page from something in between may not be JSON.
+      83 -    body = await response.json().catch((error: unknown) => {   
+      84 -      if (error instanceof SyntaxError) return undefined       
+      85 -      throw error                                              
+      86 -    })                                                         
+      82 +    body = await readBody(response)                            
+      83    } catch {
+      84      return failed('Could not reach the server. Check that it is
+           running, then try again.')
+      85    }
+
+● Update(web\src\api\segment.ts)
+  ⎿  Removed 11 lines
+      102    return { status: 'failed', message }
+      103  }
+      104 
+      105 -function isObject(value: unknown): value is Record<string, unk
+          -nown> {                                                       
+      106 -  return typeof value === 'object' && value !== null          
+      107 -}                                                             
+      108 -                                                              
+      109 -function isListOf<T>(value: unknown, check: (item: unknown) =>
+          - item is T): value is T[] {                                   
+      110 -  return Array.isArray(value) && value.every(check)           
+      111 -}                                                             
+      112 -                                                              
+      113 -const isString = (value: unknown): value is string => typeof v
+          -alue === 'string'                                             
+      114 -const isCount = (value: unknown): value is number => Number.is
+          -Integer(value)                                                
+      115 -                                                              
+      105  function isOperator(value: unknown): value is Operator {
+      106    return (
+      107      isObject(value) && isString(value.name) && isString(value.
+           label) && kinds.some((kind) => kind === value.kind)
+
+● Update(web\src\api\segment.ts)
+  ⎿  Added 1 line, removed 2 lines
+      140    return (
+      141      isObject(value) &&
+      142      isListOf(value.description, isString) &&
+      143 -    isString(value.as_of) &&                                  
+      144 -    !Number.isNaN(Date.parse(value.as_of)) &&                 
+      143 +    isTime(value.as_of) &&                                    
+      144      isCount(value.total_users) &&
+      145      isCount(value.matched_users) &&
+      146      isObject(value.recipients) &&
+
+● Update(web\src\api\segment.ts)
+  ⎿  Added 1 line
+      1  // Types match internal/httpapi/segment.go, and fields.go and pe
+         riods.go in internal/segment.
+      2 +import { isCount, isListOf, isObject, isString, isTime, readBody
+        + } from './check'                                               
+      3 
+      4  const kinds = ['cities', 'days_ago', 'period', 'number', 'true']
+          as const
+      5 
+
+● Write(web\src\campaign\brief.ts)
+  ⎿  Wrote 12 lines to web\src\campaign\brief.ts
+       1 // Matches CleanBrief in internal/campaign/brief.go, so the coun
+         ter shows what the
+       2 // server will count. The server still decides.
+       3
+       4 export const MAX_BRIEF_LENGTH = 500
+       5
+       6 /** Counts Unicode characters after cleaning. `.length` would co
+         unt an emoji twice. */
+       7 export function countBrief(raw: string): number {
+       8   const visible = raw
+     … +4 lines (ctrl+o to expand)
+
+● Write(web\src\campaign\brief.test.ts)
+  ⎿  Wrote 27 lines to web\src\campaign\brief.test.ts
+       1 import { expect, test } from 'vitest'
+       2 import { countBrief } from './brief'
+       3
+       4 // The same cases as TestCleanBrief in internal/campaign/brief_t
+         est.go. Its
+       5 // "invalid UTF-8" case can't exist in a JavaScript string.
+       6 test.each([
+       7   ['plain', "İzmir'deki kullanıcılara yaz", 28],
+       8   ['outer spaces', ' \n\t yaz \n', 3],
+       9   ['line breaks and tabs stay', 'a\r\nb\rc\td\u2028e', 9],
+     … +18 lines (ctrl+o to expand)
+
+● Write(web\src\api\campaign.ts)
+  ⎿  Wrote 202 lines to web\src\api\campaign.ts
+       1 // Types match internal/httpapi/campaign.go, and draft.go and su
+         ggestion.go in internal/campaign.
+       2 import { isBoolean, isCount, isListOf, isObject, isString, isTim
+         e, readBody } from './check'
+       3
+       4 const channels = ['sms', 'email'] as const
+       5 const sources = ['mock', 'claude'] as const
+       6 const reasons = [
+       7   'unknown_field', 'no_exact_value', 'either_or', 'separate_grou
+         ps', 'channel', 'timing', 'consent', 'not_understood',
+     … +195 lines (ctrl+o to expand)
+
+● Write(web\src\components\UnsupportedPart.vue)
+  ⎿  Wrote 19 lines to web\src\components\UnsupportedPart.vue
+       1 <script setup lang="ts">
+       2 import type { Unsupported } from '../api/campaign'
+       3
+       4 defineProps<{ part: Unsupported }>()
+       5 </script>
+       6
+       7 <template>
+       8   <li>
+       9     <p class="words">“{{ part.text }}”</p>
+      10     <p>{{ part.explanation }}</p>
+     … +9 lines (ctrl+o to expand)
+
+● Write(web\src\views\NewCampaignView.vue)
+  ⎿  Wrote 89 lines to web\src\views\NewCampaignView.vue
+      1 <script setup lang="ts">
+      2 import { computed, nextTick, onUnmounted, ref, useTemplateRef } f
+        rom 'vue'
+      3 import { useRouter } from 'vue-router'
+      4 import { createCampaign, type CreateResult } from '../api/campaig
+        n'
+      5 import { countBrief, MAX_BRIEF_LENGTH } from '../campaign/brief'
+      6 import UnsupportedPart from '../components/UnsupportedPart.vue'
+      7
+      8 const router = useRouter()
+     … +81 lines (ctrl+o to expand)
+
+● Write(web\src\views\CampaignView.vue)
+  ⎿  Wrote 169 lines to web\src\views\CampaignView.vue
+       1 <script setup lang="ts">
+       2 import { computed, onMounted, onUnmounted, ref, useTemplateRef,
+         watch } from 'vue'
+       3 import { useRouter } from 'vue-router'
+       4 import { openCampaign, setIgnored, type OpenedCampaign, type Ope
+         nResult, type Reason } from '../api/campaign'
+       5 import type { PreviewResult } from '../api/segment'
+       6 import AudienceCounts from '../components/AudienceCounts.vue'
+       7 import UnsupportedPart from '../components/UnsupportedPart.vue'
+       8
+     … +161 lines (ctrl+o to expand)
+● Update(web\src\components\AudienceCounts.vue)
+  ⎿  Added 1 line
+      67          <div><dt>SMS recipients</dt><dd>{{ count(audience.recip
+          ients.sms) }}</dd></div>
+      68          <div><dt>Email recipients</dt><dd>{{ count(audience.rec
+          ipients.email) }}</dd></div>
+      69        </dl>
+      70 +      <slot />                                                 
+      71        <p class="note">Recipients are matched users who gave con
+          sent and have a phone number or email address.</p>
+      72        <p class="note">Data as of <time :datetime="audience.as_o
+          f">{{ asOf }}</time> (Turkish time)</p>
+      73      </div>
+
+● Write(web\src\router\index.ts)
+  ⎿  Added 13 lines, removed 10 lines
+       1 -import { createRouter, createWebHistory } from 'vue-router'    
+       1 +import { createRouter, createWebHistory, type RouteRecordRaw } 
+         +from 'vue-router'                                              
+       2  import AudienceView from '../views/AudienceView.vue'
+       3 +import CampaignView from '../views/CampaignView.vue'           
+       4 +import NewCampaignView from '../views/NewCampaignView.vue'     
+       5  import NotFoundView from '../views/NotFoundView.vue'
+       6  import StatusView from '../views/StatusView.vue'
+       7 
+       6 -export const router = createRouter({                           
+       7 -  history: createWebHistory(),                                 
+       8 -  routes: [                                                    
+       9 -    { path: '/', redirect: '/status' },                        
+      10 -    { path: '/audience', component: AudienceView },            
+      11 -    { path: '/status', component: StatusView },                
+      12 -    { path: '/:path(.*)*', component: NotFoundView },          
+      13 -  ],                                                           
+      14 -})                                                             
+       8 +export const routes: RouteRecordRaw[] = [                      
+       9 +  { path: '/', redirect: '/campaigns/new' },                   
+      10 +  { path: '/campaigns/new', component: NewCampaignView },      
+      11 +  { path: '/campaigns/:id(\\d+)', component: CampaignView, prop
+         +s: true },                                                     
+      12 +  { path: '/audience', component: AudienceView },              
+      13 +  { path: '/status', component: StatusView },                  
+      14 +  { path: '/:path(.*)*', component: NotFoundView },            
+      15 +]                                                              
+      16 +                                                               
+      17 +export const router = createRouter({ history: createWebHistory(
+         +), routes })                                                   
+
+● Update(web\src\App.vue)
+  ⎿  Added 1 line
+      2    <header class="topbar">
+      3      <span class="brand">Campaign Composer</span>
+      4      <nav aria-label="Main">
+      5 +      <RouterLink to="/campaigns/new">New campaign</RouterLink> 
+      6        <RouterLink to="/audience">Audience</RouterLink>
+      7        <RouterLink to="/status">System status</RouterLink>
+      8      </nav>
+
+  Read 1 file (ctrl+o to expand)
+
+● Update(web\src\style.css)
+  ⎿  Added 1 line, removed 1 line
+      55    border-radius: 0.375rem;
+      56    cursor: pointer;
+      57  }
+      58 -.button:disabled { color: var(--muted); border-color: var(--lin
+         -e); cursor: not-allowed; }                                     
+      58 +.button:disabled, .button[aria-disabled='true'] { color: var(--
+         +muted); border-color: var(--line); cursor: not-allowed; }      
+      59  .problem { color: var(--danger); }
+      60  .visually-hidden {
+      61    position: absolute;
+
+● Write(web\src\testing\campaign.ts)
+  ⎿  Wrote 75 lines to web\src\testing\campaign.ts
+       1 // Shared by the tests of the campaign pages.
+       2 import { flushPromises, mount, type VueWrapper } from '@vue/test
+         -utils'
+       3 import { vi } from 'vitest'
+       4 import { createRouter, createWebHistory } from 'vue-router'
+       5 import App from '../App.vue'
+       6 import { routes } from '../router'
+       7
+       8 export const exampleBrief = 'İstanbul’da son 30 günde sepetini t
+         erk eden kullanıcılara yaz'
+     … +67 lines (ctrl+o to expand)
+
+● Write(web\src\views\NewCampaignView.test.ts)
+  ⎿  Wrote 137 lines to web\src\views\NewCampaignView.test.ts
+      1 import { enableAutoUnmount, flushPromises, type VueWrapper } from
+         '@vue/test-utils'
+      2 import { afterEach, expect, test, vi } from 'vitest'
+      3 import { button, draft, exampleBrief, item, later, opened, path,
+        reply, stubServer, visit } from '../testing/campaign'
+      4
+      5 enableAutoUnmount(afterEach)
+      6 afterEach(() => {
+      7   vi.unstubAllGlobals()
+      8   vi.restoreAllMocks()
+     … +129 lines (ctrl+o to expand)
+
+● Write(web\src\views\CampaignView.test.ts)
+  ⎿  Wrote 202 lines to web\src\views\CampaignView.test.ts
+      1 import { enableAutoUnmount, flushPromises, type VueWrapper } from
+         '@vue/test-utils'
+      2 import { afterEach, expect, test, vi } from 'vitest'
+      3 import { button, draft, exampleBrief, item, later, opened, path,
+        reply, stubServer, visit } from '../testing/campaign'
+      4
+      5 enableAutoUnmount(afterEach)
+      6 afterEach(() => vi.unstubAllGlobals())
+      7
+      8 const parts = (page: VueWrapper) => page.findAll('[data-test=unsu
+     … +195 lines (~9 KB) (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Update(web\src\views\NewCampaignView.test.ts)
+  ⎿  Added 1 line, removed 1 line
+      75  })
+      76 
+      77  test('shows why no audience was found and lets the marketer cha
+          nge the text', async () => {
+      78 -  const { ignored: _, ...part } = item('Sadık <b>müşteriler</b>
+         -', 'no_exact_value')                                           
+      78 +  const part = { text: 'Sadık <b>müşteriler</b>', reason: 'no_e
+         +xact_value', explanation: 'Explains Sadık.' }                  
+      79    stubServer(() => reply(422, { error: '', unsupported: [part]
+          }))
+      80    const page = await visit('/campaigns/new')
+      81    await send(page)
+
+● Update(web\src\views\NewCampaignView.test.ts)
+  ⎿  Added 1 line, removed 1 line
+      1  import { enableAutoUnmount, flushPromises, type VueWrapper } fro
+         m '@vue/test-utils'
+      2  import { afterEach, expect, test, vi } from 'vitest'
+      3 -import { button, draft, exampleBrief, item, later, opened, path,
+        - reply, stubServer, visit } from '../testing/campaign'          
+      3 +import { button, draft, exampleBrief, later, opened, path, reply
+        +, stubServer, visit } from '../testing/campaign'                
+      4 
+      5  enableAutoUnmount(afterEach)
+      6  afterEach(() => {
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● All green. Now I'll break the code on purpose, one change at a time, to see
+  whether the tests notice, and run them in other time zones. Each change is
+  reverted right after its run.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● All 32 deliberate breaks were caught, every time zone passed, and make test is
+  green. Now I'll run the code review and build the separate browser-check app
+  at the same time.
+
+● code-reviewer(Review brief page)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+  Called playwright, ran 2 shell commands (ctrl+o to expand)
+
+● The counts match. I'll check how it looks and clean up after the check.
+
+  Read 2 files, ran 1 shell command · 1 failed (ctrl+o to expand)
+
+● The page works and looks right, apart from the box drawn around the focused
+  heading on load, which I'll remove. I'm waiting for the code review before I
+  change anything.
+
+› Message from code-reviewer
+  One Low finding, a missing test. I found no bugs in the change. I read the
+  code but did not run the tests.
+
+  ### [Low] No test for a late "Continue without this" answer after another
+  campaign is opened
+  - **Where:**
+  `d:\user\insider-project\insider-campaign\web\src\views\CampaignView.vue:45`
+  (`if (signal.aborted) return` in `choose`)
+  - **Problem:** The code is correct today, but no test covers this guard. The
+  component is reused when only `:id` changes. If the guard were lost, a late
+  PUT answer for campaign 7 would be merged into campaign 8 whenever its version
+  is equal or higher. The page would then show campaign 7's brief, rule and
+  items next to campaign 8's counts. Users can only get there by jumping
+  directly between two drafts in the browser history, so the effect is limited.
+  - **Confirmed by:** In
+  `d:\user\insider-project\insider-campaign\web\src\views\CampaignView.test.ts`,
+  "ignores a late answer for another campaign" (line 193) only delays the GET,
+  which tests the guard in `load`. The out-of-order PUT test (line 79) stays on
+  one campaign.
+  - **Solution:** Add this case:
+  ```ts
+  test('ignores a late choice for another campaign', async () => {
+    const save = later()
+    stubServer((call) => {
+      if (call.startsWith('PUT')) return save.promise
+      return reply(200, call.endsWith('/8') ? opened({ id: 8, brief: 'eight' })
+  : opened({ unsupported: [item('a')] }))
+    })
+    const page = await visit('/campaigns/7')
+    await choose(page, 0)
+    await page.vm.$router.push('/campaigns/8')
+    await flushPromises()
+    save.answer(reply(200, draft({ version: 2, brief: 'seven', unsupported:
+  [item('a', 'unknown_field', true)] })))
+    await flushPromises()
+    expect(page.get('[data-test=brief]').text()).toBe('eight')
+    expect(parts(page)).toHaveLength(0)
+  })
+  ```
+
+  **Checked with no issues:**
+  - **API match:** Paths, methods, JSON fields, reasons and status codes agree
+  with `campaign.go`, `draft.go`, `suggestion.go` and `store\campaigns.go`.
+  - **Timeouts:** Creating a draft can take about 45 seconds on the server if
+  reading the request body is also slow (5 + 5 + 30 + 5). That is under the
+  browser's 50 seconds. Opening a draft can take 8 seconds, under the browser's
+  15.
+  - **Counter:** `countBrief` follows the same rules as `CleanBrief`, and its
+  tests use the same cases except invalid UTF-8.
+  - **Page behaviour:** I checked double submits, version ordering, cancelling
+  on unmount or id change, and keeping the brief in history state across push,
+  reload and Back.
+  - **Rendering:** The brief and AI-copied text are shown as plain text, with no
+  `v-html`.
+  - **Existing code:** `segment.ts` and `AudienceCounts.vue` keep their
+  behaviour for `/audience`.
+  - **Weakened tests:** None. No existing test file was changed.
+  - **Project risks:** Nothing here sends messages, changes consent filtering or
+  touches the rate limit. Drafts are still validated by the backend.
+
+● The finding is valid: the code is correct, but nothing tests that guard. I'm
+  adding the test, removing the heading outline and recording the decisions.
+
+● Update(web\src\views\CampaignView.test.ts)
+  ⎿  Added 16 lines
+      190    expect(sent.map(({ call }) => call)).toEqual(['GET /api/camp
+           aigns/7', 'GET /api/campaigns/7'])
+      191  })
+      192 
+      193 +test('ignores a late choice for another campaign', async () =>
+          + {                                                            
+      194 +  const save = later()                                        
+      195 +  stubServer((call) => {                                      
+      196 +    if (call.startsWith('PUT')) return save.promise           
+      197 +    return reply(200, call.endsWith('/8') ? opened({ id: 8, br
+          +ief: 'eight' }) : opened({ unsupported: [item('a')] }))       
+      198 +  })                                                          
+      199 +  const page = await visit('/campaigns/7')                    
+      200 +  await choose(page, 0)                                       
+      201 +  await page.vm.$router.push('/campaigns/8')                  
+      202 +  await flushPromises()                                       
+      203 +  save.answer(reply(200, draft({ version: 2, brief: 'seven', u
+          +nsupported: [item('a', 'unknown_field', true)] })))           
+      204 +  await flushPromises()                                       
+      205 +  expect(page.get('[data-test=brief]').text()).toBe('eight')  
+      206 +  expect(parts(page)).toHaveLength(0)                         
+      207 +})                                                            
+      208 +                                                              
+      209  test('ignores a late answer for another campaign', async () =>
+            {
+      210    const first = later()
+      211    stubServer((call) => (call.endsWith('/7') ? first.promise :
+           reply(200, opened({ id: 8, brief: 'eight' }))))
+
+● Update(web\src\style.css)
+  ⎿  Added 2 lines
+      33 
+      34  main { max-width: 60rem; margin: 0 auto; padding: 2rem 1.5rem;
+          }
+      35  h1 { margin: 0 0 1rem; font-size: 1.5rem; }
+      36 +/* Headings get the focus only from code, for screen readers. *
+         +/                                                              
+      37 +[tabindex='-1']:focus { outline: none; }                       
+      38 
+      39  label { font-size: 0.875rem; }
+      40  .input {
+
+  Called playwright, ran 2 shell commands (ctrl+o to expand)
+
+● Agent "Review brief page" finished · 58s
+
+● The brief page is done, which completes step 3. make test passes with 100 web
+  tests and all Go tests. No Go code changed, and nothing is committed.
+
+  Browser check: I ran the case example on the brief page and the same rule on
+  /audience. Both show 223 matched users, 145 SMS and 175 email recipients. I
+  also checked a reload, "Continue without this", "Edit brief", Back and a
+  phone-size screen.
+
+  What was built
+  - NewCampaignView.vue (web/src/views/NewCampaignView.vue): the brief form, now
+    also the start page.
+  - CampaignView.vue (web/src/views/CampaignView.vue): the draft, its counts and
+    the parts that can't be used.
+  - campaign.ts (web/src/api/campaign.ts): the API calls. The checks it shares
+    with segment.ts moved to check.ts (web/src/api/check.ts).
+
+  Tests: I broke the code in 33 ways and the test run failed each time. The web
+  tests also pass in four time zones, from Los Angeles to Kiritimati.
+
+  Code review: it found no bugs and one missing test, for a late "Continue
+  without this" answer arriving after another draft is opened. I added it. After
+  the browser check I also removed the box drawn around the page heading, and
+  haven't looked at that in the browser again.
+
+  DECISIONS.md, please check:
+  - Changed: a new draft per brief also protects a good draft from a bad second
+    reading. The rest of the draft becomes editable in step 4.
+  - Added: "Counted without" lists only parts about the audience.
+  - Added: "Edit brief" passes the text through the browser history.
+
+  Your app on port 8080 still runs the old build, so run docker compose up
+  --build to see the page.
+
+  Proposed STATUS.md update:
+  - Current state: "Step 3 done: a brief typed at /campaigns/new becomes a draft
+    with its rule, unsupported parts and live counts. All tests pass. Next:
+    step 4, content."
+  - Add "Step 3: Brief to segment (mock AI)" to Done, and remove it from Next.
+  - Add to Open decisions: "Whether to offer building the audience by hand when
+    a brief gives no usable rule. Decide in step 4."
+
+  Should I apply this STATUS.md update?
+
+> yes, apply the STATUS.md update
+  Ran 1 shell command (ctrl+o to expand)
+
+● I updated STATUS.md as proposed. Step 3 is complete and ready for you to
+  review and commit.

@@ -1,0 +1,969 @@
+> Check STATUS.md and confirm where we are in the project.
+  Read docs/PLAN.md, step 8.
+
+  Goal for the step: I should be able to:
+  -  see general information about failures, metrics and consent lists in the dashboard.
+  - how test fails affects the system.
+  The step is finished when: Errors are handled correctly. requests with unknown host names are rejected.  Words like "who" or "that" are processed  properly. All tests pass.
+  Not in scope: ui polish, full flow test, real claude client
+
+  For now, only plan. Give me:
+  1. a short plan
+  2. edge cases the plan misses
+  3. your questions
+  Don't write code until I say OK.
+
+  · Read STATUS.md
+  · Read docs/PLAN.md
+  · Ran: List tracked files with sizes and recent commits
+  · Ran: Read the audit and the sending code
+  · Ran: Read provider, mock provider, commands and API server
+  · Ran: Read the mock AI word handling and the docs
+  · Ran: Read the dashboard page and list sending tests
+
+● The bigger outputs were cut off, so I'm reading them in full.
+
+  · Read b5f288cf-e1fe-4904-8a7a-2177542c8720/tool-results/bcwcyrvp4.txt
+  · Read b5f288cf-e1fe-4904-8a7a-2177542c8720/tool-results/byl2y2m79.txt
+  · Read b5f288cf-e1fe-4904-8a7a-2177542c8720/tool-results/buwft22ge.txt
+
+● Next, the mock AI's handling of "who" and "that", which the step's finish line depends on.
+
+  · Ran: Read the mock's word lists and leftovers reporting
+  · Ran: Find uses of who and that, and test hosts
+  · Ran: Read existing sending tests
+  · Ran: Read web structure and check Docker
+  · Read b5f288cf-e1fe-4904-8a7a-2177542c8720/tool-results/bk10yfghf.txt
+  · Read b5f288cf-e1fe-4904-8a7a-2177542c8720/tool-results/bddgy6n44.txt
+  · Ran: Read who/that test cases and container states
+
+● The plan leaves room for interpretation in a few places, so I'm checking the case brief. I'm also running a throwaway copy, outside the repo, to see which "who"/"that" phrases really get dropped.
+
+  · Ran: Read the case brief, mock entry point and affected tests
+  · Ran: Run sample briefs through the mock AI in a throwaway container
+      ⎿ ok insider-campaign/internal/llm 0.050s
+        d9551a445beba6a797e9a5bf156fef94f4af21ad73f751866b7ba718a104fef6 -
+        d9551a445beba6a797e9a5bf156fef94f4af21ad73f751866b7ba718a104fef6 *-
+
+● Same code as the repo, but the output needs `-v`.
+
+  · Ran: Run the sample briefs again with visible output
+      ⎿ Bizimle olan müşterilere SMS gönder | [no rule] | [{Bizimle olan not_understood}]
+        --- PASS: TestProbe (0.02s)
+        PASS
+        ok insider-campaign/internal/llm 0.046s
+        10
+
+● ## Where we are
+  STATUS.md is right: steps 1–4, 6 and 7 are done, and step 8 is next. The git history matches it. Your local app is down: the `db` container has stopped, so `api` is unhealthy.
+
+  I read "how test fails affects the system" as "how simulated provider failures affect sending" (question 1).
+
+  ## 1. Plan
+  Four parts, each with tests, a review and a commit:
+
+  - **8a. Audit fixes**
+    - Requests whose host isn't `127.0.0.1` or `localhost` get 403, on every route.
+    - The mock AI reports what follows "who", or "that" after a word for people.
+  - **8b. Faults and retries**
+    - The mock provider gets 5xx errors, 429 periods (both `Retry-After` formats) and accept-then-drop.
+    - Our side gets backoff, 5 attempts, the 15-minute limit and the channel pause.
+  - **8c. Proof and metrics**
+    - Tests for a crash, several workers with faults on, and the lease time.
+    - `/metrics` on the API, read from the database so it also covers the workers.
+  - **8d. Dashboard**
+    - Totals, recent failures with reasons, waiting retries, paused channels, the 60-second graph and the consent list.
+
+  **One addition to PLAN.md:** a `send_attempts` table with one row per finished request. `messages` only keeps the last attempt and no reason, so failures, 429s and an accurate graph can't come from it.
+
+  ## 2. Edge cases the plan misses
+
+  **Who/that** (I ran 26 briefs through the current mock)
+  - "Email all customers **who write to us**" becomes **All users** with no warning. So do "who are with us" and "which have products", so "which" needs the rule too.
+  - "Tell all customers **that we have** new products" is about the message. The planned rule would wrongly block it, so "we", "this" and "they" also need to be harmless after "that".
+  - "Who **just** ordered yesterday" works today and must keep working.
+
+  **Pauses**
+  - The other worker may already hold claimed messages when a pause starts. The last check before sending must look at the pause too. Requests less than 250 ms from their slot can still leave.
+  - Several 429s can arrive together, so a shorter one must never shorten the pause.
+  - A 429 without a valid `Retry-After` has no defined pause. I suggest 5 seconds for the channel.
+  - A huge `Retry-After` would block the channel for all campaigns. I suggest treating more than 24 hours as invalid.
+
+  **Retries**
+  - A crash on attempt 5, or workers being down for 20 minutes, must not lead to another send. Both limits must also be checked before sending.
+  - 429s don't count as attempts, but today's code would then shift the saved first attempt time on every retry, and with it the 15-minute limit.
+  - With short backoff, a one-minute provider outage would mark many messages `failed`.
+
+  **Dashboard**
+  - The example brief is sent in about 3 seconds, too fast to withdraw anyone's consent. The list should show the people who are sent to last.
+  - The rate only counts successes, so during faults it would show 0 while we send 90 requests per second.
+
+  ## 3. Questions
+  1. **Are faults set by environment variables, as planned?** I recommend yes. Dashboard buttons are nicer to demo, but add an extra control API.
+  2. **Should faults be on by default?** I recommend yes, at low rates: 3% 5xx, 1% accept-then-drop and a short 429 period now and then. Reviewers then see retries without any setup.
+  3. **Are waits of about 5 s, 20 s, 1 min and 3 min between the 5 attempts OK?** They survive an outage of about 4 minutes, but a few messages can keep a campaign "Sending" for that long.
+  4. **Who should the consent list show?** I suggest people still waiting, last in the queue first, or all users when nothing is queued. Consent can be withdrawn and given back.
+  5. **May I change these existing tests?**
+     - The host name in up to 10 test requests. You approved seven, and step 7 added more.
+     - `TestOutcome`, because the fixed 5-second retry goes away.
+     - The 429 case in the provider client's `TestResults`, if 429 gets its own result.
+
+  After 8d, please run `/risk-audit`.
+
+  Do you approve this plan, including the `send_attempts` table and updating docs/PLAN.md with it and your answers, so I can start with 8a?
+
+> OK, go with your recommendations and start with 8a
+
+● Starting with the plan update, then 8a.
+
+  · Read internal/httpapi/server.go
+  · Read internal/httpapi/server_test.go
+  · Read internal/llm/mock_phrases.go
+  · Read internal/llm/mock.go
+  · Read internal/llm/mock_text.go
+  · Ran: Show the test requests that need a local host name
+
+● Next I'm checking the last details I need: the word pattern, the Vite proxy (the host check affects it), and the fuzz test's expectations.
+
+  · Ran: Read helper patterns, dev proxy and remaining mock tests
+  · Read internal/llm/mock.go
+  · Read internal/httpapi/stream_test.go
+  · Read internal/httpapi/campaign_test.go
+  · Read internal/httpapi/live_test.go
+  · Read internal/httpapi/segment_test.go
+  · Read internal/llm/mock_test.go
+
+● Now the edits, starting with the approved plan update.
+
+  · Ran: Update the plan document with the approved step 8 decisions
+  · Edit internal/httpapi/server.go
+  · Edit internal/httpapi/server.go
+  · Edit internal/httpapi/server_test.go
+  · Edit internal/httpapi/server_test.go
+  · Edit internal/httpapi/server_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/live_test.go
+  · Edit internal/httpapi/live_test.go
+  · Edit internal/httpapi/segment_test.go
+  · Edit internal/httpapi/segment_test.go
+  · Edit internal/httpapi/segment_test.go
+  · Edit internal/httpapi/stream_test.go
+  · Edit internal/httpapi/stream_test.go
+  · Write internal/llm/mock_clauses.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock_test.go
+
+● `patterns()` may wrap everything in word boundaries, which would break `saysMessage` because it starts at a space. Checking that before I run the tests.
+
+  · Ran: Read how phrase patterns are built
+
+● It does, so I'm switching to a plain pattern and then running the full suite.
+
+  · Edit internal/llm/mock_clauses.go
+  · Ran: Run all tests in Docker
+      ⎿ ok insider-campaign/internal/seed 2.202s
+        ok insider-campaign/internal/segment 1.266s
+        ok insider-campaign/internal/store 16.214s
+        ok insider-campaign/internal/testdb 2.016s
+        ok insider-campaign/migrations 1.532s
+  · Ran: Add the two 8a decisions and list changes
+  · Started subagent code-reviewer: Review step 8a changes
+  · Ran: Check host names and briefs against the built app in a separate project
+
+● The real app behaves as intended, and I've removed the check project. I'm waiting for the reviewer before I summarise.
+
+● The reviewer cleared the host check but found real gaps in the "who/that" part. I'll add its briefs as tests first, to confirm them before fixing.
+
+  · Edit internal/llm/mock_test.go
+  · Edit internal/llm/mock_test.go
+  · Ran: Run only the new test cases to confirm the findings
+      ⎿ got unsupported [{"who we" "not_understood"}]
+        want []
+        FAIL
+        FAIL insider-campaign/internal/llm 0.066s
+        FAIL
+  ◦ Agent "Review step 8a changes" finished
+
+● All confirmed, so I'm fixing them.
+
+  · Write internal/llm/mock_clauses.go
+  · Ran: Locate the channel people pattern
+  · Read internal/llm/mock_phrases.go
+
+● One slip of mine: if the first "that" belongs to the message, the check for the rest of the sentence never runs. I'm fixing that and adding the "email us" pattern.
+
+  · Edit internal/llm/mock_clauses.go
+  · Edit internal/llm/mock_clauses.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_test.go
+  · Ran: Run the brief-reading tests that need no database
+      ⎿ ok insider-campaign/internal/llm 0.759s
+
+● Every case passes, including all the older ones. Now I'll bring the plan wording in line and run the full suite, with the web and Go parts at the same time.
+
+  · Edit docs/PLAN.md
+  · Ran: Run the web and Go test suites at the same time
+
+● **8a is done and all tests pass.** Nothing is committed yet.
+
+  ## What changed
+  - **Host names:** every route, including reads and the page itself, now answers 403 unless the request was sent to `127.0.0.1` or `localhost`. I also checked this on the built app. The code is in [server.go](internal/httpapi/server.go).
+  - **"Who", "that", "which":** "Email all customers who write to us" no longer becomes all users; the phrase is reported instead. "Tell all customers that we have new products" still works. The code is in [mock_clauses.go](internal/llm/mock_clauses.go).
+  - **Existing tests:** only the host name changed, in 10 requests. The expected results are the same.
+  - **Docs:** `docs/PLAN.md` has the approved step 8 details, and `DECISIONS.md` has two new entries, one for each fix.
+
+  ## Review
+  The reviewer found no problems in the host check and five in the "who/that" part. I confirmed all five with tests and fixed them:
+
+  | Finding | Example |
+  |---|---|
+  | Still became all users | "who email us", "that deal with us" |
+  | Dropped after "and" or a comma | "who live in Izmir and write to us" |
+  | "Only" was dropped | "who have only ordered last month" |
+  | "That" was ignored after a condition | "customers in Izmir that write to us" |
+  | Normal briefs were blocked | "that promo codes are live", "who we are" |
+
+  The fourth fix goes slightly beyond the approved "right after a word for people", and the plan now says so. I didn't run a second review after these fixes.
+
+  **Remaining limit:** after an "and" or a comma, the mock only recognises phrases like "write to us" or "keep items". It can still miss other wordings, so the marketer still has to check the rule.
+
+  ## Proposed STATUS.md update
+  - **Current state:** "Step 8 in progress: 8a (audit fixes) is done. Unknown host names are rejected, and the mock AI reports descriptions after 'who' and 'that'. All tests pass."
+  - **Next:** "step 8b, faults and retries."
+
+  May I apply this STATUS.md update and start 8b (provider faults and retries) once you have reviewed and committed 8a?
+
+> yes, update STATUS.md and start 8b
+
+  · Ran: Check commit state and read the tests around sending
+  · Read STATUS.md
+  · Read internal/dispatch/dispatcher.go
+  · Read internal/dispatch/message.go
+  · Read internal/store/queue.go
+  · Read internal/provider/client.go
+  · Read internal/mockprovider/server.go
+  · Read cmd/mockprovider/main.go
+
+● 8a isn't committed yet. The 8b code touches other files, so the two can still be committed separately. Reading the rest of the tests.
+
+  · Read b5f288cf-e1fe-4904-8a7a-2177542c8720/tool-results/bwr3ybtet.txt
+  · Ran: Read progress tests and attempt usages
+  · Ran: Update STATUS.md and plan, add the migration
+  · Write internal/provider/failure.go
+  · Ran: No-op note in the scratchpad
+  · Edit internal/provider/client.go
+  · Edit internal/provider/client.go
+  · Edit internal/provider/client.go
+  · Edit internal/provider/client.go
+  · Edit internal/provider/client.go
+  · Edit internal/provider/client.go
+  · Edit internal/dispatch/message.go
+  · Edit internal/dispatch/message.go
+  · Edit internal/dispatch/dispatcher.go
+  · Edit internal/dispatch/dispatcher.go
+  · Edit internal/dispatch/dispatcher.go
+  · Edit internal/dispatch/dispatcher.go
+  · Edit internal/dispatch/dispatcher.go
+  · Edit internal/store/queue.go
+  · Edit internal/store/queue.go
+  · Edit internal/store/queue.go
+  · Edit internal/store/queue.go
+  · Edit internal/store/queue.go
+  · Edit internal/store/queue.go
+  · Edit internal/store/queue.go
+  · Read internal/store/progress.go
+
+● Now the progress fix, the mock provider's faults and the settings.
+
+  · Edit internal/store/progress.go
+  · Edit internal/store/progress.go
+  · Write internal/mockprovider/faults.go
+  · Edit internal/mockprovider/server.go
+  · Edit internal/mockprovider/server.go
+  · Edit internal/mockprovider/server.go
+  · Edit internal/mockprovider/server.go
+  · Edit internal/mockprovider/server.go
+  · Edit cmd/mockprovider/main.go
+  · Edit cmd/mockprovider/main.go
+  · Edit cmd/mockprovider/main.go
+  · Ran: Add the fault settings to compose and the example settings
+  · Read internal/dispatch/message_test.go
+  · Read internal/dispatch/dispatcher_test.go
+  · Read internal/provider/client_test.go
+
+● Now tests. One tweak first: `Failure.err` gets exported, so other packages can build one.
+
+  · Ran: Export the wrapped error field
+  · Edit internal/provider/client_test.go
+  · Write internal/provider/failure_test.go
+  · Write internal/mockprovider/faults_test.go
+  · Write internal/dispatch/message_test.go
+  · Write internal/store/retries_test.go
+  · Edit internal/dispatch/dispatcher_test.go
+  · Write internal/dispatch/retries_test.go
+
+● The body handling in my pause test is clumsy, so I'm simplifying it before the first run.
+
+  · Edit internal/dispatch/retries_test.go
+  · Edit internal/dispatch/retries_test.go
+  · Edit internal/dispatch/retries_test.go
+  · Ran: Run both test suites at the same time
+
+● All green on the first run. Next, side by side: the reviewer, and a real run of the built app with the default faults on, in a separate project.
+
+  · Ran: Record the 8b decisions
+  · Started subagent code-reviewer: Review step 8b changes
+  · Ran: Send a real campaign with default faults in a separate project
+
+● The real run worked with the default faults on: 1,195 emails were sent and each was delivered exactly once. That took 33 server errors, 9 dropped connections and 46 responses with 429 along the way. No second had more than 93 requests, and an invalid fault setting stops the provider with a clear message.
+
+  I'm waiting for the reviewer before I summarise 8b.
+
+● Only two low findings, and both are valid. I'm adding the three missing tests and stating the inexact time in the comment. A larger fix isn't worth it for a history row that needs a 10-second stall to go wrong.
+
+  · Ran: Look at the ends of the two test files
+  · Edit internal/store/queue.go
+  · Edit internal/store/retries_test.go
+  · Edit internal/store/retries_test.go
+  · Edit internal/dispatch/message_test.go
+  · Ran: Run both test suites at the same time
+  ◦ Agent "Review step 8b changes" finished
+
+● **8b is done: provider faults, retries and channel pauses work, and all tests pass.** 8a and 8b are both still uncommitted.
+
+  ## What changed
+  - **Fake provider:** it now makes faults by default: 3% server errors, 1% delivered but with the connection dropped, and short 429 periods. `.env.example` shows how to change them or turn them off.
+  - **Retries:** at most 5 attempts, waiting about 5 s, 20 s, 1 min and 3 min, and never more than 15 minutes after the first attempt.
+  - **429:** the whole channel pauses for as long as `Retry-After` says, in seconds or as a date. The other channel keeps sending.
+  - **Final status:** a message that may have arrived ends as `unknown`, never as `failed`.
+  - **History:** each finished request is saved in `send_attempts`, which 8c and 8d will use. It has one `result` column instead of the planned result and reason, because the reason already gives the result. `docs/PLAN.md` says so now.
+
+  The main code is in [message.go](internal/dispatch/message.go), [queue.go](internal/store/queue.go) and [faults.go](internal/mockprovider/faults.go).
+
+  ## Real run with the default faults
+  I sent one campaign of 1,195 emails with two workers. It took about 44 seconds:
+
+  | Check | Result |
+  |---|---|
+  | Sent and delivered exactly once | 1,195 of 1,195 |
+  | Faults on the way | 33 server errors, 9 dropped connections, 46 answers with 429 |
+  | Most requests in one second | 93 (limit 100) |
+
+  ## Review
+  There were two low findings:
+  - **Missing tests:** three behaviours had no test, so I added them.
+  - **Request time in the history:** it can be wrong if a worker stalls for 10 seconds or more. Sending isn't affected, so I only noted it in the code.
+
+  In existing tests, I changed only the two you approved, plus one setup line that clears a leftover pause. I also added seven entries to `DECISIONS.md` under "Reliability"; please check that they match what you meant.
+
+  ## Proposed updates
+  - **STATUS.md, current state:** "Step 8 in progress: 8a (audit fixes) and 8b (faults and retries) are done. Failed messages are retried, a 429 pauses its channel, and the fake provider makes faults by default. All tests pass."
+  - **STATUS.md, next:** "step 8c, crash tests and metrics."
+  - **README.md, "In development" note:** replace "Handling faults comes next." with "The fake service fails now and then on purpose, and failed messages are retried."
+
+  May I apply these STATUS.md and README.md updates and start 8c (crash and multi-worker tests, and `/metrics`)?
+
+> hmm now that i look at it, im not sure about the local only stuff, do you think its necessary for a mock project? i think we are overcomplicating it which is a bad thing in itself no? give me other solutions (even removing it is an option) with your suggestion in the end
+
+● You have a point: for a local app with fake users, the risk is low, and the audit rated it low too. It isn't zero, though. **There is no login, so without this check a malicious website could use a trick (DNS rebinding) to read and approve campaigns** while the app is running. The cross-origin check doesn't catch that. From step 5 it could also spend your Claude API credit, limited only by the cap on briefs and texts.
+
+  The check is about 15 lines in [server.go](internal/httpapi/server.go), with no new library or setting. The real costs are elsewhere: 10 existing test requests needed a local address, and in step 9 the browser test can't open the app as `http://api:8080`.
+
+  | Option | Good | Bad |
+  |---|---|---|
+  | **1. Keep it as it is** | Done, tested, clear 403 message | The most code of the realistic options |
+  | **2. Shorter version**: let Go's own router accept only `localhost` and `127.0.0.1` | Same protection in about 3 lines | Unknown hosts get a plain 404 instead of a 403; the test addresses and the step 9 limit stay |
+  | **3. Remove it**, and list the gap in the README | Least code, and the 10 test changes can be undone | The gap stays open, and matters more once an API key is used |
+  | **4. A setting for allowed hosts** | Flexible, solves the step 9 problem | More complexity for something nobody needs |
+  | **5. Login** | Also protects against much more | Far more work, and it's a bonus feature |
+
+  **My suggestion is option 2.** It answers your concern about complexity and keeps the protection. In code it would be roughly:
+
+  ```go
+  hosts := http.NewServeMux()
+  hosts.Handle("localhost/", app)
+  hosts.Handle("127.0.0.1/", app)
+  ```
+
+  I haven't tried it yet, so I would confirm it with the existing host tests, changed to expect 404.
+
+  Option 3 is also a fair choice for this project, as long as the README says so. I would then also update the plan, `DECISIONS.md` and the audit, because all three describe the check, and "unknown host names are rejected" would no longer be a goal of step 8.
+
+  Which one do you want: the shorter version (2), removing it (3), or keeping it as it is (1)?
+
+> the tests should be able to work of course, and its not really a requirement of the case right? check the docs/BRIEF.md to validate please
+
+  · Searched: güvenli|injection|host|login|giriş|auth|CORS|CSRF|saldır|karmaşıklık|gereksiz|ek özellik|R…
+  · Ran: Find everything that mentions the host check
+
+● **You're right: the case doesn't ask for it.** `docs/BRIEF.md` never mentions host names, logins or attacks from other websites. The relevant points are:
+
+  - **Security (line 100):** it should be "considered" in the design. That's a general point, and the concrete security demands are about AI output, prompt injection and consent.
+  - **Complexity (line 102):** it asks for the right solutions "without creating unnecessary complexity".
+  - **Extras (line 108):** features outside the case don't earn a better score by themselves.
+  - **Limitations (line 183):** what you leave out on purpose should be stated clearly in the README.
+
+  **The tests work with any of the options.** They all pass now with the check in place. Without it, the test changes made for it aren't needed at all, and the step 9 browser test can open the app normally.
+
+  **So I'm changing my suggestion to removing it (option 3).** The normal protection against other websites stays, because it is one built-in Go feature and was there before. What remains is a rare attack on a local app with fake users, and a README line covers that openly.
+
+  Removing it would mean:
+  - **Code:** `internal/httpapi` goes back to its last committed version. The host check is the only uncommitted change there, so nothing else is lost.
+  - **`docs/PLAN.md`:** the host check is taken out of step 8.
+  - **`docs/AUDIT.md`:** finding 1 becomes "Accepted, not fixed", with the reason.
+  - **`DECISIONS.md`:** the entry now explains why we left it out.
+  - **README.md:** a new "Limitations" section starts with: "There is no login, and the app is meant to run only on your own computer. A malicious website could reach it with a trick called DNS rebinding while it is running."
+  - **STATUS.md:** the sentence about unknown host names goes, together with the 8b update I proposed earlier.
+
+  Do you want me to remove the host check with these doc changes, apply the STATUS.md and README.md updates I proposed after 8b, and then start 8c?
+
+> yes, remove the host check, update the docs and start 8c
+
+● First I'm confirming that the host check really is the only uncommitted change in `internal/httpapi`.
+
+  · Ran: Review what would be undone and the doc passages to change
+
+● It is the only change, so I'm undoing it and updating the docs. I'm also checking what `/metrics` and the lease test need.
+
+  · Ran: Undo the host check, update the docs, look up what 8c needs
+  · Ran: See which modules the Prometheus client needs, without changing the repo
+
+─── Claude Code summarized the conversation here to free up space ───
+
+● The host check is gone and the docs match. Next is 8c, so I'm reading the code it touches.
+
+  · Ran: Show the server, queue, progress and build files
+  · Ran: Show the dispatcher and its tests
+  · Ran: Show the message, provider and mock provider code
+  · Ran: Show the live routes, failure reasons and test helpers
+  · Ran: Add the planned Prometheus client to go.mod and go.sum
+
+● `/metrics` is asked for in the brief, and the Prometheus client now resolves. Writing the code next.
+
+  · Ran: Show the error helper and nearby tests
+  · Read internal/httpapi/live.go
+  · Read internal/httpapi/server.go
+  · Read internal/httpapi/live_test.go
+  · Read internal/store/queue.go
+  · Read internal/dispatch/dispatcher.go
+  · Write internal/dispatch/metrics.go
+  · Write internal/store/metrics.go
+  · Write internal/store/metrics_test.go
+  · Write internal/httpapi/metrics.go
+  · Write internal/httpapi/metrics_test.go
+  · Edit internal/httpapi/live.go
+  · Edit internal/httpapi/server.go
+  · Edit internal/httpapi/live_test.go
+  · Edit internal/httpapi/live_test.go
+  · Edit internal/store/queue.go
+  · Edit internal/store/queue.go
+  · Edit internal/dispatch/dispatcher.go
+  · Write internal/dispatch/lease_test.go
+  · Edit internal/store/metrics.go
+  · Edit internal/store/metrics_test.go
+  · Edit internal/store/metrics_test.go
+  · Write internal/dispatch/crash_test.go
+  · Ran: Check formatting, then run the web and Go suites in parallel
+  · Edit internal/dispatch/crash_test.go
+  · Ran: Run the web and Go suites in parallel
+
+● The 200 extra requests are rows left in `send_attempts` by the test before, so the fault is in my test query, not the app. The two store failures are mistakes in my test setup as well.
+
+  · Ran: Show the constraints on messages
+  · Ran: Check line endings
+  · Edit internal/store/metrics_test.go
+  · Edit internal/store/metrics_test.go
+  · Edit internal/dispatch/crash_test.go
+  · Ran: Run the web and Go suites in parallel
+
+● All tests pass. Passing doesn't show that the new tests catch anything, so I'm breaking the code on purpose in throwaway copies. The code review runs at the same time.
+
+  · Started subagent code-reviewer: Review step 8c changes
+  · Ran: Break the code in throwaway containers and check that the new tests fail, then repeat them unchanged
+      ⎿ FAIL
+        FAIL insider-campaign/internal/dispatch 19.834s
+        FAIL
+        == unchanged
+        ok insider-campaign/internal/dispatch 57.311s
+  · Edit internal/dispatch/crash_test.go
+  · Edit internal/dispatch/crash_test.go
+  · Ran: Show the compose file and the running containers
+
+● Next I'm checking the real app in its own compose project. I'll kill one worker in the middle of a send and read `/metrics` during and after it.
+
+  · Ran: Look up how the full flow calls the API
+  · Ran: Start the app in a separate project and read the metrics while nothing is sent
+
+◆ Report from subagent:
+  ### [Medium] TestFaultsNeverRepeatOrLoseAMessage can run out of its 20 seconds by chance
+    - **Where:** `d:\user\insider-project\insider-campaign\internal\dispatch\crash_test.go:218-224`, with the fixed 20 s in `dispatcher_test.go:82`
+    - **Problem:** `Limit: 0.01` is rolled on every request, so the number of pauses is random, and each pause costs over 2 s even though `LimitFor` is 1 s.
+      - About 44% of attempts are retried (0.3 + 0.7 × 0.2). That gives about 1.76 attempts per message, so about 263 requests per channel and 2.6 pauses on average.
+      - The first 429 of a period normally carries a date rounded up to a whole second. The client subtracts the `Date` header, which is rounded down, and gets 2 s. Requests already on their way can extend that, and idle workers only look every 500 ms.
+      - Without pauses a channel needs about 3.5-4 s, so 7 or 8 pauses exceed 20 s. The chance is roughly 1-4% per run over both channels, even on an idle machine.
+    - **Confirmed by:** `limitPeriod.refuses` (`internal/mockprovider/faults.go:68-83`), `retryAfter` (`internal/provider/failure.go:41-57`), `idleTime` in `dispatcher.go`, `eventually`.
+    - **Solution:** Give this test a longer deadline, such as 60 s through an `eventuallyWithin(t, d, ...)` helper. It still finishes early in normal runs. A shorter `LimitFor` doesn't help much, because `Retry-After` has whole seconds.
+
+    ### [Medium] TestKilledWorker fails if the kill lands between "request counted" and "delivery saved"
+    - **Where:** `d:\user\insider-project\insider-campaign\internal\dispatch\crash_test.go:54-65` (cause), `:198` and `:201-208` (failing checks)
+    - **Problem:** `watch` counts a request, then calls the service with `r`, whose context ends when the client disconnects.
+      1. The worker is killed just after its request was counted. The server sees the closed connection and cancels `r.Context()`.
+      2. `delay.wait` or `SaveDelivery(r.Context(), ...)` stops, so there may be no row in `deliveries`.
+      3. The test treats the message as never arrived (`want = 1`, not in `unanswered`), but it is correctly sent again after the lease.
+      4. Both checks fail: `sms+unanswered+1` requests, and 2 arrivals instead of 1.
+
+      The window is short, but a request arrives about every 11 ms, and `-race` with packages running in parallel makes the window longer. The existing `io.ReadAll` check only covers a half-sent body.
+    - **Confirmed by:** `handleMessage` (`internal/mockprovider/server.go:82-93`), `SaveDelivery` (`internal/store/deliveries.go:13`). `net/http` cancels the request context on disconnect once the body has been read.
+    - **Solution:** Make a counted request always deliver in the `hold` branch, which only this test uses:
+      ```go
+      service.ServeHTTP(answer, r.WithContext(context.WithoutCancel(r.Context())))
+      ```
+
+    ### [Low] TestPauseCanBeLongerThanTheLease has little room on a loaded machine
+    - **Where:** `d:\user\insider-project\insider-campaign\internal\dispatch\crash_test.go:311`
+    - **Problem:** Messages already checked, up to 250 ms before their slot, may still leave after the 429. That is about 22 at 90/s, plus one for every 11 ms until the pause is saved. The test allows 30. If the first `Start` and `Finish` together take more than about 85-95 ms, it reports "only 29 messages waited" although the code is right. The test database is on tmpfs, so this needs CPU load, not a slow disk.
+    - **Confirmed by:** `startEarly`, `spacing` and `send` in `dispatcher.go`, and the pause check in `Start` (`internal/store/queue.go:113`).
+    - **Solution:** Use `waited < 25`, which allows about 140 ms. Don't go much lower: this check also catches a missing pause check in `Start`. Without that check, about 40 claimed messages (2 workers × `Parallel`) would leave and only about 21 would wait. This loosens a new test, so the user should approve it.
+
+    ### [Low] The worker process has no time limit of its own
+    - **Where:** `d:\user\insider-project\insider-campaign\internal\dispatch\crash_test.go:131` and `:141-150`
+    - **Problem:** There is no leak in a normal run: `Kill` and `Wait` are both called. If `eventually` fails, `exec.CommandContext` still kills the worker when the test context ends, but nothing waits for it. If the parent dies first (the `go test` timeout panic, or a kill), nothing stops the worker. It was started without `-test.timeout`, so it keeps polling the database. In `make test` the container ends it; in a local run with `TEST_DATABASE_URL` it stays.
+    - **Confirmed by:** `TestWorkerProcess` runs on `t.Context()`, which has no deadline, and the arguments contain only `-test.run`.
+    - **Solution:** In `TestWorkerProcess`, run with `context.WithTimeout(t.Context(), time.Minute)`. In `TestKilledWorker`, add a `t.Cleanup` after `Start` that kills and waits, ignoring errors.
+
+    ## Your questions
+    - **Is the metrics SQL right?** Yes.
+      - A crashed worker's message counts as waiting once its lease has expired, and one being sent doesn't.
+      - A released message gets its old `first_attempt_at` back, so it isn't counted as tried.
+      - Expired and NULL pauses give 0.
+      - The three queries are separate snapshots, so totals can differ by a few during sending. That is harmless.
+      - `TestMetricsNameEverything` compares the status and result names with the database constraints.
+    - **Is the lease test's worst case the real one?** Yes.
+      - `Start` compares the lease with the database's `now()`, which is never earlier than the call the test measures from.
+      - After the check, the most that can follow is `startEarly + maxLate` (300 ms, or the slot is given up), `provider.Timeout` (5 s) and `QueueTimeout` (2 s). That is 7.3 s against 10 s.
+      - The test uses the real constants, and the store and client use the same ones. If the slot is given up, it fails with "nothing was sent" instead of passing.
+    - **Can the new tests pass although the code is wrong?** I found no such case. The crash test requires at least one delivered but unsaved message, and checks that repeats use the same key and come after the lease ends.
+
+    ## Also checked, no findings
+    - `/metrics`: GET and HEAD, 405, 503 and 500 without internal details, metric types and labels.
+    - `go.mod` and `go.sum` contain only `client_golang` and what it needs.
+    - `queueTimeout` is replaced everywhere.
+    - No tests were removed or loosened in the 8c files.
+    - Project risks: 8c doesn't change the sending, consent or rate limit logic.
+
+  ◦ Agent "Review step 8c changes" finished
+  · Edit internal/dispatch/crash_test.go
+  · Edit internal/dispatch/crash_test.go
+  · Edit internal/dispatch/crash_test.go
+  · Edit internal/dispatch/crash_test.go
+  · Edit internal/dispatch/crash_test.go
+  · Read internal/dispatch/dispatcher_test.go
+  · Ran: Send a campaign in the check project, kill one worker during it, and compare metrics with the deliveries (failed)
+      ⎿ Exit code 1
+        Traceback (most recent call last):
+        File "C:\Users\user\AppData\Local\Temp\claude\s\981751672453\scratchpad\crash.py", line 15, in <module>
+  · Edit internal/dispatch/dispatcher_test.go
+  · Ran: See why the brief was refused
+
+● The refusal was correct: my test brief had words the mock AI doesn't know. I'm rerunning the check with a brief it understands.
+
+  · Ran: Send a campaign, kill one worker during it, and compare metrics with the deliveries
+  · Ran: Kill a worker while it is sending, and run all tests at the same time
+  · Ran: Remove the check project, recheck the adjusted tests against broken code, and record the decisions
+      ⎿ - Whether to add login or other bonuses, after the core works.
+
+        ## Known issues
+        - README.md has setup steps. It still needs an architecture summary and limitations before delivery.
+        38:Go to **http://127.0.0.1:8080** in your browser. The **New campaign** page opens. To check the setup, open **System status** in the menu: the API and Databas…
+
+● **8c is done, and the host check is removed.** All tests pass: 302 web tests and every Go package. 8a to 8c are still uncommitted.
+
+  **Host check:** the code in `internal/httpapi` is back to how it was. I updated the plan, audit, decisions, status and README. The README now has a "Limitations" section with the DNS rebinding gap.
+
+  **Metrics:** `http://127.0.0.1:8080/metrics` shows, per channel:
+  - messages by status
+  - requests by result
+  - messages waiting for a retry
+  - how much longer a pause lasts
+
+  It uses the Prometheus library from the plan, which is a new dependency.
+
+  **New tests:**
+  - A worker process is killed while sending, and another one takes over.
+  - Three workers send with many faults: nothing is lost or sent twice, and no channel goes over 100 requests per second.
+  - A pause can be longer than the lease.
+  - The lease is long enough for the slowest possible request.
+
+  I broke the code on purpose for each of these, and the matching test failed every time.
+
+  **In the real app:** I sent two campaigns to 3,964 people each and killed a worker during both.
+  - In the second one, the kill cut off 20 requests.
+  - Everyone still got each campaign once, with at most 91 requests in one second.
+
+  **Code review:** it found nothing in the app code and four weak spots in my new tests, all fixed:
+  - The fault test could run out of time by chance.
+  - The crash test could fail if the kill hit at an unlucky moment.
+  - One limit in the pause test was too tight for a slow computer.
+  - The worker process started by the crash test had no time limit of its own.
+
+  **Added to [DECISIONS.md](DECISIONS.md):** why metrics are read from the database, why we use the Prometheus library, and why the crash test kills a real process.
+
+  **Proposed text:**
+  - **STATUS.md**, current state: "Step 8 in progress: 8a (audit fixes), 8b (faults and retries) and 8c (crash tests and metrics) are done. `/metrics` shows messages, requests, retries and pauses. All tests pass." Next: "step 8d, the dashboard."
+  - **README.md**, after the System status sentence: "Numbers about the sending are at **http://127.0.0.1:8080/metrics**, in the Prometheus format."
+
+  Do you want me to apply these STATUS.md and README.md changes and start 8d, the dashboard with failures, retries, paused channels, the graph and the consent list?
+
+> yes, update the docs and start 8d
+
+  · Ran: Apply the approved doc texts and look up the dashboard design
+  · Ran: Show the current dashboard page and its API code
+  · Skill dataviz
+  · Ran: Show the dashboard tests, styles and the message list
+  · Ran: Show the stream tests, message list, masking and the tables
+
+● Before I build 8d: the dashboard stream gets new fields, and a few existing tests compare its exact content. Your rule is to ask before I change tests, so I'm asking now.
+
+● Question to the user: 8d adds failures, retries, pauses, totals and the 60-second graph to the live dashboard stream, and a consent list to the page. Some existing tests expect the exact old stream, so they have to learn the new fields. May I extend them? Nothing they check today would be removed or loosened.
+  - Yes, extend them (Recommended): Go: the expected stream content in TestDashboardStream and TestIdleDashboard gets the new fields. Web: the example data in DashboardView.test.ts gets the new fields, and the shared fake server also answers the consent list. The checks themselves stay the same.
+  - No, use a second stream: The new numbers come from a separate live stream, and the consent list goes on its own page. No existing test changes, but each open dashboard then uses 2 of the browser's roughly 6 connections, and there is more code.
+
+  ⎿ Your questions have been answered: "8d adds failures, retries, pauses, totals and the 60-second graph to the live dashboard stream, and a consent list to the page. Some existing tests expect the exact old stream, so they have to learn the new fields. May I extend them? Nothing they check today would be removed or loosened."="Yes, extend them (Recommended)". You can now continue with these answers in mind.
+
+  · Ran: Read the chart rules and check two colour pairs (failed)
+      ⎿ [Tool call skipped: the turn paused before this call ran. Nothing refused it and it had no effects; re-run it if still needed.]
+  · Ran: Read the chart rules and check two colour pairs
+  · Ran: Show the helpers that the consent list can use
+
+● You approved the test changes, and the colours pass the check. Backend first.
+
+  · Ran: Show the last helpers I need
+  · Read internal/dispatch/progress.go
+  · Read internal/store/progress.go
+  · Read internal/httpapi/live.go
+  · Read internal/httpapi/campaign.go
+  · Read cmd/api/main.go
+  · Read internal/store/progress_test.go
+  · Edit internal/dispatch/progress.go
+  · Write internal/store/activity.go
+  · Edit internal/store/progress.go
+  · Write internal/store/activity_test.go
+  · Write internal/store/people.go
+  · Write internal/store/people_test.go
+  · Write internal/httpapi/people.go
+  · Write internal/httpapi/people_test.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit cmd/api/main.go
+  · Edit internal/httpapi/server.go
+  · Edit internal/httpapi/live.go
+  · Edit internal/httpapi/live.go
+  · Edit internal/httpapi/live.go
+  · Read internal/httpapi/live_test.go
+  · Edit internal/httpapi/live_test.go
+  · Edit internal/httpapi/live_test.go
+  · Edit internal/httpapi/live_test.go
+  · Ran: Check format and lint, then run the new and changed Go tests
+      ⎿ Sending: []dispatch.CampaignProgress{{CampaignID: 7, Progress: dispatch.Progress{SMS: dispatch.Counts{Queued: 2}}}},
+        LastApprovedAt: &approved,
+        ok insider-campaign/internal/store 0.665s
+        ok insider-campaign/internal/httpapi 0.049s
+        ok insider-campaign/internal/dispatch 0.507s
+
+● Backend tests pass. Now the web side.
+
+  · Ran: Find uses of the shared fake server
+  · Edit internal/httpapi/live_test.go
+  · Read web/src/api/dashboard.ts
+  · Read web/src/views/DashboardView.vue
+  · Read web/src/campaign/format.ts
+  · Read web/src/testing/campaign.ts
+  · Read web/src/views/DashboardView.test.ts
+  · Read web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/dashboard.ts
+  · Edit web/src/api/dashboard.ts
+  · Edit web/src/api/dashboard.ts
+  · Edit web/src/api/dashboard.ts
+  · Write web/src/api/people.ts
+  · Edit web/src/campaign/format.ts
+  · Edit web/src/campaign/format.ts
+  · Write web/src/components/RequestGraph.vue
+  · Write web/src/components/SendRate.vue
+  · Write web/src/components/SendingTotals.vue
+  · Write web/src/components/RecentFailures.vue
+  · Write web/src/components/ConsentList.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Ran: Check one line for a missing space
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/RecentFailures.vue
+  · Edit web/src/components/RecentFailures.vue
+  · Edit web/src/testing/campaign.ts
+  · Edit web/src/testing/campaign.ts
+  · Edit web/src/testing/campaign.ts
+  · Edit web/src/views/DashboardView.test.ts
+  · Edit web/src/views/DashboardView.test.ts
+  · Edit web/src/views/DashboardView.test.ts
+  · Write web/src/components/SendRate.test.ts
+  · Write web/src/components/ConsentList.test.ts
+  · Edit web/src/api/campaign.ts
+  · Ran: Indent the new wrapper and run the web lint, type check and tests
+  · Edit web/src/testing/campaign.ts
+  · Ran: Run web lint, type check and tests, and show all problems at once
+      ⎿ Start at 13:15:35
+        Duration 7.04s (environment 42%, tests 34%, transform 18%, import 6%)
+        Environment jsdom was created 15 times · 26.46s total, 42% of tracked time
+        create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)
+        learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+● Tests pass, and one type error is left. I'm fixing it, then running all suites while the real app starts in its own project.
+
+  · Edit web/src/api/dashboard.ts
+  · Ran: Run all suites and start the app in a separate project at the same time
+
+● All suites pass. The review of 8d starts now, and meanwhile I'm checking the real dashboard in a browser while a campaign is being sent.
+
+  · Started subagent code-reviewer: Review step 8d changes
+  · Ran: Prepare a script that approves a campaign in the check project
+  · playwright__browser_resize
+  · playwright__browser_navigate http://127.0.0.1:8099/campaigns
+  · Ran: Approve a campaign for SMS and email (failed)
+      ⎿ Exit code 1
+        ['sms', 'email'] {'sms': 3397, 'email': 3964} []
+        approved
+  · playwright__browser_run_code_unsafe
+  · playwright__browser_take_screenshot
+
+● It works in the real app: pauses, retries, failures and a withdrawn consent all show up. One flaw: the pause label pushes the graph down whenever it appears, so I'm moving it next to the number.
+
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/SendRate.vue
+  · Ran: Wait for the end of the campaign and check who got a message
+  · Ran: Add the 8d routes to the plan and the new decisions
+
+◆ Report from subagent:
+  ### [High] The consent list keeps saying "Message in the queue" after the message was sent
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\components\ConsentList.vue:87-96` and `:119`
+    - **Problem:**
+      - `person.sms.waiting` and `person.email.waiting` are a snapshot from the last load. The badge and the text "People whose message is still in the queue ... Without consent they don't get it" are only hidden when `sending === false`, which means the whole queue is empty for all campaigns and both channels.
+      - With the default faults (3% errors, 1% drops), some messages wait about 5 s, 20 s, 1 min or 3 min for a retry, so `sending` stays true long after most messages have gone out.
+    - **Scenario:**
+      1. The user opens the dashboard during a campaign, and the list shows the last 10 people.
+      2. A few seconds later those 10 messages are delivered, but some others wait for a retry.
+      3. All 10 still show "Message in the queue". The user withdraws a consent, expecting that message to be skipped, but it has already arrived.
+      4. The people who really are still waiting are not in the list until "Refresh" is clicked.
+      - The same happens when one channel finishes or is paused and the other continues.
+    - **Confirmed by:**
+      - The watcher only reloads on false -> true.
+      - `Overview.Sending` (`internal\store\progress.go:119-136`) contains every campaign with any queued message, including retries.
+      - Retry waits are listed in `DECISIONS.md`, "Reliability".
+      - No test covers "still sending, but this person's message is gone".
+    - **Solution:** Either
+      - reload the waiting list every few seconds while `waiting && sending`, using the existing "not in use" guard; or
+      - present it as a snapshot, for example "Was in the queue at 13:05:09. Refresh to see who still is."
+      - Passing `overview.channels[channel].messages.queued > 0` per channel fixes only the finished-channel case, not the retry case.
+      - Add a test where `sending` stays true and the person is no longer waiting.
+
+    ### [Medium] Keyboard focus is lost when "Show more people" fails
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\components\ConsentList.vue:38-42`, `:66-68`, `:135-140`
+    - **Problem:** `more()` leaves the focus on "Show more people". If the request fails, `problem` is set and the `v-if` chain replaces that button with the "Try again" block, so the focus falls back to `<body>`. The list then also counts as "not in use", so the watcher at line 88 may replace all loaded pages when sending starts.
+    - **Scenario:** A keyboard user presses "Show more people" while the API returns 503. The focus jumps to the top of the page.
+    - **Confirmed by:** The failure branch of `load` never moves the focus. `DashboardView.vue:55-63` handles this same case on purpose ("It replaces 'Show more'").
+    - **Solution:** As in `DashboardView`, check before setting `problem` whether "Show more people" has the focus. If it does, focus "Try again" after `nextTick()`. Test it by failing the second page and checking `document.activeElement`.
+
+    ### [Low] "Try again" after a failed later page is not tested
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\components\ConsentList.test.ts:137-144`
+    - **Problem:** Only a failed first load is tested, where `failedPlace` is `null` anyway. If line 40 (`failedPlace.value = after`) were deleted, all tests would still pass, but "Try again" on page 3 would throw the user back to the start.
+    - **Confirmed by:** No other test makes a load fail.
+    - **Solution:** Fail `?after=2`, click "Try again", then expect a second `?after=2` call and the earlier people still listed. This can share a test with the focus finding.
+
+    ### [Low] "No request has failed so far." can be untrue
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\components\RecentFailures.vue:13`
+    - **Problem:** Leaving 429s out of the list is intended, but the empty text denies them. If the only failures so far are 429s, the graph above counts them as failed and Totals shows "Too many requests 12", while this card says nothing has failed.
+    - **Confirmed by:** `internal\store\activity.go:30` counts `result <> 'accepted'` as failed. `activity.go:58` excludes `limited` from the list.
+    - **Solution:** Use a text such as "No failures so far, apart from requests over the provider's limit." Update the matching new assertion in `DashboardView.test.ts`.
+
+    ### [Low] The stream scans two whole tables every second, per visible dashboard
+    - **Where:** `d:\user\insider-project\insider-campaign\internal\store\activity.go:18` and `:55-59`, `d:\user\insider-project\insider-campaign\internal\store\metrics.go:27-30` and `:51`
+    - **Problem:**
+      - `Overview` now calls `Metrics`, which groups all of `messages` (rows include the full text) and all of `send_attempts`. No index covers either query.
+      - `failures` has no matching index. With fewer than 8 matching rows, for example with faults turned off, it must check every row of `send_attempts`.
+      - `DECISIONS.md` accepts this cost "per request" for `/metrics`. It now applies every second for each visible tab, on the database the workers use for send slots.
+    - **Scenario:** It should not matter at demo size. After many broad campaigns (up to about 10,000 messages each) every tick gets slower, and past the 5 s `campaignTimeout` the stream ends. I did not measure this.
+    - **Confirmed by:** The indexes in migrations 00005 and 00007-00009.
+    - **Solution:** A cheap fix for the failures query is a partial index:
+      ```sql
+      CREATE INDEX send_attempts_failures ON send_attempts (started_at DESC, id DESC)
+      WHERE result NOT IN ('accepted', 'limited');
+      ```
+      For the totals, either read them less often than the rest or add the per-second cost to the `DECISIONS.md` entry.
+
+    ### [Low] The graph test does not catch an off-by-one in the seconds
+    - **Where:** `d:\user\insider-project\insider-campaign\internal\store\activity_test.go:35`
+    - **Problem:** The test accepts 10 to 13 seconds for data that is 10 seconds old. If `activity.go:44` used `GraphSeconds-ago`, the data would appear at 11 and the test would pass. In production, a request exactly 61 seconds old would then give index -1 and panic in the stream handler. The current code is correct: 2..61 maps to 59..0.
+    - **Confirmed by:** Working the index through for the test's rows (10, 40 and 90 seconds). None is near the 61-second edge.
+    - **Solution:** Move the calculation into a small pure function and test 2 -> 59 and 61 -> 0. That avoids the moving clock.
+
+    ## Checked, no problem found
+    - **Consent mid-campaign:** `Start` (`internal\store\queue.go:88-114`) joins the current `users` row before every request, including retries and after a crash. A withdrawal counts up to the accepted 250 ms, and an uncertain earlier send ends as `unknown`.
+    - **SQL:** all values are parameters. The window bounds, paging and `ErrNoPerson` are correct.
+    - **Go/TypeScript:** paths, methods, field names, nulls and enum values match in `live.go`/`dashboard.ts` and `people.go`/`people.ts`. A missing or null `allowed` gives 400.
+    - **Races in `ConsentList.vue`:** older answers are dropped, saving and loading block each other, and requests are aborted on unmount.
+    - **Personal data:** addresses are masked in both new responses. `/api/people` returns full names, and the plan only asks for masked addresses.
+    - **Weakened tests:** none. The stream tests and shared fixtures were only extended, and the moved `overview` fixture keeps the same `last_approved_at`.
+
+  ◦ Agent "Review step 8d changes" finished
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/ConsentList.test.ts
+  · Edit web/src/components/ConsentList.test.ts
+  · Edit web/src/components/RecentFailures.vue
+  · Edit web/src/views/DashboardView.test.ts
+  · Edit internal/store/activity.go
+  · Edit internal/store/activity.go
+  · Edit internal/store/activity_test.go
+  · Ran: Measure the counting queries, then run all suites while the app is rebuilt
+
+● All suites pass, and counting takes under 7 ms with 7,361 messages, which matches the decision I recorded. One last look at the rebuilt page with a new campaign, at desktop and phone width.
+
+  · Ran: Approve another campaign in the check project
+  · playwright__browser_run_code_unsafe
+  · Read .playwright-mcp/s8d-wide.png
+  · Read .playwright-mcp/s8d-phone.png
+  · playwright__browser_close
+  · Ran: Remove the check project and my screenshots, and show the status text
+
+● **8d is done, so all of step 8 is built.** All tests pass: 327 web tests and every Go package. 8a to 8d are still uncommitted.
+
+  **New on the dashboard:**
+  - **Send rate:** a graph per channel for the last 60 seconds, with failed requests in red. A label shows when the provider pauses a channel.
+  - **Totals:** messages by status, including those waiting for a retry, and requests by result.
+  - **Recent failures:** the last 8 with their reason and what became of the message.
+  - **Consent:** people whose message is still queued, or all users when nothing is queued. You can withdraw consent and give it back.
+
+  **In the real app:** I sent a campaign with 7,361 messages and withdrew one person's email consent while it was running. That person got the SMS but not the email, and everyone else got everything. The page also fits a phone screen.
+
+  **Code review:** six points, five fixed:
+  - The consent list could say "in the queue" after a message was sent. It now shows the time it was loaded, and you click "Refresh" for the current state.
+  - Keyboard focus was lost when "Show more people" failed.
+  - The text for "no failures" ignored requests refused with a 429.
+  - Two tests were too weak.
+  - Not changed: the dashboard counts all messages again every second. That took under 7 ms in total here.
+
+  **Existing tests:** I only added the new fields, as you allowed.
+
+  **Docs:** [docs/PLAN.md](docs/PLAN.md) has the new routes. [DECISIONS.md](DECISIONS.md) says why "Recent failures" leaves out 429s, why the graph uses whole clock seconds, and why everything is counted every second.
+
+  **Next for you:**
+  - Your own app was started before 8d was finished. Run `docker compose up --build` to see the new dashboard.
+  - Run `/risk-audit` now that step 8 is complete.
+
+  **Proposed text:**
+  - **STATUS.md**, current state: "Step 8 is done. Failed messages are retried, a 429 pauses its channel, and the dashboard shows failures, retries, pauses, totals and a consent list. `/metrics` has the same numbers. All tests pass." Next: "`/risk-audit`, then step 5, Claude and evals." Step 8 moves from "Next" to "Done".
+  - **README.md**, at the end of the "In development" note: "The dashboard shows this, and you can withdraw a person's consent there while a campaign is being sent."
+
+  Do you want me to apply these STATUS.md and README.md changes?
+
+> yes, update the docs
+
+  · Ran: Apply the approved status and README texts
+
+● [STATUS.md](STATUS.md) and [README.md](README.md) are updated with the texts you approved. I only changed docs, so I didn't run the tests again.
+
+  All of step 8 (8a to 8d) is still uncommitted.
+
+  **Next steps:**
+  1. Commit step 8. You planned one commit per part, but some files, such as `queue.go`, `live.go` and the docs, contain changes from several parts. One commit for the whole step is the simplest way.
+  2. Run `/risk-audit`.
+  3. Start step 5, Claude and evals. I'll give you a short plan first.
+
+> commit the step
+
+  · Ran: Review what would be committed and look for secrets
+
+● There are no secrets in the changes, and all the files belong to step 8. I'm committing on a new branch, named like your earlier step branches.
+
+  · Ran: Commit step 8 on its own branch
+      ⎿ 63 files changed, 3743 insertions(+), 118 deletions(-)
+        master
+        step-4-content
+        step-6-approval
+        * step-8-reliability
+
+● Step 8 is committed as `fa4f14b` on a new branch, `step-8-reliability` (63 files). Nothing is left uncommitted, and I haven't pushed anything.
+
+  I used a branch instead of committing straight to `master`, like your `step-4-content` and `step-6-approval` branches. To bring it into `master`:
+
+  ```
+  git switch master
+  git merge step-8-reliability
+  ```
+
+  Next, run `/risk-audit`. After that I'll give you a short plan for step 5, Claude and evals.
+
+> okay i want you to add to risk audit about the complexity line on the docs/BRIEF.md so it checks if something is overcomplicated for a mock small project. it does this not belong there?
+
+  · Ran: Show the risk audit files and the complexity line in the brief
+  · Ran: Show the risk audit instructions
+  · Ran: Add the complexity check to the risk audit
+
+● One line contradicts the rest: it treats everything in the plan as needed. Fixing that.
+
+  · Ran: Fix the contradicting line
+
+● Yes, it belongs there. `/risk-audit` is the only check that reads the whole codebase and compares it with the brief. The `code-reviewer` only sees one change at a time, so it can't notice complexity that builds up over several steps.
+
+  I made it a separate section in [SKILL.md](.claude/skills/risk-audit/SKILL.md) instead of risk 17. Risks get a verdict like "Protected" or "Gap", but complexity is a judgement.
+
+  **What it does now:**
+  - **Looks for unnecessary complexity:** features nobody asked for, protection against things that can't happen here, extra layers or dependencies, duplicates, and tests that are too complicated.
+  - **Leaves required parts alone:** retries, the shared rate limit, idempotency, leases and the consent check stay. It only asks if they could be simpler.
+  - **Questions recorded decisions too:** the audit normally skips anything in `DECISIONS.md`. For complexity that would hide most findings, so it doesn't skip them here.
+  - **Reports at most 5 items:** each has the simpler option, what you would lose, and whether it's worth changing this close to the deadline.
+
+  I also changed how it suggests fixes for risks. The host check came from an audit finding, so the audit itself can cause complexity. It now suggests the smallest fix, or a line under "Limitations" in the README when a fix costs more than the risk.
+
+  `/risk-audit` runs everything, and `/risk-audit complexity` runs only this part. I haven't tried it, because only you start it. The change isn't committed yet.
+
+> commit this
+
+─── Claude Code summarized the conversation here to free up space ───
+
+  · Ran: Show branch, status and recent history
+
+● You're on `master` now, so I'll put this on its own branch.
+
+  · Ran: Create a branch and commit the audit change
+      ⎿ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+        .claude/skills/risk-audit/SKILL.md | 28 ++++++++++++++++++++++++----
+        1 file changed, 24 insertions(+), 4 deletions(-)
+
+● Committed as `c33cb95` on a new branch, `audit-complexity-check`, because `master` is your main branch. It contains only the change to [SKILL.md](.claude/skills/risk-audit/SKILL.md), and it isn't pushed or merged.
+
+  Step 8 is already merged into `master`, so this is a good time to run `/risk-audit`. Stay on this branch or merge it first, otherwise the complexity check won't be included.
+
+> merge it into master and push
+
+  · Ran: Merge the branch into master and push it
+      ⎿ To https://github.com/teomanyanmaz/insider-smart-campaign.git
+        fa4f14b..c33cb95 master -> master
+        ## master...origin/master
+        c33cb95 added a complexity check to the risk audit
+        fa4f14b added retries, faults, metrics and the reliability dashboard
+
+● Merged and pushed: `master` is now at `c33cb95` on GitHub too. The `audit-complexity-check` branch still exists locally and can be deleted.
+
+  You can run `/risk-audit` now, and it will include the complexity check.

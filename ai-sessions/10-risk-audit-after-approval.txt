@@ -1,0 +1,527 @@
+
+> <ide_opened_file>The user opened the file
+  d:\user\insider-project\insider-campaign\.claude\skills\risk-audit\SKILL.md in
+  the IDE. This may or may not be related to the current
+  task.</ide_opened_file>
+
+> i want you to check the risk audit skill, would you say its competent enough
+  to go through the code and find everything thats an issue or missing
+
+  Read 2 files, ran 1 shell command (ctrl+o to expand)
+
+● The skill is clear. I'm checking how much code it has to cover, whether it has
+  been run before, and a few spots where its wording may not match the code.
+
+  Searched for 1 pattern, did not run 1 other call (ctrl+o to expand)
+  ⎿  $ echo "go prod/test, web prod/test, sql lines:"; git ls-files '*.go' | grep -v _test.go | xargs cat | wc -l; git ls-files '*_test.go' | xargs cat | wc -l; git ls-files 'web/src/*' | grep -v test | xargs cat | wc -l; git ls-files 'web/src/*test.ts' | xargs cat | wc -l; cat migrations/*.sql | wc -l;…
+  ⎿  1 action blocked by auto mode
+     │ Auto mode: [No rule named] No rule or reason came with this block. The user may be able to clear the block by asking for the action in a message that names the action and what it acts on
+
+● Not for finding everything. It's good at checking your 13 biggest risks, but
+  it isn't built to find every bug or missing feature. This is from reading it
+  against the brief, the plan and CLAUDE.md; I haven't seen it run.
+
+  What's good: it follows real code paths, looks for ways around each
+  protection, checks that tests would catch a removal, and doesn't report
+  unbuilt steps as gaps.
+
+  What it would miss
+  1. Missing features: nothing compares finished steps with what the plan
+     promised. Step 1 compares the brief with the plan, but the report has no
+     place for the result.
+  2. Rules not on the list:
+     - the audience is fixed at approval
+     - a changed address is skipped
+     - uncertain sends end as unknown
+     - the retry limits (5 attempts, 15 minutes)
+     - both Retry-After formats
+     - make test needs only Docker
+     - requests from other websites are blocked
+  3. Shallow "Protected" verdicts: it only has to cite one main file and line,
+     so you can't tell whether it checked every path.
+  4. Intentional choices: it never reads DECISIONS.md, so it may report some of
+     them as gaps.
+  5. Ordinary bugs and runtime problems: it can only read files, so it can't run
+     tests or prove concurrency and timing.
+
+  Changes I'd make to SKILL.md (.claude/skills/risk-audit/SKILL.md)
+  - Add the missing rules to the risk list.
+  - Add a step that checks each finished step against the plan, and a "Missing
+    or different from the plan" section in the report.
+  - Require "Protected" to list every entry point checked.
+  - Read DECISIONS.md before reporting a gap.
+
+  Even then, use it alongside make test, code-reviewer and a manual run. One
+  pass over 13 risks can be thin, so before delivery also run it by topic, such
+  as /risk-audit duplicate sends.
+
+  Step 6 is finished, so an audit is due now. Sending, retries and the rate
+  limit should come back as "Not due yet", so run it again after steps 7 and 8.
+
+  Auto mode blocked one command that counted lines of code and searched the
+  session logs for earlier audit runs. I left it there, so I don't know whether
+  the skill has been run before.
+
+  Want me to make those four changes to the risk-audit skill file before you run
+  it?
+
+> yes, make those four changes to the skill
+
+  Read 1 file (ctrl+o to expand)
+
+● Update(.claude\skills\risk-audit\SKILL.md)
+  ⎿  Added 7 lines, removed 5 lines
+       9 
+      10  Audit the whole codebase, not only the latest change.
+      11 
+      12 -Focus requested by the user: "$ARGUMENTS". If this is empty, ch
+         -eck every risk below. Otherwise check only the matching ones.  
+      12 +Focus requested by the user: "$ARGUMENTS". If this is empty, ch
+         +eck every risk below. Otherwise check only the matching ones, a
+         +nd in steps 1 and 3 only the parts about that focus.           
+      13 
+      14  ## Steps
+      15 -1.  Read `docs/BRIEF.md` and `docs/PLAN.md` to compare them and
+         - see if plan.md is still within the scope and follows the rules
+         - accordingly.                                                  
+      15 +1. Read `docs/BRIEF.md` and `docs/PLAN.md` and compare them: do
+         +es the plan miss or contradict anything the brief or `CLAUDE.md
+         +` requires?                                                    
+      16  2. Read `STATUS.md` for the finished steps and `docs/PLAN.md` f
+          or the design and which step builds what.
+      17 -3. For each risk, find every place in the code where it could h
+         -appen. Follow each path across files, including SQL and Vue.   
+      18 -4. Look for a way around the protection, not only for the prote
+         -ction itself. One unprotected path is a gap.                   
+      19 -5. Check that a test would fail if the protection were removed.
+      17 +3. For each finished step, go through everything the plan promi
+         +ses for it, in "Build order", its details section and "How each
+         + part works". Find the code that does it. Note what is missing 
+         +or works differently.                                          
+      18 +4. For each risk, find every place in the code where it could h
+         +appen. Follow each path across files, including SQL and Vue.   
+      19 +5. Look for a way around the protection, not only for the prote
+         +ction itself. One unprotected path is a gap.                   
+      20 +6. Check that a test would fail if the protection were removed.
+      21 +7. Before reporting a gap or a difference, read `DECISIONS.md`.
+         + If it is a recorded choice, don't report it, unless it breaks 
+         +the brief or a hard rule in `CLAUDE.md`. Then report it and nam
+         +e the decision.                                                
+      22 
+      23  ## Risks
+      24  1. **LLM output:** can model output be saved, used in a query,
+          approved or sent without backend validation? Is it validated ag
+          ain at approval? Streamed text may be shown before validation o
+          nly if it is plain text, marked as provisional, and can't be sa
+          ved or approved.
+
+● Update(.claude\skills\risk-audit\SKILL.md)
+  ⎿  Added 1 line, removed 1 line
+      24  1. **LLM output:** can model output be saved, used in a query,
+          approved or sent without backend validation? Is it validated ag
+          ain at approval? Streamed text may be shown before validation o
+          nly if it is plain text, marked as provisional, and can't be sa
+          ved or approved.
+      25  2. **Prompt injection:** does each layer in the plan's prompt i
+          njection table exist and work?
+      26  3. **Segment queries:** can any value reach SQL without the all
+          owlist and parameters?
+      27 -4. **Approval:** can anything be sent without human approval, o
+         -r after an edit the marketer didn't approve?                   
+      27 +4. **Approval:** can anything be sent without human approval, o
+         +r after an edit the marketer didn't approve? Is the audience fi
+         +xed at approval, so nobody can be added later?                 
+      28  5. **Duplicate sends:** can one person get the same message twi
+          ce through repeated approvals, several workers, an expired leas
+          e, a crash or a retry? Does every retry reuse the same idempote
+          ncy key?
+      29  6. **Consent:** can a message reach someone without consent for
+           that channel? Is consent checked when building the audience an
+          d again right before every send, including retries?
+      30  7. **Rate limit:** can any send attempt, including retries, ski
+          p the shared limit or ignore `Retry-After`? Does it hold with s
+          everal workers?
+
+● Update(.claude\skills\risk-audit\SKILL.md)
+  ⎿  Added 1 line, removed 1 line
+      27  4. **Approval:** can anything be sent without human approval, o
+          r after an edit the marketer didn't approve? Is the audience fi
+          xed at approval, so nobody can be added later?
+      28  5. **Duplicate sends:** can one person get the same message twi
+          ce through repeated approvals, several workers, an expired leas
+          e, a crash or a retry? Does every retry reuse the same idempote
+          ncy key?
+      29  6. **Consent:** can a message reach someone without consent for
+           that channel? Is consent checked when building the audience an
+          d again right before every send, including retries?
+      30 -7. **Rate limit:** can any send attempt, including retries, ski
+         -p the shared limit or ignore `Retry-After`? Does it hold with s
+         -everal workers?                                                
+      30 +7. **Rate limit:** can any send attempt, including retries, ski
+         +p the shared limit or ignore `Retry-After`? Are both formats, s
+         +econds and HTTP date, handled, and also a missing or invalid va
+         +lue? Does the limit hold with several workers?                 
+      31  8. **Length limits:** are SMS (160) and subject (80) checked fo
+          r every recipient after variables are filled in?
+      32  9. **Date windows:** do all audience queries start from the sav
+          ed date instead of the current time? Do purchases after that da
+          te only remove people, up to approval?
+      33  10. **Broad audiences:** does the backend require the extra con
+          firmation, also when the API is called directly?
+
+● Update(.claude\skills\risk-audit\SKILL.md)
+  ⎿  Added 4 lines, removed 1 line
+      33  10. **Broad audiences:** does the backend require the extra con
+          firmation, also when the API is called directly?
+      34  11. **Unsupported criteria:** do they always block approval unt
+          il resolved?
+      35  12. **Default channel:** is email used when the brief names no
+          channel?
+      36 -13. **No setup needed:** do the app and tests still work withou
+         -t `.env` or an API key?                                        
+      36 +13. **No setup needed:** do the app and tests still work withou
+         +t `.env` or an API key? Does `make test` need only Docker, with
+         + no local Go or Node?                                          
+      37 +14. **Changed address:** if a phone number or email changes aft
+         +er approval, is that person skipped instead of messaged at the 
+         +old or new address?                                            
+      38 +15. **Retry limits and uncertain sends:** do retries stop at th
+         +e plan's attempt and time limits? After a timeout or dropped co
+         +nnection, is the final status `unknown` and not `failed`?      
+      39 +16. **Requests from other websites:** is every request that cha
+         +nges data rejected when it comes from another website?         
+      40 
+      41  ## Verdicts
+      42  - **Protected:** you followed every path and found no way aroun
+          d it.
+
+● Update(.claude\skills\risk-audit\SKILL.md)
+  ⎿  Added 1 line, removed 1 line
+      39  16. **Requests from other websites:** is every request that cha
+          nges data rejected when it comes from another website?
+      40 
+      41  ## Verdicts
+      42 -- **Protected:** you followed every path and found no way aroun
+         -d it.                                                          
+      42 +- **Protected:** you followed every path and found no way aroun
+         +d it. Only use this if you can list every entry point you check
+         +ed, such as API routes, workers and commands. If you skipped on
+         +e, use Unclear.                                                
+      43  - **Gap:** you found a path without protection, or a finished s
+          tep is missing it.
+      44  - **Untested:** the protection works, but no test would catch i
+          ts removal.
+      45  - **Not due yet:** the plan builds it in a later step. This is
+          not a problem.
+
+● Update(.claude\skills\risk-audit\SKILL.md)
+  ⎿  Added 1 line, removed 1 line
+      46  - **Unclear:** you could not confirm it by reading. Say what wo
+          uld settle it.
+      47 
+      48  ## Report
+      49 -Start with a table of every risk checked: risk, verdict, and th
+         -e main file and line that proves it.                           
+      49 +Start with a table of every risk checked: risk, verdict, and th
+         +e main file and line that proves it. Below the table, list for 
+         +each Protected risk every entry point checked, with file and li
+         +ne.                                                            
+      50 
+      51  Then list each Gap, most severe first (Critical, High, Medium,
+          Low), followed by Untested and Unclear items:
+      52 
+
+● Update(.claude\skills\risk-audit\SKILL.md)
+  ⎿  Added 3 lines
+      55  - **Path:** the steps from the starting point to the problem.
+      56  - **Solution:** a specific fix, and the test that would catch i
+          t.
+      57 
+      58 +### Missing or different from the plan                         
+      59 +List what steps 1 and 3 found: what the plan or brief says, wha
+         +t the code or plan does instead, and where. Don't repeat items 
+         +already listed as a Gap. If there are none, say so.            
+      60 +                                                               
+      61  Do not invent gaps. If there are none, say so clearly. End with
+           what reading the code can't prove, such as real timing under l
+          oad.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● All four changes are in SKILL.md (.claude/skills/risk-audit/SKILL.md). I
+  haven't tested them, because only you can start the audit.
+
+  - More rules checked: three existing risks now also cover the audience being
+    fixed at approval, both Retry-After formats and make test needing only
+    Docker. There are three new risks: changed address (14), retry limits and
+    uncertain sends (15), and requests from other websites (16).
+  - Plan check: the audit now compares each finished step with what the plan
+    promises. The results go in a new "Missing or different from the plan"
+    section, along with anything the plan misses from the brief.
+  - Stricter "Protected": it must list every entry point it checked. If it
+    skipped one, the verdict is "Unclear".
+  - DECISIONS.md: recorded choices are no longer reported, unless they break the
+    brief or a hard rule.
+
+  If you give it a focus, the plan check covers only that topic.
+
+  It still only reads code, so keep running make test and trying the app
+  yourself. The change isn't committed. You can run /risk-audit now for step 6;
+  the sending risks should come back as "Not due yet".
+
+> <ide_opened_file>The user opened the file
+  d:\user\insider-project\insider-campaign\.claude\skills\risk-audit\SKILL.md in
+  the IDE. This may or may not be related to the current
+  task.</ide_opened_file>
+
+> /risk-audit
+  ⎿  Risk audit: all 16 risks, steps 1, 2, 3, 4 and 6
+
+     I found one Gap (Low), no Untested or Unclear items, and five differences in the plan and docs. Two of those differences should be settled before sending is built. I only read the code and ran no tests, builds or app.
+
+     File paths. Short names below stand for these files:
+     - Root: d:\user\insider-project\insider-campaign\
+     - d:\user\insider-project\insider-campaign\internal\httpapi\: server.go, campaign.go, stream.go, segment.go, httpapi\approval.go
+     - d:\user\insider-project\insider-campaign\internal\campaign\: suggestion.go, draft.go, writer.go, brief.go, approve.go, review.go
+     - d:\user\insider-project\insider-campaign\internal\store\: store\approval.go, audience.go, campaigns.go
+     - d:\user\insider-project\insider-campaign\internal\segment\: rule.go, compile.go
+     - d:\user\insider-project\insider-campaign\internal\content\: content.go, check.go
+     - d:\user\insider-project\insider-campaign\migrations\: 00005_messages.sql
+     - d:\user\insider-project\insider-campaign\web\: eslint.config.js
+
+     Verdicts
+
+     #: 1
+     Risk: LLM output
+     Verdict: Protected
+     Main proof: suggestion.go:108, content.go:82, campaigns.go:246,
+       approve.go:47
+     ────────────────────────────────────────
+     #: 2
+     Risk: Prompt injection
+     Verdict: Protected for the layers built. Not due yet: brief sent as
+       marked data, no tools, output token limit (step 5), consent recheck
+       at send (step 7)
+     Main proof: brief.go:22, check.go:39, server.go:88-97,
+       eslint.config.js:21
+     ────────────────────────────────────────
+     #: 3
+     Risk: Segment queries
+     Verdict: Protected
+     Main proof: rule.go:60, compile.go:19
+     ────────────────────────────────────────
+     #: 4
+     Risk: Approval
+     Verdict: Protected for approval and queueing, apart from the risk 16
+       Gap. Sender not due yet (step 7)
+     Main proof: store\approval.go:26-73, campaigns.go:218
+     ────────────────────────────────────────
+     #: 5
+     Risk: Duplicate sends
+     Verdict: Queue rows Protected. Leases, retries and idempotency keys not
+       due yet (steps 7, 8)
+     Main proof: store\approval.go:31, 00005_messages.sql:17
+     ────────────────────────────────────────
+     #: 6
+     Risk: Consent
+     Verdict: Audience and approval Protected. Send-time check not due yet
+       (step 7)
+     Main proof: audience.go:28-31
+     ────────────────────────────────────────
+     #: 7
+     Risk: Rate limit and Retry-After
+     Verdict: Not due yet (steps 7, 8)
+     Main proof: -
+     ────────────────────────────────────────
+     #: 8
+     Risk: Length limits
+     Verdict: Protected
+     Main proof: review.go:186-196, 00005_messages.sql:19-22
+     ────────────────────────────────────────
+     #: 9
+     Risk: Date windows
+     Verdict: Protected
+     Main proof: compile.go:19-100, draft.go:174
+     ────────────────────────────────────────
+     #: 10
+     Risk: Broad audiences
+     Verdict: Protected
+     Main proof: review.go:198, approve.go:62
+     ────────────────────────────────────────
+     #: 11
+     Risk: Unsupported criteria
+     Verdict: Protected
+     Main proof: review.go:147-158
+     ────────────────────────────────────────
+     #: 12
+     Risk: Default channel
+     Verdict: Protected
+     Main proof: draft.go:194-196
+     ────────────────────────────────────────
+     #: 13
+     Risk: No setup needed
+     Verdict: Protected by reading, not run
+     Main proof: d:\user\insider-project\insider-campaign\compose.yml,
+       d:\user\insider-project\insider-campaign\compose.test.yml,
+       d:\user\insider-project\insider-campaign\Makefile:20-22
+     ────────────────────────────────────────
+     #: 14
+     Risk: Changed address
+     Verdict: Not due yet (step 7). A change before approval already stops
+       it
+     Main proof: review.go:84
+     ────────────────────────────────────────
+     #: 15
+     Risk: Retry limits, unknown
+     Verdict: Not due yet (step 8)
+     Main proof: -
+     ────────────────────────────────────────
+     #: 16
+     Risk: Requests from other websites
+     Verdict: Gap (Low)
+     Main proof: server.go:44-48
+
+     Entry points checked for Protected risks
+
+     The full set is the routes in server.go:22-40 and two programs, cmd\api\main.go and cmd\migrate\main.go under the root. There are no workers yet.
+
+     - 1, LLM output:
+       - Create, campaign.go:193, through suggestion.go:92 and :108
+       - Text writing, stream.go:59, through writer.go:84, :139 and :175
+       - Stored rows, checked on every read, campaigns.go:246
+       - Approval, approve.go:47-77
+     - 2, prompt injection:
+       - Brief at create, campaign.go:193, through brief.go:22
+       - Generated texts, writer.go:175, through check.go:39
+       - Edited texts, campaign.go:249
+       - Browser output: a search of web\src found no v-html, innerHTML or similar
+     - 3, segment queries:
+       - Preview, segment.go:68
+       - Create, campaign.go:193
+       - Stored rule, campaigns.go:246
+       - Audience reads, audience.go:65, :94 and :143
+     - 4, approval:
+       - Approve, httpapi\approval.go:31, through store\approval.go:26. This is the only code that inserts messages or sets approved.
+       - Changes after approval: texts campaign.go:249, channels :289, unsupported items :316 and text writing stream.go:59. All go through campaigns.go:218, which requires status = 'draft'.
+     - 5, queue rows: store\approval.go:26-73, including the repeated approval at :35-41. The unique constraint backs it up.
+     - 6, consent: audience.go:65, :94 and :143, plus the approval insert at store\approval.go:59.
+     - 8, lengths:
+       - Opening a campaign, campaign.go:210
+       - Edited texts, campaign.go:249
+       - Generated texts, writer.go:175
+       - Approval, approve.go:60
+       - Database CHECK
+     - 9, date windows: create reads the time before the AI call, draft.go:174. Count, reach and approval use that saved time. Only the rule preview uses the current time, as planned.
+     - 10, broad audiences: review.go:198 when opening, approve.go:62 at approval.
+     - 11, unsupported criteria: create suggestion.go:108, ignoring an item campaign.go:316, approval approve.go:60.
+     - 12, default channel: create draft.go:194-196. Later changes go through campaign.go:289.
+     - 13, no setup: the compose files, Dockerfile and Makefile. The API always uses the mock AI, and no code reads an API key.
+
+     Each of these except risk 13 has a test that, by reading, would fail if the protection were removed. Risk 13 can only be shown by running it. Database tests skip without TEST_DATABASE_URL, but compose.test.yml sets it.
+
+     Gaps
+
+     [Low] DNS rebinding gets past the cross-origin check
+
+     Where: d:\user\insider-project\insider-campaign\internal\httpapi\server.go:44-48
+
+     Path:
+     1. The marketer opens http://evil.example:8080 while the app is running.
+     2. That domain then resolves to 127.0.0.1, so the browser treats the page and the API as the same origin.
+     3. The request carries Sec-Fetch-Site: same-origin, so CrossOriginProtection accepts it. Nothing checks the Host header.
+     4. The page can read campaigns, take the fingerprint from GET /api/campaigns/{id} and call /approval, which approves without a person.
+
+     Binding to 127.0.0.1 doesn't stop this. It is Low because the app is local with fake users, the attacker must use the same port, and some browsers may block it. d:\user\insider-project\insider-campaign\DECISIONS.md:42 records the choice of Go's check but doesn't mention this case.
+
+     Solution: Before the mux, reject requests whose Host name isn't 127.0.0.1 or localhost. Allow any port, because API_PORT can change it. The test sends POST .../approval with Host: evil.example:8080 and Sec-Fetch-Site: same-origin, and expects 403 and no store call. httptest.NewRequest defaults to example.com, so existing test helpers need an allowed host.
+
+     Untested and Unclear
+
+     None.
+
+     Missing or different from the plan
+
+     Nothing promised for the finished steps was found missing. PLAN.md is d:\user\insider-project\insider-campaign\docs\PLAN.md; DECISIONS.md and README.md are in the root.
+
+     1. Settle before step 8: the unknown status. PLAN.md:134 uses unknown only if the last result was a timeout or dropped connection. If attempt 1 times out after the provider accepted it and later attempts get 5xx, the message ends as failed although it may have arrived. This conflicts with DECISIONS.md:36. Use unknown if any attempt was uncertain.
+     2. Settle in step 7 or 8: changed address after an uncertain send. PLAN.md:131 covers only withdrawn consent. A changed address (PLAN.md:135-136) should also end as unknown, not as a plain skip.
+     3. Audience editing order. PLAN.md:369 and DECISIONS.md:65, 79 say "after step 7". PLAN.md:198, 362, 389 and DECISIONS.md:111 say after step 5.
+     4. Request size. PLAN.md:375 says 413 over 64 KB. campaign.go:20 allows 128 KB, on purpose according to its comment, but neither document says so.
+     5. Outdated README. README.md:38 says http://127.0.0.1:8080 shows API and Database as "Working". That page is now at /status, and / redirects to /campaigns/new (d:\user\insider-project\insider-campaign\web\src\router\index.ts:9).
+
+     What reading can't prove
+
+     - That the tests and make test pass, or that a fresh clone starts without .env.
+     - Approval time against its 10-second limit, and behaviour under real parallel load.
+     - How current browsers handle DNS rebinding to local addresses.
+     - Anything about sending, rate limits or retries, because they aren't built.
+
+     I didn't open every file. The main ones skipped are mock_groups.go, mock_phrases.go and mock_text.go in d:\user\insider-project\insider-campaign\internal\llm\, some small Vue components and helpers, and some tests. The mock's output passes the same validation as any AI answer, so a mistake there could misread a brief but not skip a check.
+
+> okay i want you to create and md file in docs about this audit with potential
+  fixes for the issues and gaps with suggestions so we can fix them
+
+● I'll check each finding against the code and docs first, so the file only
+  contains confirmed ones.
+
+  Searched for 1 pattern, ran 3 shell commands (ctrl+o to expand)
+
+● Write(docs\AUDIT.md)
+  ⎿  Wrote 141 lines to docs\AUDIT.md
+       1 # Risk audit: findings and fixes
+       2
+       3 `/risk-audit` was run on 2026-12-28 at commit `f70eeb3`, after s
+         tep 6. It checked 16 risks and steps 1, 2, 3, 4 and 6. Every fin
+         ding below was then checked again against the code and docs.
+       4
+       5 **Result:** one low-severity gap and five differences in the pla
+         n and docs. Nothing promised for the finished steps was found mi
+         ssing. Sending, retries and the rate limit aren't built yet, so
+         they weren't audited.
+     … +136 lines (ctrl+o to expand)
+
+● Written for: you and anyone working on this repo later.
+
+  The audit file is docs/AUDIT.md. All six findings held up when I checked them
+  against the code and docs. Each has the problem, a suggested fix and, for code
+  changes, the tests to add. Nothing is fixed yet.
+
+  ┌─────┬────────────────────────────────────────────────┬──────────────────┐
+  │  #  │                    Finding                     │     Fix when     │
+  ├─────┼────────────────────────────────────────────────┼──────────────────┤
+  │ 1   │ Another website can reach the API through DNS  │ Before step 7    │
+  │     │ rebinding (low)                                │                  │
+  ├─────┼────────────────────────────────────────────────┼──────────────────┤
+  │ 2   │ A message that may have arrived can end as     │ Decide before    │
+  │     │ failed                                         │ step 7           │
+  ├─────┼────────────────────────────────────────────────┼──────────────────┤
+  │ 3   │ A message that may have arrived can end as     │ Decide before    │
+  │     │ skipped                                        │ step 7           │
+  ├─────┼────────────────────────────────────────────────┼──────────────────┤
+  │ 4   │ Docs disagree on when audience editing is      │ Now              │
+  │     │ built                                          │                  │
+  ├─────┼────────────────────────────────────────────────┼──────────────────┤
+  │ 5   │ The plan says 64 KB, the code allows 128 KB on │ Now              │
+  │     │  purpose                                       │                  │
+  ├─────┼────────────────────────────────────────────────┼──────────────────┤
+  │ 6   │ The README describes an old start page         │ Now              │
+  └─────┴────────────────────────────────────────────────┴──────────────────┘
+
+  What I corrected or added to the audit
+  - Findings 2 and 3: the audit said these could wait until step 8, or step 7
+    or 8. A worker crash can already cause finding 3 in step 7, so the new
+    column is needed then.
+  - Finding 1: browsers usually leave out the header the audit's test relies on
+    for plain HTTP sites, so the file tests both cases. The fix would also
+    reject the step 9 browser test if it opens the app as http://api:8080.
+
+  Your decisions
+  1. For finding 1, can I change the host name in existing tests? Their expected
+     results stay the same.
+  2. For findings 2 and 3, can I add a maybe_delivered column in step 7, and use
+     skipped_address as the status for a changed address?
+  3. CLAUDE.md lists the files in docs/, so I'd add this line: ├── docs/AUDIT.md
+       # Risk audit findings, fixes and their status. Is that okay?
+
+  Want me to apply the documentation fixes now: findings 4, 5 and 6 in
+  docs/PLAN.md, DECISIONS.md and README.md, plus that line in CLAUDE.md?

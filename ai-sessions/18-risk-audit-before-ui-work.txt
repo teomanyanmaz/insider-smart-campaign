@@ -1,0 +1,255 @@
+
+> <ide_opened_file>The user opened the file
+  d:\user\insider-project\insider-campaign\web\src\views\CampaignView.vue in the
+  IDE. This may or may not be related to the current task.</ide_opened_file>
+
+> /risk-audit
+  ⎿  Risk audit, 2026-12-30, commit 3ca1c81
+
+     Scope: all 16 risks, finished steps 1 to 8, changing the rule of a draft, and complexity. I only read code. I ran no tests, app or build.
+
+     Result: one Low gap. No Critical, High or Medium gaps, and nothing Untested or Unclear.
+
+     Folder short names used below:
+     - [api] = d:\user\insider-project\insider-campaign\internal\httpapi
+     - [camp] = d:\user\insider-project\insider-campaign\internal\campaign
+     - [store] = d:\user\insider-project\insider-campaign\internal\store
+     - [disp] = d:\user\insider-project\insider-campaign\internal\dispatch
+     - [prov] = d:\user\insider-project\insider-campaign\internal\provider
+     - [seg] = d:\user\insider-project\insider-campaign\internal\segment
+     - [cont] = d:\user\insider-project\insider-campaign\internal\content
+     - [llm] = d:\user\insider-project\insider-campaign\internal\llm
+     - [mig] = d:\user\insider-project\insider-campaign\migrations
+     - [web] = d:\user\insider-project\insider-campaign\web
+     - [root] = d:\user\insider-project\insider-campaign
+
+     #: 1
+     Risk: LLM output
+     Verdict: Protected
+     Main proof: [camp]\suggestion.go:114, [store]\campaigns.go:303
+     ────────────────────────────────────────
+     #: 2
+     Risk: Prompt injection
+     Verdict: Protected
+     Main proof: [llm]\prompt.go:55, [cont]\check.go:39
+     ────────────────────────────────────────
+     #: 3
+     Risk: Segment queries
+     Verdict: Protected
+     Main proof: [seg]\compile.go:19
+     ────────────────────────────────────────
+     #: 4
+     Risk: Approval
+     Verdict: Protected
+     Main proof: [store]\approval.go:26-68
+     ────────────────────────────────────────
+     #: 5
+     Risk: Duplicate sends
+     Verdict: Protected
+     Main proof: [mig]\00005_messages.sql:17, [store]\queue.go:112
+     ────────────────────────────────────────
+     #: 6
+     Risk: Consent
+     Verdict: Protected
+     Main proof: [store]\audience.go:28-31, [store]\queue.go:88-114
+     ────────────────────────────────────────
+     #: 7
+     Risk: Rate limit
+     Verdict: Gap (Low)
+     Main proof: [disp]\dispatcher.go:212-216
+     ────────────────────────────────────────
+     #: 8
+     Risk: Length limits
+     Verdict: Protected
+     Main proof: [camp]\review.go:191-201
+     ────────────────────────────────────────
+     #: 9
+     Risk: Date windows
+     Verdict: Protected
+     Main proof: [seg]\compile.go:29-99
+     ────────────────────────────────────────
+     #: 10
+     Risk: Broad audiences
+     Verdict: Protected
+     Main proof: [camp]\approve.go:64
+     ────────────────────────────────────────
+     #: 11
+     Risk: Unsupported criteria
+     Verdict: Protected
+     Main proof: [camp]\review.go:147-158
+     ────────────────────────────────────────
+     #: 12
+     Risk: Default channel
+     Verdict: Protected
+     Main proof: [camp]\draft.go:203-205
+     ────────────────────────────────────────
+     #: 13
+     Risk: No setup needed
+     Verdict: Protected
+     Main proof: [root]\compose.yml:35-37, [llm]\choose.go:23
+     ────────────────────────────────────────
+     #: 14
+     Risk: Changed address
+     Verdict: Protected
+     Main proof: [store]\queue.go:90
+     ────────────────────────────────────────
+     #: 15
+     Risk: Retry limits, uncertain sends
+     Verdict: Protected
+     Main proof: [disp]\message.go:89-107, [store]\queue.go:147-150
+     ────────────────────────────────────────
+     #: 16
+     Risk: Other websites
+     Verdict: Protected, except DNS rebinding, an accepted decision
+     Main proof: [api]\server.go:52-56
+
+     Entry points checked for each Protected risk
+
+     1. LLM output
+     - Rule: Suggest ([camp]\suggestion.go:94) is the only way in. segment.Rule has private fields that only Parse fills ([seg]\rule.go:17).
+     - Texts: writeTexts ([camp]\writer.go:167), then FillTexts ([store]\campaigns.go:186), which only fills empty texts of a draft.
+     - Mock fallback: same checks ([camp]\fallback.go:92).
+     - Approval: parses the stored rule again ([store]\approval.go:31) and checks the texts again ([camp]\approve.go:55-63).
+     - Streamed text: read-only in the page, and approval is off meanwhile ([web]\src\components\CampaignTexts.vue:59-67, [web]\src\views\CampaignView.vue:113).
+     - Tests: TestSuggestRejectsInvalidAnswers, TestChangedRowsAreCheckedAgain, TestApproveRefuses.
+
+     2. Prompt injection, by layer of the plan's table
+     - Input: [camp]\brief.go:22, and escaped JSON in [llm]\prompt.go:55.
+     - Access: the request has no tools ([llm]\claude.go:106-115).
+     - Format and segment: see 1 and 3. The audience query is read-only with a time limit ([store]\audience.go:149).
+     - Consent: not a rule field ([seg]\fields.go:72).
+     - Content and links: [cont]\content.go:49-72, [cont]\check.go:135.
+     - Display: lint rule in [web]\eslint.config.js:21, no v-html or innerHTML in [web]\src, CSP in [api]\server.go:99.
+     - Cost: [llm]\claude.go:26, [camp]\limit.go:36, [camp]\writer.go:98.
+     - Human: see 4 and 10.
+
+     3. Segment queries
+     - All three callers of Compile or its wrappers in the app: preview ([store]\audience.go:54), draft and draft preview ([store]\campaigns.go:107, :251), approval ([store]\approval.go:47).
+     - Every other SQL string in [store] is built from constants, with values as parameters.
+     - Tests: TestCompilePassesValuesAsArguments, TestTheAudienceQueryOfAnApprovalOnlyReads.
+
+     4. Approval
+     - Messages are only inserted at [store]\approval.go:76, called from POST /api/campaigns/{id}/approval ([api]\server.go:37).
+     - Every edit goes through updateDraft, which requires a draft ([store]\campaigns.go:262-268): texts, AI texts, channels, rule and "Continue without this".
+     - Version and fingerprint are compared at [camp]\approve.go:50 and :60.
+     - Tests: TestAChangeAfterLookingStopsTheApproval, TestAnApprovedCampaignIsFinal, TestASaveWaitsForARunningApproval.
+
+     5. Duplicate sends
+     - Repeated approval: [store]\approval.go:35-40.
+     - Several workers: SKIP LOCKED at [store]\queue.go:31.
+     - Expired lease: a new lease per claim, checked at queue.go:112, :159 and :179.
+     - Crash or retry: the key is always the message ID ([disp]\dispatcher.go:205, [prov]\client.go:107). Go's own repeats and redirects are off (client.go:81, :106).
+     - Tests: TestParallelApprovalsMakeOneSetOfMessages, TestKilledWorker, TestFaultsNeverRepeatOrLoseAMessage, TestLeaseIsLongEnoughForTheSlowestRequest.
+
+     6. Consent, and 14. Changed address
+     - Audience: both queries use the same two constants ([store]\audience.go:75-76, :106-107).
+     - Sending: Sender.Send has one caller ([disp]\dispatcher.go:204), always after Start (:183). Retries take the same path.
+     - A withdrawal in the last 250 ms comes too late. That is recorded in [root]\DECISIONS.md:141.
+     - Tests: TestStart, TestStartChecksTheEmailChannel, TestWithdrawnConsentIsNeverSent, TestConsentCountsAfterTheApproval.
+
+     8. Length limits
+     - Checked for the page and again at approval by the same Review. The database refuses the rest ([mig]\00005_messages.sql:19-22).
+     - Tests: TestReviewBlocksTextsOverTheLimit, TestTheDatabaseRefusesWrongMessages.
+
+     9. Date windows
+     - as_of is read before the AI call ([camp]\draft.go:181). Draft, draft preview and approval all pass the saved date. No edit changes it.
+     - /api/segment/preview counts from now, because it has no campaign.
+     - Tests: TestDatesAndLaterActivity, TestAnEditedRuleCountsFromTheBrief, TestAPurchaseAfterLookingStopsTheApproval.
+
+     10. Broad audiences, and 11. Unsupported criteria
+     - Both are decided inside the approval transaction, so calling the API directly changes nothing.
+     - An item can only be closed through PUT .../unsupported/{index} ([api]\server.go:39). A rule edit leaves items open.
+     - Tests: TestBlockedAndBroadApprovalsSaveNothing, TestApprovingAnEditedRule, TestApproveRefuses ("an open part").
+
+     12. Default channel
+     - Drafter.Create is the only place that creates drafts. Test: TestChannelDefault.
+
+     13. No setup needed
+     - App: [root]\compose.yml. Key choice: [llm]\choose.go:20. Tests: [root]\compose.test.yml, [root]\Dockerfile:10-32, [root]\Makefile:22-24.
+     - No test starts Compose without .env. Only a fresh clone proves that.
+
+     15. Retry limits and uncertain sends
+     - Checked after a result ([store]\queue.go:147-150) and before a request (queue.go:91), so crashes count too.
+     - Tests: TestRetryLimits, TestStartChecksTheRetryLimits, TestRetriesEndWithTheRightStatus.
+
+     16. Other websites
+     - The check wraps the whole router, so it covers all nine POST and PUT routes ([api]\server.go:26-44). No GET route changes data.
+     - DNS rebinding passes it. That is accepted in [root]\DECISIONS.md:147 and listed in [root]\README.md:100.
+     - Tests: TestCrossOriginRequests, TestAnotherWebsiteCantStartWriting.
+
+     Gaps
+
+     [Low] A Retry-After is forgotten when its result can't be saved
+
+     - Where: d:\user\insider-project\insider-campaign\internal\dispatch\dispatcher.go:212-216
+     - Path:
+       a. The provider answers 429 with Retry-After: 300.
+       b. Finish fails, for example because the database takes over 2 seconds, or the worker crashes first. paused_until is never set.
+       c. The other messages on the channel keep going out.
+       d. After at most 30 seconds the lease ends, and the refused message is sent again, long before the 5 minutes are over.
+     - The next 429 asks for the pause again, and the shared limit and the idempotency key still hold. So the harm is a few early requests.
+     - The code comment accepts this, but DECISIONS.md doesn't. d:\user\insider-project\insider-campaign\docs\PLAN.md:131 says the opposite: "even after a crash or an expired lease".
+     - Solution: I would not change the code now. Calling Finish a second time helps only with a database error, not a crash, and can list a request twice. Correct PLAN.md:131 and add this under "Limitations" in the README: "If a worker crashes or the database fails right after the provider asks for a pause, that pause is lost until the provider asks again."
+     - If you do fix it, the test is a queue whose first Finish fails after a 429, followed by a check that paused_until is set.
+
+     Also worth knowing, not a gap: requests less than 250 ms from their slot still leave after a pause begins. The plan says so (PLAN.md:554), and TestPauseCanBeLongerThanTheLease covers it.
+
+     Missing or different from the plan
+
+     1. Building an audience by hand is described as existing, but isn't built.
+        - The docs: [root]\DECISIONS.md:65 and :80, and [root]\docs\PLAN.md:367, :374 and :394 say that after step 5 a brief without a rule is saved as a draft.
+        - The code: saves nothing and answers 422 ([camp]\draft.go:190).
+        - [root]\STATUS.md:29 still lists it as an open decision. If it won't be built, change these lines and add a README limitation. The brief says that outdated docs count against you.
+     2. "Refresh dates" has the same problem. PLAN.md:70 and :195 promise it after step 8. STATUS.md:29 has it open.
+     3. The plan's folder list is incomplete. PLAN.md:20-36 lacks internal/eval/ and compose.eval.yml. [root]\.claude\rules\go.md tells agents to use only the packages listed there.
+     4. CLAUDE.md has little architecture. The brief asks for commands, architecture and rules in it ([root]\docs\BRIEF.md:162). It has a folder list and the tech stack, but not how API, queue, workers and provider work together. No step in the plan covers this.
+
+     Not due yet, but step 9 is all that is left before tomorrow's deadline:
+     - The README has no architecture summary, and only two limitations. It still says "In development" (README.md:7).
+     - The browser test of the full flow is not built.
+     - [root]\ai-sessions has only sessions 1 to 3.
+     - A search for personal email addresses and your Windows user folder matched 5 lines in the session 2 and 3 .jsonl files. I only counted them, so check them. The search for sk-ant- keys found nothing.
+
+     Unnecessary complexity
+
+     Line counts are estimates, except whole-file sizes.
+
+     1. The mock AI understands far more language than a mock needs
+     - Where: [llm]\mock.go, mock_clauses.go, mock_exclusions.go, mock_groups.go, mock_phrases.go, mock_text.go: about 2,200 lines, plus 940 in mock_test.go. About 1,800 lines and most of those tests could go.
+     - Why it isn't needed: the brief asks for a mock LLM so that the app and tests work without a key. This is a rule-based parser for two languages. DECISIONS.md:75 and :77 explain it with safety, but reporting everything outside a short list is just as safe.
+     - Simpler: recognise cities, "last N days", cart, orders, channels and "all users", and report the rest. Free wording without a key would then be reported more often.
+     - Worth changing now? No. It works, and the demo without a key depends on it.
+
+     2. Handling of several tabs in the page
+     - Where: [web]\src\components\CampaignTexts.vue:93-147, AudienceEditor.vue:25-104, LostEdits.vue, and their tests. About 150 lines and 250 lines of tests.
+     - Why it isn't needed: there is one marketer and no login. The backend's version check already prevents overwriting. The page also saves again by itself, remembers unclear saves and lists lost edits, with the same logic in two components.
+     - Simpler: after a 409, keep the text on screen and offer "Load the newest version". The marketer would then have to redo a save after a harmless change in another tab.
+     - Worth changing now? No.
+
+     3. The mock takes over when a Claude call fails
+     - Where: [camp]\fallback.go, [llm]\claude.go:185-279, [mig]\00010_ai_fallback.sql, the labels in [store]\campaigns.go:201-202, and fallback_test.go. About 250 lines and 350 lines of tests.
+     - Why it isn't needed: the brief only wants the mock when there is no key. DECISIONS.md:168 says the marketer can go on, but costs six reasons, three columns and a rule for mixed authors.
+     - Simpler: show "Claude could not be reached, try again". With a wrong key, the marketer would have to remove it to continue.
+     - Worth changing now? No.
+
+     4. The page checks the full shape of our own API's answers
+     - Where: [web]\src\api\campaign.ts:401-525, dashboard.ts:105-191, segment.ts:112-174. About 270 lines.
+     - Why it isn't needed: page and API are built from one repository and served together, so they can't have different versions.
+     - Simpler: check the status code and trust the TypeScript types. A mismatch during development would show as a broken page instead of an error message.
+     - Worth changing now? No.
+
+     5. The separate /audience page
+     - Where: [web]\src\views\AudienceView.vue, [api]\segment.go:109-130, [store]\audience.go:53-62, plus the route, menu link and some tests. About 60 lines and 100 lines of tests.
+     - Why it isn't needed: it was the way to try rules before campaigns existed. "Change audience" on a draft now does the same, and nothing built on /audience can be saved.
+     - Simpler: remove the page and its endpoint. You would lose trying a rule without a draft.
+     - Worth changing now? No. AudienceView.test.ts holds most tests of the shared rule editor, so they would have to move first.
+
+     What reading can't prove
+
+     - That make test passes, and that a fresh clone starts without .env.
+     - The real send rate and slot timing under load, or on a slow computer.
+     - Approval time with 10,000 messages, and behaviour with a slow database.
+     - How Claude answers new briefs. [root]\evals\report.md shows 51 of 51 safety briefs and 38 of 42 others passed, but I didn't repeat it.
+     - How the pages look and behave in a real browser.
+
+     I read all Go code outside tests except internal\eval\brief.go, grade.go and report.go, cities.go and migrations.go. I read most Go tests in the risk areas and the main Vue files. I did not open most Vue tests, some small components, or the contents of the session exports.

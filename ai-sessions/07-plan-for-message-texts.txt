@@ -1,0 +1,306 @@
+
+> <ide_opened_file>The user opened the file
+  d:\user\insider-project\insider-campaign\docs\PLAN.md in the IDE. This may or
+  may not be related to the current task.</ide_opened_file>
+
+> Read docs/PLAN.md, step 4.
+
+  Goal for the step: SMS and email text streams into the page and I can edit
+  it.
+  The step is finished when: I enter the example brief, watch both texts appear
+  bit by bit, edit them, and see a warning when the SMS goes over 160
+  characters. All tests pass.
+  Not in scope: approval, sending, the real Claude API.
+
+  For now, only plan. Give me:
+  1. a short plan
+  2. edge cases the plan misses
+  3. your questions
+     Don't write code until I say OK.
+
+  Read 3 files, ran 8 shell commands · 1 failed (ctrl+o to expand)
+
+● Nothing is written yet. Today is 28 December and the plan has step 4 on the
+  26th, so I kept this small.
+
+  1. Plan
+
+  Four parts, each its own commit with tests:
+
+  1. Content checks (internal/content)
+     - Fills in variables once per recipient, then checks SMS at 160 and subject
+       at 80.
+     - Checks unknown variables, line breaks in the subject, and links and
+       percentages that aren't in the brief.
+     - Warns about SMS parts.
+  2. Generate and stream
+     - A migration adds the content columns, and the mock AI writes in the
+       brief's language.
+     - POST /api/campaigns/{id}/content streams text as the JSON arrives, then
+       validates and saves it. The final version replaces the streamed text.
+     - Invalid output gets one retry.
+  3. Campaign page
+     - SMS, subject and body appear bit by bit, read-only until finished, then
+       editable with a preview.
+     - The backend rechecks shortly after each edit, using the campaign's real
+       audience.
+     - Over-limit text can be saved with a warning. Step 6 blocks its approval.
+  4. Channel choice: SMS, email or both (see question 1).
+
+  Final check: run your example brief in the browser, edit both texts, and take
+  the SMS from 160 to 161.
+
+  2. Edge cases the plan misses
+
+  - Reconnecting: the browser's built-in SSE client reconnects by itself, which
+    would generate again and cost tokens. I'd stream the POST response instead.
+  - Retry mid-stream: the first attempt is already on screen, so the page must
+    clear it.
+  - Split characters: a chunk can end inside ş, an emoji or a \u015f escape.
+  - "Continue without this" during generation: it raises the version, so a
+    version check would throw away the finished text. I'd check that no content
+    was saved meanwhile.
+  - Closed or reloaded page: generation stops and nothing is saved. The page
+    then offers "Write messages".
+  - Two tabs: a second generation gets 409, and so does saving over a newer
+    edit.
+  - Cost: the brief cap doesn't cover content calls, so they need their own.
+  - Turkish SMS: ş, ğ, ı and İ cut a single SMS from 160 to 70 characters. A
+    valid 160-character text can be sent as 3 parts, so this only warns.
+  - Percentages: %30, 30% and "yüzde otuz" must count as the same.
+  - Email body: it has no limit. I'd use 5,000 characters.
+
+  3. Questions
+
+  1. Are rule and channel editing in this step? The plan includes both, but your
+     goal doesn't. I'd do channels now, because your example defaults to email
+     and its SMS could never be sent otherwise. I'd move rule editing, and
+     building an audience by hand, until after the core works.
+  2. What replaces an empty {{first_name}}? I suggest a fallback such as
+     "değerli müşterimiz", written by the AI in the brief's language and
+     editable. Blocking approval would let about 1% of users stop most
+     campaigns.
+  3. Which variables are allowed? I suggest {{first_name}} and {{city}}.
+  4. What if the AI's text is still over the limit after the retry? I suggest
+     keeping it with the warning, since you can shorten it. The plan says to
+     show an error.
+  5. When does writing start? I suggest automatically after the brief, but with
+     a button if unsupported parts are still open.
+  6. Save button or autosave? I suggest a button, with a warning before leaving
+     unsaved edits, so it's clear which text will be approved.
+  7. If the brief names only SMS, do we still write an email? I suggest no. If
+     you add email later, you write it by hand.
+  8. Is email plain text? I suggest yes. HTML would need sanitizing.
+
+  Should I go with all eight suggestions, add them to docs/PLAN.md as "Step 4
+  details", and start part 1?
+
+> okay remove the dates from the plan, were fine on dates. just dont keep it
+  small we need to know every detail so its done right.
+
+● I'll take the schedule dates out of docs/PLAN.md and check the remaining code
+  that the detailed plan depends on.
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● I removed the schedule dates and the "30 December is buffer" sentence from
+  docs/PLAN.md. The deadline and the "Approved on" lines are still there, and
+  nothing is committed.
+
+  I read your "okay" as accepting my suggestions, except question 1: rule
+  editing is back in, since I only wanted to defer it to save time. No code is
+  written yet.
+
+  Step 4 details
+
+  Done when: you enter the example brief, watch the SMS and then the email
+  appear bit by bit, edit both, and see a warning at 161 characters. All tests
+  pass without an API key.
+
+  Not in this step: approval, sending, the real Claude API.
+
+  Part 1. Content checks (internal/content)
+
+  Variables
+  - Only {{first_name}} and {{city}}, spelled exactly like this. Other names and
+    stray {{ or }} are problems.
+  - They are filled in once, so a name containing {{city}} stays plain text.
+  - An empty or blank first name uses the campaign's fallback, such as "değerli
+    müşterimiz". The fallback is required if the text uses {{first_name}}. It
+    can hold 40 characters and no variables.
+
+  Cleaning and counting
+  - Texts are cleaned and counted like the brief: ş and a simple emoji each
+    count as 1. Joined emoji split into single ones, as in briefs.
+  - Line breaks in a name become spaces, so a name can't add one to the subject.
+
+  ┌───────────────────────────────────────┬─────────────────────────────────┐
+  │                 Check                 │             Result              │
+  ├───────────────────────────────────────┼─────────────────────────────────┤
+  │ SMS over 160 or subject over 80, for  │ Problem, with the number of     │
+  │ any recipient                         │ people and the longest example  │
+  ├───────────────────────────────────────┼─────────────────────────────────┤
+  │ Email body over 5,000                 │ Problem                         │
+  ├───────────────────────────────────────┼─────────────────────────────────┤
+  │ Selected channel has an empty text,   │ Problem                         │
+  │ or the subject has a line break       │                                 │
+  ├───────────────────────────────────────┼─────────────────────────────────┤
+  │ Unknown variable or missing fallback  │ Problem                         │
+  ├───────────────────────────────────────┼─────────────────────────────────┤
+  │ Link that isn't in the brief          │ Problem                         │
+  ├───────────────────────────────────────┼─────────────────────────────────┤
+  │ Percentage that isn't in the brief    │ Warning                         │
+  ├───────────────────────────────────────┼─────────────────────────────────┤
+  │ SMS needs more than one part          │ Warning                         │
+  └───────────────────────────────────────┴─────────────────────────────────┘
+
+  - Problems can be saved in a draft, but step 6 blocks approval. Warnings never
+    block.
+  - Links: found with or without https://. The whole address is compared, so
+    brand.com.evil.com doesn't pass as brand.com. "indirim.Hemen" is not a link.
+  - Percentages: %30, 30%, "yüzde otuz" and "30 percent" are equal.
+  - SMS parts: 160 characters, or 153 per part when split. With ş, ğ, ı, İ, ç or
+    emoji it is 70, or 67 when split.
+
+  Tests: 160/161 and 80/81 after filling, Turkish letters, emoji, empty and very
+  long names, variables inside names, look-alike links, every percentage form.
+
+  Part 2. Writing and streaming
+
+  AI answer: strict JSON holding only the requested texts:
+
+  {"sms": "…", "email_subject": "…", "email_body": "…", "first_name_fallback":
+  "…"}
+
+  - The AI gets the brief, the channels to write, our own description of the
+    rule, and the unsupported parts. That way it doesn't address "women" when
+    the audience isn't filtered by that.
+  - No channel named: both texts. Otherwise only the named ones.
+
+  Database: a new migration adds the three texts, the fallback, and whether the
+  rule or channels were edited. Older drafts simply have no text yet.
+
+  POST /api/campaigns/{id}/content answers with one JSON event per line:
+
+  ┌────────┬───────────────────────────────────────────────────────────────┐
+  │ Event  │                            Meaning                            │
+  ├────────┼───────────────────────────────────────────────────────────────┤
+  │ start  │ An attempt begins, so the page clears old text                │
+  ├────────┼───────────────────────────────────────────────────────────────┤
+  │ text   │ A few more characters for one field                           │
+  ├────────┼───────────────────────────────────────────────────────────────┤
+  │ done   │ The saved campaign and its checks. Replaces the streamed text │
+  ├────────┼───────────────────────────────────────────────────────────────┤
+  │ failed │ Nothing was saved, with a message                             │
+  └────────┴───────────────────────────────────────────────────────────────┘
+
+  - Why not the browser's SSE client: it only sends GET, which our cross-origin
+    check doesn't cover, and it would generate again after reconnecting. The
+    dashboard still uses SSE.
+  - Partial JSON: a small parser handles chunks that end inside a character or
+    escape. Streamed text is also cleaned, and output size is capped.
+  - Retry: any problem from part 1 gets one retry with the problems included. If
+    the format is still wrong, nothing is saved. If only the text has problems,
+    it is kept and flagged.
+  - Limits: 60 seconds including the retry, one generation per campaign (409),
+    and an app-wide cap of 10 per minute and 2 at a time (429), separate from
+    briefs.
+  - Browser closed: generation stops and nothing is saved. If the text was
+    already complete, it is still saved.
+  - "Continue without this" meanwhile: doesn't discard the text. It is saved
+    only if the campaign still has none.
+  - Server shutdown: running streams are stopped cleanly.
+
+  Mock AI: writes in the brief's language, using only the brief's discount and
+  link, in small chunks with short delays. Tests run without delays.
+
+  Tests: every split position, malicious output, retry, timeout, disconnect,
+  parallel requests, both caps.
+
+  Part 3. Edit and preview
+
+  ┌──────────────────────────────────────────┬──────────────────────────────┐
+  │                 Request                  │            Result            │
+  ├──────────────────────────────────────────┼──────────────────────────────┤
+  │ POST /api/campaigns/{id}/content/check   │ Checks unsaved text against  │
+  │                                          │ the current recipients       │
+  ├──────────────────────────────────────────┼──────────────────────────────┤
+  │ PUT /api/campaigns/{id}/content with the │ Saves. 409 if the draft      │
+  │  version                                 │ changed elsewhere            │
+  └──────────────────────────────────────────┴──────────────────────────────┘
+
+  Starting
+  - Writing starts by itself once, right after the brief is read. If unsupported
+    parts are open, or after a reload, there is a "Write messages" button.
+  - If writing fails, the marketer can try again or write by hand.
+
+  Editing
+  - Fields are read-only while streaming, then editable, with buttons to insert
+    variables.
+  - Checks run 400 ms after typing stops, and late answers are ignored. The
+    counter shows the longest recipient, such as "161 / 160".
+  - If a channel has no recipients, the text is checked with the fallback and
+    the page says so.
+  - The preview shows a typical recipient, the longest one, and one without a
+    name.
+  - Email is plain text and nothing uses v-html.
+
+  Saving
+  - A Save button, and a warning before leaving with unsaved edits.
+  - After a 409 your text stays on screen until you choose to load the saved
+    version.
+  - Changes from one page are sent one at a time, so it can't conflict with
+    itself.
+
+  Accessibility: screen readers hear when writing starts and ends, not every
+  chunk.
+
+  Tests: streaming, retry clearing the text, failure, reload, 160/161, late
+  checks, unsaved edits, 409, HTML shown as text.
+
+  Part 4. Channels and rule
+
+  ┌────────────────────────────────┬────────────────────────────────────────┐
+  │            Request             │                 Result                 │
+  ├────────────────────────────────┼────────────────────────────────────────┤
+  │ PUT                            │ SMS, email or both, never none         │
+  │ /api/campaigns/{id}/channels   │                                        │
+  ├────────────────────────────────┼────────────────────────────────────────┤
+  │ POST                           │ Counts an unsaved rule with the        │
+  │ /api/campaigns/{id}/preview    │ campaign's own as_of                   │
+  ├────────────────────────────────┼────────────────────────────────────────┤
+  │ PUT /api/campaigns/{id}/rule   │ Validates and saves the rule           │
+  └────────────────────────────────┴────────────────────────────────────────┘
+
+  - Both PUT requests need the version and answer 409 like content.
+  - The /audience editor becomes a shared component, so both pages behave the
+    same.
+  - Unselected texts are kept. A newly added channel without text is written by
+    hand.
+  - Changing the rule keeps as_of and the unsupported parts, and checks the
+    texts again because the longest name may differ. A note asks whether the
+    text still fits the audience.
+  - Edited rules and channels say "Changed by you" instead of "From the brief".
+
+  Tests: invalid rule, no channel, stale version, dates staying locked, texts
+  rechecked.
+
+  Finish of each part
+
+  make test, then the code-reviewer subagent, then your review. After part 4, I
+  run the example brief in the browser. DECISIONS.md is updated as we go, and
+  I'll propose the STATUS.md text.
+
+  Three questions left
+
+  1. Should a link the marketer types also be blocked if it isn't in the brief?
+     I suggest yes, as the plan says. The downside is that adding one means a
+     new draft.
+  2. Should there be a "Write again" button? I suggest no. "Edit brief" already
+     makes a new draft, and rewriting could destroy edits.
+  3. Should a brief without a usable rule offer building the audience by hand?
+     STATUS.md leaves this for step 4. I suggest no: the page already shows
+     which words to change.
+
+  Should I use these three suggestions, add all of this to docs/PLAN.md as "Step
+  4 details", and start coding part 1?

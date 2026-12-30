@@ -1,0 +1,318 @@
+
+> <ide_opened_file>The user opened the file
+  d:\user\insider-project\insider-campaign\web\src\api\dashboard.ts in the IDE.
+  This may or may not be related to the current task.</ide_opened_file>
+
+> /risk-audit
+  ⎿  Risk audit after step 7 (commit f3b0ff9)
+
+     I read the code but ran nothing. No Critical, High or Medium gaps. There are two Low gaps: one new, and one already planned (docs/AUDIT.md, finding 1). One protection is untested.
+
+     Paths are relative to d:\user\insider-project\insider-campaign\.
+
+     #: 1
+     Risk: LLM output
+     Verdict: Protected
+     Main proof: internal/campaign/suggestion.go:108,
+       internal/campaign/approve.go:49
+     ────────────────────────────────────────
+     #: 2
+     Risk: Prompt injection, layers built so far
+     Verdict: Protected
+     Main proof: internal/campaign/brief.go:22, internal/content/check.go:39
+     ────────────────────────────────────────
+     #: 2
+     Risk: Marked data in the prompt, no tools or secrets for Claude, output
+       token limit
+     Verdict: Not due yet (step 5)
+     Main proof: cmd/api/main.go:49 always uses the mock
+     ────────────────────────────────────────
+     #: 3
+     Risk: Segment queries
+     Verdict: Protected
+     Main proof: internal/segment/compile.go:19
+     ────────────────────────────────────────
+     #: 4
+     Risk: Approval
+     Verdict: Protected
+     Main proof: internal/store/approval.go:26
+     ────────────────────────────────────────
+     #: 5
+     Risk: Duplicate sends
+     Verdict: Protected; the 10 s lease margin is Untested
+     Main proof: internal/store/queue.go:21, internal/provider/client.go:102
+     ────────────────────────────────────────
+     #: 6
+     Risk: Consent
+     Verdict: Protected
+     Main proof: internal/store/audience.go:29, internal/store/queue.go:85
+     ────────────────────────────────────────
+     #: 7
+     Risk: Shared rate limit
+     Verdict: Protected
+     Main proof: internal/store/queue.go:55,
+       internal/dispatch/dispatcher.go:195
+     ────────────────────────────────────────
+     #: 7
+     Risk: Obeying Retry-After, both formats, missing or invalid
+     Verdict: Not due yet (step 8)
+     Main proof: internal/dispatch/message.go:56 uses a fixed 5 s
+     ────────────────────────────────────────
+     #: 8
+     Risk: Length limits
+     Verdict: Protected
+     Main proof: internal/campaign/review.go:186,
+       migrations/00005_messages.sql:19
+     ────────────────────────────────────────
+     #: 9
+     Risk: Date windows
+     Verdict: Protected
+     Main proof: internal/segment/compile.go:29
+     ────────────────────────────────────────
+     #: 10
+     Risk: Broad audiences
+     Verdict: Protected
+     Main proof: internal/campaign/approve.go:64
+     ────────────────────────────────────────
+     #: 11
+     Risk: Unsupported criteria
+     Verdict: Gap, Low (mock AI misses some; reported ones always block)
+     Main proof: internal/llm/mock_phrases.go:568
+     ────────────────────────────────────────
+     #: 12
+     Risk: Default channel
+     Verdict: Protected
+     Main proof: internal/campaign/draft.go:194
+     ────────────────────────────────────────
+     #: 13
+     Risk: No setup needed
+     Verdict: Protected
+     Main proof: compose.yml:36, Makefile:20
+     ────────────────────────────────────────
+     #: 14
+     Risk: Changed address
+     Verdict: Protected
+     Main proof: internal/store/queue.go:88
+     ────────────────────────────────────────
+     #: 15
+     Risk: unknown after an uncertain send
+     Verdict: Protected
+     Main proof: internal/dispatch/message.go:47, internal/store/queue.go:97
+     ────────────────────────────────────────
+     #: 15
+     Risk: 5 attempts and 15-minute limit
+     Verdict: Not due yet (step 8)
+     Main proof: internal/dispatch/dispatcher.go:38
+     ────────────────────────────────────────
+     #: 16
+     Risk: Requests from other websites
+     Verdict: Gap, Low (known, planned after step 8)
+     Main proof: internal/httpapi/server.go:47
+
+     Entry points checked for each Protected risk
+
+     1. LLM output
+     - Brief: campaign/draft.go:161 → suggestion.go:92 → store/campaigns.go:42.
+     - Texts: campaign/writer.go:84 → content/content.go:82 → store/campaigns.go:179.
+     - Every stored read: store/campaigns.go:246. Approval checks again: campaign/approve.go:55-65.
+     - Streamed text: httpapi/stream.go:34. The fields are read-only and approval is off while the AI writes (web/src/components/CampaignTexts.vue:58-65, web/src/views/CampaignView.vue:100).
+
+     2. Prompt injection (built layers)
+     - Input cleaning: campaign/brief.go:22. Strict JSON: suggestion.go:120, content/content.go:94, segment/rule.go:230.
+     - Links, variables and percentages: content/check.go:39. Variables filled once: content/content.go:66.
+     - Read-only query with a time limit: store/audience.go:143. Call cap: campaign/limit.go:36.
+     - Display: no v-html in web/src, lint rule at web/eslint.config.js:21, CSP at httpapi/server.go:94.
+
+     3. Segment queries
+     - Preview: httpapi/segment.go:79. Counting: store/audience.go:65. Review and approval: store/audience.go:94.
+     - store/campaigns.go:218 joins SQL text, but only from constants. The other queries in store/queue.go, approval.go, progress.go, deliveries.go and seed.go use parameters.
+
+     4. Approval
+     - Messages are inserted in one place only: store/approval.go:75, called from :59 inside the locked transaction.
+     - All four saves need a draft: store/campaigns.go:152, :163, :179, :200, through :218.
+     - cmd/worker, cmd/mockprovider and cmd/migrate create no messages.
+
+     5. Duplicate sends
+     - Repeated approval: store/approval.go:35, plus the unique constraint at migrations/00005_messages.sql:17.
+     - Claim, start, finish, release: store/queue.go:21, :81, :124, :144. All but the claim need the current lease.
+     - The message ID is always the key: dispatch/dispatcher.go:203, provider/client.go:103. Hidden repeats and redirects are off: client.go:77, :102.
+     - The provider ignores a repeated key: store/deliveries.go:13.
+
+     6 and 14. Consent and changed address
+     - Audience: store/audience.go:75, :106.
+     - Every attempt, retries included, goes through dispatch/dispatcher.go:181 → store/queue.go:81.
+
+     7. Shared rate limit
+     - There is one call to the provider, dispatch/dispatcher.go:202. It always follows a reserved slot (:153), and a late slot is given up (:195). Retries are claimed again and take a new slot.
+
+     8. Length limits
+     - campaign/review.go:186 measures every recipient's name from the same people that campaign/approve.go:69 turns into messages.
+
+     9. Date windows
+     - Draft review: store/campaigns.go:107. Approval: store/approval.go:47. Both use the saved date.
+     - store/audience.go:54 (preview, no campaign) uses the current time, as decided.
+
+     10. Broad audiences
+     - POST /api/campaigns/{id}/approval: httpapi/approval.go:31 → campaign/approve.go:64. The browser can't send its own "broad" value.
+
+     12. Default channel
+     - Creation: campaign/draft.go:194. Later changes need at least one channel: :124.
+
+     13. No setup needed
+     - cmd/api/main.go:33, cmd/worker/main.go:30, cmd/mockprovider/main.go:31 and cmd/migrate/main.go:32 need only what compose.yml sets.
+     - Tests: Makefile:20, compose.test.yml:18-31, Dockerfile:10, :24.
+
+     15. Uncertain sends
+     - Timeout or dropped connection: provider/client.go:111. Crash: store/queue.go:103. Later refusal: dispatch/message.go:52. Withdrawn consent or changed address: store/queue.go:97.
+
+     Gaps
+
+     [Low] The mock AI silently drops some descriptions of users
+
+     - Where: internal/llm/mock_phrases.go:542-545 and :561-569, used at internal/llm/mock.go:780 and :803
+     - Path:
+       a. The brief is "Email all customers in Izmir who write us".
+       b. The pattern for "who + verb" knows have|has|had|get|give|use|welcome|offer|make, but not write.
+       c. "who", "write" and "us" all count as harmless words, so nothing is reported.
+       d. The draft targets everyone in İzmir, with no unsupported item and nothing to block approval.
+       e. Without "in Izmir", the rule becomes all users. The typed number is then still required.
+     - Why it counts: CLAUDE.md says unsupported criteria are never silently dropped. DECISIONS.md ("The mock AI reports every word it doesn't know") doesn't record this exception. It is Low because it only affects the mock, and the page shows the rule and counts.
+     - Solution: add the other harmless verbs, such as write|send|tell|thank|keep|let, to the "who" and "that" patterns. Add this brief and one with "who thank us" to TestNothingAboutTheAudienceIsDropped.
+
+     [Low] Another website can reach the API through DNS rebinding (known)
+
+     - Where: internal/httpapi/server.go:47-51
+     - Path: a website points its own name to 127.0.0.1. The browser and the cross-origin check then see one site, so it can read a campaign and approve it.
+     - Solution: the host name check and tests in docs/AUDIT.md, finding 1. Normal cross-site requests are rejected on every route, and TestCrossOriginRequests covers that.
+
+     Untested
+
+     [Low] The 10-second lease margin
+
+     - Where: internal/dispatch/dispatcher.go:28, passed at :181
+     - Path: TestStart passes its own 10 seconds, and no dispatcher test checks the value it receives. With minLease = 0 all tests should still pass, but two workers could then send the same message at once. The shared key would still prevent a second delivery at the mock provider.
+     - Solution: in a dispatcher test, wrap Start and fail if minLease isn't longer than provider.Timeout plus the early check and the time to save the result.
+
+     Unclear
+
+     None.
+
+     Missing or different from the plan
+
+     - API key setup: the brief wants the key read from ANTHROPIC_API_KEY in .env, with a .env.example. .env.example only has API_PORT, and compose.yml:33 doesn't pass the key to api. This is step 5 work, but step 5 in docs/PLAN.md:195-197 doesn't list it. Add it there so it isn't forgotten.
+     - Finished steps 1, 2, 3, 4, 6 and 7: I found nothing else missing or different.
+     - Still open, and planned: provider faults and metrics (step 8), evals (step 5), README architecture and limitations, and the remaining session exports (step 9).
+
+     What reading can't prove
+
+     - That tests pass, or that a fresh clone starts.
+     - The real send rate under load. The design allows about 100 per second at worst (90 per second, plus up to 50 ms late and 50 ms to connect), so there is little room for extra network delay.
+     - Approval time with a large audience, and behaviour when a computer or container is paused.
+     - DNS rebinding in a real browser.
+     - Files I didn't open: the audience editor's components (AudienceView.vue, ConditionRow.vue, CityPicker.vue), StatusView.vue, the seed generator, and the session exports. I read most frontend tests, and some Go tests, only by title.
+
+> okay give me options for the gaps, well choose and add it to the next step of
+  the plan
+
+● I'll check the plan and the code behind each gap first.
+
+  Searched for 1 pattern, read 2 files, ran 4 shell commands (ctrl+o to expand)
+  ⎿  Loaded .claude\rules\go.md
+
+● Audit claims about the mock AI were only read, not run, so I'll check how far
+  that gap goes on a scratch copy.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● The gap is wider than the audit says, and its proposed fix would miss some of
+  these. I'll try both fixes on the scratch copy before recommending one.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● I ran the mock AI on a scratch copy of the repo; nothing in your project has
+  changed. The next step in the plan is step 8, reliability.
+
+  1. The mock AI drops some descriptions of users
+
+  This gap is wider than the audit says. "Who also write us", "who just get our
+  emails" and "we send offers to" are dropped too.
+
+  Option: A. Add the missing verbs (the audit's fix)
+  Result: Catches "who write us", but still misses "who also write us" and
+    "who just get our emails"
+  ────────────────────────────────────────
+  Option: B. Report anything after "who", or after "that" right after a word
+    like "customers", except a short harmless list ("are", "live", "our")
+    (recommended)
+  Result: Catches all the "who" cases above. Fits our rule that the mock
+    reports every word it doesn't know. It may sometimes flag a harmless
+    phrase
+  ────────────────────────────────────────
+  Option: C. Leave it and list it as a limitation
+  Result: No work, but breaks the "never silently dropped" rule
+
+  The existing mock AI tests pass with both A and B. B still misses "customers
+  in Izmir that write us", "we write to" and "who are with us", so I'd record
+  those as limits in DECISIONS.md.
+
+  2. DNS rebinding
+
+  You already approved the fix (allow only 127.0.0.1 and localhost), so only the
+  timing is open.
+
+  - A. Move it into step 8 as its own small commit (recommended). It doesn't
+    depend on anything else, and the deadline is in two days.
+  - B. Keep it after step 8, as planned.
+
+  3. The 10-second lease margin is untested
+
+  - A. Add a dispatcher test that fails if the margin is shorter than the
+    request timeout, the early check and the database time combined
+    (recommended). It's small and fits step 8's crash and multi-worker tests.
+  - B. Calculate the margin from the provider timeout. It then follows timeout
+    changes, but nothing tests that it is actually used.
+  - C. Do both. This is more than the risk needs, because A also catches a
+    changed timeout.
+
+  4. The API key setup is missing from the plan
+
+  - A. Add it to step 5, with the Claude client: .env.example, compose.yml, and
+    the mock when there is no key (recommended).
+  - B. Add it to step 8. The key would do nothing until step 5.
+
+  What I'd change in the docs
+
+  With 1B, 2A, 3A and 4A:
+  - docs/PLAN.md, step 8: add a first bullet, "Audit fixes: host name check, and
+    the mock AI reports unknown descriptions after 'who' and 'that'". Add the
+    lease margin to the crash tests bullet, and remove the host check from
+    "After step 8".
+  - docs/PLAN.md, step 5: add the API key setup.
+  - STATUS.md: remove the separate "Host name check" line, because step 8 would
+    cover it.
+  - docs/AUDIT.md: change finding 1 from "After step 8" to "Step 8".
+
+  Should I go with 1B, 2A, 3A and 4A and make these edits to docs/PLAN.md,
+  STATUS.md and docs/AUDIT.md, or would you pick differently?
+
+> <ide_opened_file>The user opened the file
+  d:\user\insider-project\insider-campaign\docs\PLAN.md in the IDE. This may or
+  may not be related to the current task.</ide_opened_file>
+
+> go with your recommendations and update the docs
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The docs now match your choices; no code has changed and nothing is committed.
+
+  - docs/PLAN.md (docs/PLAN.md#L188-L192), step 8: starts with the audit fixes
+    (host name check and mock AI). The lease margin test is part of the crash
+    and multi-worker tests.
+  - docs/PLAN.md (docs/PLAN.md#L196-L199), step 5: now includes the API key
+    setup.
+  - STATUS.md (STATUS.md#L24): step 8 starts with the audit fixes, so the
+    separate host check line is gone.
+  - docs/AUDIT.md (docs/AUDIT.md#L9): finding 1 is now planned for step 8.
+
+  When I build the mock AI fix, I'll add the wordings it still misses to
+  DECISIONS.md.

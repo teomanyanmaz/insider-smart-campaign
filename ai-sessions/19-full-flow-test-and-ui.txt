@@ -1,0 +1,1955 @@
+> Read docs/PLAN.md, step 9.
+
+  Goal for the step: Testing that the whole flow works correctly, improving the ui
+  The step is finished when: I can correctly follow the flow, can use the project only with the steps on readme. wait until those are over to deal with the session exports.
+
+  For now, only plan. Give me:
+  1. a short plan
+  2. edge cases the plan misses
+  3. your questions
+  4. potential skills to use to improve the ui with ratings and recommendations.
+  5. potential skills to better test the flow and try to find security gaps or bugs.
+  Don't write code until I say OK.
+
+● I'll read the plan, status, README and the current UI first.
+
+  · Ran: Read the plan
+  · Ran: Read status and readme
+  · Ran: List project files and show run configuration (failed)
+      ⎿ Exit code 1
+        .claude/agents/code-reviewer.md
+        .claude/agents/risk-auditor.md
+  · Ran: Read the audit and the case brief
+  · Ran: Find step 9 and the plan's headings
+  · Ran: Read the main pages and styles
+  · Ran: Read the dashboard, texts and approval components
+  · Ran: Read the Docker setup and check its current state (failed)
+      ⎿ PreToolUse:Bash hook error: [node "${CLAUDE_PROJECT_DIR}/.claude/hooks/protect-env.mjs" || exit 2]: Blocked: it names an .env file. Don't work around this. Use …
+
+● A hook blocked that last command because it checked for `.env`. I'll drop that check and won't look at the file.
+
+  · Ran: Read the build order, approval, sending and verification sections
+  · Ran: Read the Docker setup and project settings
+  · Ran: Check whether Docker and the app are running
+  · Ran: Read the full flow test, decision headings and eval report
+  · Ran: Read the rest of the dashboard and campaign components
+
+● The app is already running, so I'll look at it as it is now. I'll also check that the README's clone link works and search for skills that aren't installed.
+
+  · Ran: Check unpushed commits, public access to the repository and installed skills
+  · Ran: Read the campaign list and response headers of the running app
+  · playwright__browser_navigate http://127.0.0.1:8080/campaigns/14
+  · WebSearch
+  · WebSearch
+  · WebSearch
+  · Ran: List installed plugins and available marketplaces
+  · playwright__browser_take_screenshot
+  · Ran: Read the candidate design and security plugins that are on disk
+  · WebSearch
+
+● The fixed Compose project name and the date matter for a fresh clone test, so I'll check those, then look at the other pages.
+
+  · Ran: Look for date dependence and browser assumptions
+  · Ran: Read the security plugin's cost and requirements
+  · playwright__browser_navigate http://127.0.0.1:8080/campaigns
+  · playwright__browser_take_screenshot
+  · Ran: Check how tests and seed data behave when the year changes
+
+● One test (`TestEveryExpectedAudienceSaysSomething`) could depend on the day it runs. That matters because reviewers will probably run it in January, so I'll check.
+
+  · Ran: List the briefs that use calendar periods
+  · Ran: Check how recent the seeded orders are
+  · playwright__browser_resize
+
+● The date test looks safe for January. Last, a look at the start page and mobile width.
+
+  · playwright__browser_navigate http://127.0.0.1:8080/campaigns/14
+  · playwright__browser_evaluate
+  · playwright__browser_navigate http://127.0.0.1:8080/campaigns/new
+  · playwright__browser_take_screenshot
+  · playwright__browser_console_messages
+  · playwright__browser_close
+  · Ran: Check that the look around left nothing in the repository
+
+● ## 1. Plan
+  I read the plan and looked at the running app, without changing anything.
+
+  1. **Test the flow by hand.** I'd run a separate copy on another port, without a key, so your 15 drafts stay untouched. I'd go from the example brief to a finished send, then try double approval, two tabs, reload, withdrawn consent and stopping a worker or the provider mid-send.
+  2. **Fix the bugs found**, each with a test.
+  3. **Improve the UI:**
+     - **Campaign page:** follow the real order: brief, audience, texts, approval. Approve is now about 2,400 px down (3,090 on a phone). Collapse the text of a channel that isn't selected.
+     - **Dashboard:** move campaigns to the top. They now sit under empty graphs and tables of zeros.
+     - **Start page:** add a clickable example brief and a clear main button.
+     - **All pages:** give each its own browser tab title.
+  4. **Add the automated browser test** in a container, once the UI is stable.
+  5. **Update the docs:** README, STATUS and PLAN, with your approval.
+  6. **Test a fresh clone** using only the README, then you run `/risk-audit`.
+
+  ## 2. Edge cases the plan misses
+  - **A fresh clone here isn't fresh.** `compose.yml` has a fixed project name, so a second clone reuses your database and containers. The test needs its own project name and port.
+  - **The example sends too fast to withdraw consent.** 152 emails take about 2 seconds. "All users" takes about 45, so the README should suggest that.
+  - **Random provider faults would make the browser test unreliable.** It needs faults off, its own database and no key.
+  - **No campaign in your current database has been approved.** Sending and the live dashboard need the closest look.
+  - **UI changes can break component tests** that check text or order.
+  - **The security policy blocks outside fonts and CDNs**, which design skills often suggest.
+  - **README gaps:**
+    - The "In development" note is outdated.
+    - The architecture summary is missing.
+    - It should say that you tested with real Claude, with the eval report as proof.
+    - The limitations should include misleading but valid AI text, and the features that weren't built.
+
+  ## 3. Questions
+  1. **Should the browser test be part of `make test`?** I recommend a separate `make test-browser`. The browser image is large, and a failed download would break a required command. This changes the plan.
+  2. **How far should the UI go?** I recommend better layout, hierarchy and spacing, with no new brand or libraries.
+  3. **May I update component tests when a UI change intentionally changes text or order?** I'd list each one.
+  4. **Can "Refresh dates" and building an audience by hand stay out?** I recommend listing them as limitations.
+  5. **Will you do one full run with Claude, through approval?** The evals don't cover approval and sending. It uses your key.
+
+  ## 4. Skills for the UI
+  Ratings are for this project. I haven't read the Vercel or Impeccable skills themselves, only descriptions.
+
+  | Skill | Rating | Recommendation |
+  |---|---|---|
+  | `frontend-design` (Anthropic, not installed) | 8/10 | **Use.** It pushes for bold looks, so I'd limit it to question 2. |
+  | `dataviz` (available) | 7/10 | **Use** for the dashboard only. |
+  | `web-design-guidelines` (Vercel, not installed) | 7/10 | Optional final check of accessibility and usability. It downloads its rules when it runs. |
+  | `impeccable` (not installed) | 5/10 | Skip, overlaps with `frontend-design`. |
+  | `ui-ux-pro-max` (installed for another project) | 4/10 | Skip. It generates whole design systems, which is too much here. |
+
+  ## 5. Skills for testing and security
+
+  | Skill or tool | Rating | Recommendation |
+  |---|---|---|
+  | Playwright browser tools (connected, not a skill) | 9/10 | **Use** for the flow test. |
+  | `/risk-audit` (yours) | 9/10 | **Use** at the end. It knows your hard rules, and `AUDIT.md` only covers the run after step 6. |
+  | `claude-security` (Anthropic, not installed) | 8/10 | **Use once**, at medium, before the UI work. It checks its own findings but uses many tokens. Its report folder shouldn't be committed. |
+  | `/security-review` (available) | 6/10 | Use on the step 9 changes. It only checks pending changes. |
+  | `/code-review` (available) | 5/10 | Skip, your `code-reviewer` already does this. |
+  | `webapp-testing` (Anthropic, not installed) | 4/10 | Skip. It uses Python on your computer, but our tests must need only Docker. |
+  | Trail of Bits skills (not installed) | 3/10 | Skip, too specialised for the time left. |
+
+  To install the two I recommend:
+  ```
+  /plugin install frontend-design@claude-plugins-official
+  /plugin install claude-security@claude-plugins-official
+  ```
+  Choose user scope, so nothing is added to the repo.
+
+  If time runs short, I'd drop UI details first, never the flow test, README or fresh clone.
+
+  Sources: [frontend-design](https://claude.com/ja-jp/plugins/frontend-design), [web-design-guidelines](https://claude-plugins.dev/skills/@vercel-labs/agent-skills/web-design-guidelines), [design skills overview](https://skills.sh/topic/design), [webapp-testing](https://www.skills.sh/anthropics/skills/webapp-testing), [Trail of Bits](https://github.com/trailofbits/skills)
+
+  Is it OK to start with the flow test in a separate copy, and do you agree with my recommendations for questions 1–4?
+
+> - Will you do one full run with Claude, through approval? yes i will
+  - ok with your recommendation on others.
+
+  for the skills, yes to frontend-design, web-design-guidelines, playwright, claude-security.
+  lets install these first, re-plan around these. and wait for my approval
+
+● Installing the three at user scope, so nothing goes into the repo. Playwright is already connected. The Vercel skill is third-party, so I'll read it before installing it.
+
+  · Ran: Check that the Claude command line can install plugins
+  · Ran: Download the Vercel skill to a temporary folder and read it with its rules
+
+● The Vercel skill is only text: a skill file and its rules, no scripts. I'll copy it over. `claude` isn't on the PATH, so I'll look for the one in the VS Code extension.
+
+  · Ran: Verify the Vercel rules and copy the skill to the user's skills
+  · Ran: Find the Claude program of the VS Code extension
+
+● The checksum didn't match, and my command copied the skill anyway. Git for Windows may have changed the line endings, so I'll check before relying on it.
+
+  · Ran: Compare the checksum with and without Windows line endings
+  · Ran: Install the two Anthropic plugins for the user and check the repository stays clean
+
+● The mismatch was only Windows line endings: the content is identical to the pinned original. The installer also warned about a `claude-security` hook, so I'll read what it does.
+
+  · Ran: Read the security plugin's hooks
+  · Ran: Read how a scan is scoped, what it writes and how it treats secrets (failed)
+      ⎿ PreToolUse:Bash hook error: [node "${CLAUDE_PROJECT_DIR}/.claude/hooks/protect-env.mjs" || exit 2]: Blocked: it names an .env file. Don't work around this. Use …
+  · Ran: Check what the project's own key protection covers
+  · Searched: secret|credential value|ignored file|untracked|CLAUDE-SECURITY-|commit(ted)? (the|this) re…
+  · Ran: Measure the code to scan and how the component tests find things
+
+● All four are ready, and nothing was added to the repo.
+
+  | Tool | Status |
+  |---|---|
+  | `frontend-design` | Installed. Type `/reload-plugins` to load it. |
+  | `claude-security` | Installed. Its hooks can only block or notify, so our `.env` protection still applies. |
+  | `web-design-guidelines` | Installed and already loaded. It's text only, and its rules match the original. I was wrong earlier: they are included, not downloaded. |
+  | Playwright | Already connected. |
+
+  ## New plan
+
+  **1. Find problems**
+  - **Flow test (me, Playwright):** a separate copy on port 8090 without a key.
+    - **Normal flow:** the example brief through to a finished send.
+    - **Problem cases:** double approval, two tabs, reload while the AI writes, over 160 characters, unsupported parts, "all users", withdrawn consent, and a worker or the provider stopping mid-send.
+  - **Security scan (you start it, at the same time):** I make a clean clone at `d:\user\insider-project\scan-clone`. You open Claude Code there and run `/claude-security` at medium.
+    - The clone has no `.env`, so the scan can't read your key, and its report stays out of the repo.
+    - I'd limit it to the app code, about 15,000 lines, to save tokens.
+  - **Stop:** I show you one list from both, with what I'd fix or reject.
+
+  **2. Fix the real problems.** Each fix gets a test, then `make test` and `code-reviewer`.
+
+  **3. Improve the UI**
+  - **Design first (`frontend-design`):** colours, type and a wireframe of each page. **Stop** for your approval before I write code.
+  - **Build, one commit each:**
+    1. Shared styles, main buttons and tab titles
+    2. Start page with a clickable example
+    3. Campaign page in the order brief, audience, texts, approval
+    4. Dashboard with campaigns first
+  - **Check (`web-design-guidelines`):** accessibility, focus, forms and long texts, then screenshots at desktop and phone width.
+  - **Our rules win:** no outside fonts, no CSS framework, no dark mode, and headings stay in sentence case although the Vercel rules want Title Case.
+
+  **4. Add the browser test.** `make test-browser` runs the full flow in a container, with its own database, no key and faults off. It includes withdrawing consent mid-send. I'd update `PLAN.md` and add the reason to `DECISIONS.md`.
+
+  **5. Finish**
+  1. You do the full run with Claude, on the final code. Take screenshots of the approved campaign and the dashboard as proof for the README.
+  2. I propose the exact README, STATUS and CLAUDE.md changes, for your approval.
+  3. I test a new clone using only the README, including `make test`, with its own project name and port so it can't reuse your database.
+  4. You run `/risk-audit`, and I fix what's real.
+
+  Session exports come after all of this.
+
+  **If time runs short,** I'd drop the UI polish first, then the browser test. The flow test, README and fresh clone stay.
+
+  Is it OK to start phase 1: run the separate copy on port 8090 and create the clone at `d:\user\insider-project\scan-clone`?
+
+> /reload-plugins
+
+> ok, start phase 1
+
+● Creating the clone from GitHub, as the README describes, and starting the copy from it. The clone has no `.env`, so the copy can't use your key.
+
+  · Ran: Clone the repository and start a separate copy of the app on port 8090
+  · Ran: Check the cloned commit, the app's health and its routes
+  · playwright__browser_run_code_unsafe
+
+● The start of the flow works, and the texts stream in. Next: limits, two tabs and double approval. At the same time I'll prepare a brief with unsupported parts and an "all users" draft.
+
+  · playwright__browser_run_code_unsafe (failed)
+      ⎿ ### Error
+        Error: locator.click: Error: strict mode violation: getByLabel('SMS', { exact: true }) resolved to 2 elements:
+        1) <input type="checkbox" data-v-a245b0d0="" aria-disabled="false"/> aka getByRole('checkbox', { name: 'SMS' })
+  · Ran: Send difficult and hostile briefs to the separate copy
+
+● Backend answers are all correct. The browser script stopped because my selector matched two elements, which isn't an app bug, so I'll fix it and continue.
+
+  · playwright__browser_run_code_unsafe
+  · playwright__browser_run_code_unsafe
+  · Ran: Check campaign 1, then break the worker, provider and API while campaign 2 is sent
+
+● The faults ran after the browser script instead of during it, but the dashboard tab stayed open, so I can still see whether it recovered. Checking that and the final results together.
+
+  · playwright__browser_run_code_unsafe
+  · Ran: Check the final results for duplicates, lost messages and consent
+  · Ran: Try to get around the approval checks directly through the API
+  · playwright__browser_run_code_unsafe
+  · playwright__browser_handle_dialog (failed)
+      ⎿ ### Error
+        Error: The tool "browser_handle_dialog" can only be used when there is related modal state present.
+        ### Page
+  · playwright__browser_run_code_unsafe (failed)
+      ⎿ ### Error
+        TimeoutError: locator.innerText: Timeout 30000ms exceeded.
+        Call log:
+
+● The earlier script was still running in the background and moving the same page, so the two collided. I'll wait for it to finish, then rerun once in its own tab.
+
+  · playwright__browser_run_code_unsafe
+  · Ran: Stop the separate copy's database for a few seconds, then start it again
+  · playwright__browser_run_code_unsafe
+  · Read .playwright-mcp/sending.jpeg
+  ◦ Background command "Stop the separate copy's database for a few seconds, then start it again" completed (exit code 0)
+  · Ran: Withdraw consent between opening and approving, and read the outage results
+  · Searched: Loading the campaign|AbortSignal.timeout|timeout\(|_000|TIMEOUT
+  · playwright__browser_close
+  · Ran: Confirm the repository and the user's own app are untouched
+
+● The clone already contains a `CLAUDE-SECURITY` folder that I didn't make, so I'll check whether you've started the scan.
+
+  · Ran: Look at the scan folder in the clone
+
+● The flow test is done: **I found no bugs in sending or safety, only UI issues.** Your scan has been running in the clone since 16:27, so I'm leaving that folder alone.
+
+  I tested the copy on port 8090 with the mock AI. Your own app and the repo are unchanged.
+
+  ## What works
+
+  | Test | Result |
+  |---|---|
+  | Example brief to finished send | 320 of 320 sent |
+  | 7,361 messages with a killed worker, stopped provider and restarted API | 7,357 sent once each, 4 skipped after I withdrew consent. No duplicates, none lost |
+  | Rate limit | At most 90 per second per channel |
+  | Double-clicking Approve in two tabs, and 20 approvals at once | One set of messages each time |
+  | Approving an outdated tab, or after consent changed | Refused, and the page asks you to check again |
+  | Text over 160 characters, unknown variable, new link | Blocks approval |
+  | Approving through the API with open unsupported parts or without the typed number | Refused |
+  | Hostile rules, HTML in a text, requests from another website | Refused, or shown as plain text |
+  | Database stopped for 12 seconds | Clear error, nothing approved, works again afterwards |
+  | Phone width (390 and 320 px) | No sideways scrolling |
+
+  **Not tested in the browser:** Claude (your run later) and an address that changes after approval, which has automated tests. I didn't run `make test`, because no code changed.
+
+  ## What I'd improve in the UI phase
+  1. **The campaign being sent is hard to find.** A newer draft is listed above it, and the list is far down the dashboard.
+  2. **"Message in the queue" stays in the consent list** after the message was sent or skipped, until you click Refresh.
+  3. **A campaign that doesn't exist** still has the heading "Campaign draft".
+  4. **The page doesn't say why the mock AI was used** when there is no key.
+  5. **Texts can start with a lowercase letter** for people without a first name: "değerli müşterimiz, sepetin seni bekliyor!". The preview only shows a real name, so you wouldn't notice. I'd preview that version too.
+
+  These come on top of the layout changes already in the plan.
+
+  ## Next
+  Tell me when the scan is finished. I'll check each finding against the code and show you one list of what to fix or reject before I change anything. Until then, I'm keeping the copy on port 8090 running so I can try the findings on it.
+
+> okay scan is finished
+
+  · Ran: Read the security scan's report
+  · Ran: Try the findings on the separate copy
+  · Ran: Find the scan's list of rejected candidates
+  · Ran: Search git history for keys and read the places the scan did not follow up
+
+● The scan's working files are gone, so I can't review the rejected candidates. My link test stopped on a Windows text encoding problem, so I'll finish it and check what the scan's fix would change.
+
+  · Ran: Finish the link test and try the possible fix outside the project
+  · Searched: link
+  · Ran: Read the decisions the scan refers to
+
+● The scan covered the whole repo at medium. It reported **five findings, none critical or high, and one is worth fixing.** I tried them on the copy or checked them in the code. No project code has changed.
+
+  ## Findings
+
+  | # | Finding | Confirmed? | My recommendation |
+  |---|---|---|---|
+  | F25 | The link check misses some addresses (Low) | **Yes.** "evil.कॉम/kazan" isn't blocked. "ア・shop.com" passes as the brief's own "shop.com" | **Fix** |
+  | F24, F1 | Another website can reach the API through DNS rebinding (Medium and Low, the same problem) | **Partly.** A request with a rebound website's headers created a draft. I didn't try it in a browser | **Keep as accepted**, but describe it better |
+  | F2 | No login, so anyone who can reach the port can approve (Low) | **Yes**, by design | **Reject.** Only your computer can reach the port, and login is out of scope |
+  | F3 | Anyone who can reach the port can change consent, with no record of who did (Low) | **Yes**, by design | **Reject.** It only exists for the demo. List it as a limitation |
+
+  **F25** matters because new links must block approval. It's a small change to one pattern in [check.go](internal/content/check.go#L122). I tried it outside the project: it catches all four cases I tried and flags no extra normal text.
+
+  **F24/F1:** you accepted this on 29 December, and the scan adds nothing that changes that. But [DECISIONS.md:42](DECISIONS.md#L42) says "Other websites can't change data", which isn't fully true.
+
+  ## What the scan didn't cover
+  - **Git history:** it couldn't read it, so I searched all commits for common key formats, including the session exports. No keys found.
+  - **Six places it didn't follow up:** I read the code around them and saw no problem.
+  - **Known vulnerabilities in dependencies:** not checked. I can run `govulncheck` and `npm audit` in Docker. They send package names and versions to public databases, but no code.
+  - **Rejected candidates:** 27 were dropped, and the report doesn't list them.
+
+  ## Phase 2
+  1. **Fix the link check** and add tests for these addresses, then run `make test` and `code-reviewer`.
+  2. **Correct the docs:**
+     - `DECISIONS.md`: line 42 mentions the DNS rebinding exception.
+     - `docs/AUDIT.md`: a short section with this scan's results.
+     - `README.md`, limitations. Replace the current line with: "There is no login, and the app is meant to run only on your own computer. It doesn't record who approved a campaign or changed consent. While it is running, a malicious website could use a trick called DNS rebinding to read data, approve campaigns and change consent."
+  3. **Check the dependencies.**
+
+  The five UI issues from the flow test stay in phase 3.
+
+  Is it OK to start phase 2: fix the link check, make these three doc changes, and run the two dependency checks?
+
+> ok, start phase 2
+
+● Reading the code and tests with the project's Go rules, and starting the dependency checks alongside.
+
+  · Read internal/content/check.go
+  · Read internal/content/check_test.go
+  · Ran: Check Go and web dependencies for known vulnerabilities in Docker
+
+● The Go code has no known vulnerabilities. npm reports 5 moderate ones, seemingly only in test tools, which I'll confirm. First I'll add the tests and see them fail, then the fix.
+
+  · Edit internal/content/check_test.go
+  · Edit internal/content/check_test.go
+  · Edit internal/content/check_test.go
+  · Ran: Run the new tests before the fix, and audit only what ships
+      ⎿ check_test.go:160: "ア・shop.com/indirim": got [], want "ア・shop.com/indirim"
+        check_test.go:160: "evil·shop.com/indirim": got [], want "evil·shop.com/indirim"
+        FAIL
+        FAIL insider-campaign/internal/content 0.904s
+        FAIL
+
+● The five new cases fail as expected, and nothing that ships in the web app has a known vulnerability. Now the fix and the doc changes you approved.
+
+  · Edit internal/content/check.go
+  · Ran: Apply the approved doc changes and build the test images
+
+● Both images are built. I'm running the full web and Go suites side by side.
+
+  · Ran: Run the web tests
+  · Ran: Run the Go tests
+
+● All tests pass: 378 web tests and every Go package. Cleaning up the test containers and starting the `code-reviewer`, as your rules ask.
+
+  · Ran: Remove the test containers
+  · Started subagent code-reviewer: Review the link check fix
+
+● The link fix and doc changes are done, and all tests pass. Nothing is committed yet. The `code-reviewer` is still checking the change. When it finishes, I'll check its findings and give you the final summary of phase 2.
+
+● Both findings make sense. The first is a real hole: "evil－shop.com" with a wide hyphen would pass as "shop.com". I'll add tests to confirm it before fixing.
+
+  · Edit internal/content/check_test.go
+  · Ran: Confirm the reviewer's finding with tests, then fix it and test again
+      ⎿ FAIL insider-campaign/internal/content 0.829s
+        FAIL
+        after:
+        internal/content/check_test.go
+        ok insider-campaign/internal/content 0.826s
+  ◦ Agent "Review the link check fix" finished
+
+● Confirmed and fixed. `gofmt` complains about comment alignment in the test file, so I'll format it. I'll also record the reviewer's second finding as a known trade-off, then rerun the full suites.
+
+  · Ran: Format the test file, record the trade-off and rebuild the test images
+  · Ran: Run the web tests
+  · Ran: Run the Go tests
+  · Ran: Look for earlier UI decisions that phase 3 has to respect
+
+● **Phase 2 is done.** The link check is fixed, the docs are updated and all tests pass (378 web tests and every Go package). Nothing is committed yet.
+
+  ## Changed
+  - **Link check** ([check.go](internal/content/check.go#L111-L126)): new links like "evil.कॉम" now block approval, and "ア・shop.com" no longer passes as the brief's "shop.com". I added tests for these and saw them fail before the fix.
+  - **README and `DECISIONS.md`:** the wording you approved.
+  - **`docs/AUDIT.md`:** a new section with the scan's results and what we decided.
+
+  ## Code review: 2 findings, both real
+
+  | Finding | Result |
+  |---|---|
+  | Similar characters still got through, such as a wide hyphen in "evil－shop.com" | **Fixed**, with tests |
+  | If the brief itself has "indirim·shop.com" with no space, a correct "shop.com" in the text is reported too | **Accepted.** It's rare, and allowing it would weaken the check. I added this to [DECISIONS.md:110](DECISIONS.md#L110) |
+
+  ## Dependencies
+  - **What ships:** no known vulnerabilities, in Go or the web app.
+  - **Test tools:** npm reports 5 moderate problems, all from `@vue/test-utils`. They never reach users, and npm's fix would install an older version, so I left them.
+
+  ## One change to the UI plan
+  I had planned to collapse the text of a channel that isn't selected. But [DECISIONS.md:113](DECISIONS.md#L113) says it stays visible on purpose: in the case example, nobody would otherwise notice that an SMS was written too. I'll keep it visible and only make it less prominent.
+
+  ## Next
+  Phase 3 starts with the design: colours, type and a wireframe of each page, for your approval before I write any code.
+
+  The copy on port 8090 and `scan-clone` are no longer needed. Deleting the clone also deletes the full scan report, but the results are in `docs/AUDIT.md`.
+
+  Is it OK to do these three things: commit phase 2 as "fixed links that got past the check and added the security scan results" (without pushing), delete the copy on port 8090 with its test data and the `scan-clone` folder, and start the phase 3 design?
+
+> yes, do all three and start the phase 3 design
+
+  · Ran: Commit phase 2, then list what would be deleted
+      ⎿ insider-flow-mock-provider-1
+        insider-flow-migrate-1
+        insider-flow-db-1
+        insider-flow_db-data
+        Shell cwd was reset to d:\user\insider-project\insider-campaign
+  · Skill frontend-design:frontend-design
+  · Ran: Look at the leftover settings file and the live dashboard data
+  · Ran: Read the remaining components that the design touches
+  · Ran: Check the contrast of the colours I have in mind
+  · Ran: Delete the separate copy with its test data and the scan clone
+  · Write C:/Users/user/AppData/Local/Temp/claude/s/501254952230/scratchpad/design/index.html
+  · Ran: Show the mockup on this computer only, so I can take screenshots
+  · playwright__browser_run_code_unsafe
+  · Read .playwright-mcp/mock-campaign.png
+  · Read .playwright-mcp/mock-dashboard.png
+  · Read .playwright-mcp/mock-start.png
+  · Read .playwright-mcp/mock-phone.png
+  · Ran: Fix the three problems in the mockup
+  · playwright__browser_run_code_unsafe
+  · Read .playwright-mcp/mock-rate.png
+  · TaskStop
+  · Ran: Confirm the repository is clean and the mockup is in place
+
+● Phase 2 is committed as `8797987` on `master`, not pushed. The copy on port 8090 and `scan-clone` are deleted. The phase 3 design is ready for your review, and I haven't changed any project code for it.
+
+  **Open the mockup in your browser.** It shows the start page, a campaign and the dashboard with your real texts:
+  `C:\Users\user\AppData\Local\Temp\claude\s\501254952230\scratchpad\design\index.html`
+
+  ## Main idea
+  The message is the most important thing on the page, so the preview looks like what the customer gets: a chat bubble for SMS and a mail for email. Only messages have round shapes. Everything else stays plain.
+
+  ## Colours and type
+
+  | Use | Colour |
+  |---|---|
+  | SMS, on every page | Plum `#8C2F74` |
+  | Email, on every page | Blue `#1C5FB0` |
+  | Main buttons and links | Dark green `#0C5F55` |
+  | Text, background | `#17252B` on white and `#EDF1F2` |
+  | Problems | Red `#A1231D` |
+
+  - **Readability:** the text colours I checked have a contrast of at least 5.4 to 1 (4.5 is the usual minimum). Channels and statuses always have a text label too.
+  - **Font:** your computer's own font, so nothing is downloaded. Briefs are larger than the labels and notes around them.
+
+  ## Pages
+  - **Start:** a clear main button and three examples that fill in the brief: a small audience, everyone, and one with a part that can't be used.
+  - **Campaign:** brief, audience, texts. On a wide screen the approval box stays visible beside them. On a phone it comes last.
+  - **Texts:** each field has its preview beside it. You can switch the preview to someone without a first name, so you'd notice "değerli müşterimiz, sepetin…".
+  - **Dashboard:** what is being sent now comes first, then the send rate, campaigns, consent, totals and failures. Empty graphs are hidden. Failed requests go below the line, because red inside plum was hard to see.
+  - **Audience and System status:** same layout, new style.
+  - **Small fixes:** tab titles, a "Campaign not found" heading, and a note that the mock AI was used because no API key is set.
+
+  **A correction:** I said "Message in the queue" stays until you click Refresh. That's only true while a campaign is being sent. It disappears when sending ends, and the page already explains this, so I'll leave it.
+
+  ## How I'd build it
+  - Four commits, as planned: shared styles, start page, campaign page, dashboard. Only the web app changes, not the backend.
+  - For each one I'd run the tests and `code-reviewer`, and list every test I had to update because text or order changed.
+  - I'd add the channel colours and the approval box to `DECISIONS.md`.
+
+  Do you approve this design, so I can start building the four commits, or would you like to change something first?
+
+> ok, design approved, start building the four commits
+
+● Starting with commit 1, the shared styles. I'll read the files with the project's web rules loaded and find everything that uses the shared styles.
+
+  · Read web/src/style.css
+  · Read web/src/App.vue
+  · Read web/src/router/index.ts
+  · Ran: Find where shared styles are used and how tests open pages
+
+● I know the structure now. Many components repeat the same card, heading and note styles, so I'll move those into `style.css` and remove the copies. Reading the style parts I'll edit.
+
+  · Ran: Find where each component's styles start (failed)
+      ⎿ PreToolUse:Bash hook error: [node "${CLAUDE_PROJECT_DIR}/.claude/hooks/protect-env.mjs" || exit 2]: Blocked: a search through all files also reads .env. Don't w…
+  · Write web/src/style.css
+  · Write web/src/router/title.ts
+
+● The hook blocks searches through `.`, so I'll name the folders instead.
+
+  · Ran: Find the repeated styles in the tracked files
+  · Read web/src/components/AudienceCounts.vue
+  · Read web/src/components/AudienceEditor.vue
+  · Read web/src/components/CampaignApproval.vue
+  · Read web/src/components/CampaignMessages.vue
+  · Read web/src/components/CampaignReview.vue
+  · Read web/src/components/CampaignTexts.vue
+  · Read web/src/components/ConsentList.vue
+  · Read web/src/components/RecentFailures.vue
+  · Read web/src/components/SendRate.vue
+  · Read web/src/components/SendingProgress.vue
+  · Read web/src/views/CampaignView.vue
+  · Read web/src/views/DashboardView.vue
+  · Read web/src/views/NewCampaignView.vue
+  · Read web/src/views/StatusView.vue
+  · Read web/src/views/AudienceView.vue
+  · Read web/src/views/NotFoundView.vue
+  · Read web/src/components/LostEdits.vue
+  · Read web/src/components/CityPicker.vue
+  · Read web/public/favicon.svg
+
+─── Claude Code summarized the conversation here to free up space ───
+
+  · Read web/src/style.css
+  · Read web/src/router/title.ts
+  · Ran: List the web source files and show the router and app shell
+  · Edit web/src/components/AudienceCounts.vue
+  · Edit web/src/components/AudienceCounts.vue
+  · Edit web/src/components/AudienceCounts.vue
+  · Edit web/src/components/AudienceCounts.vue
+  · Edit web/src/components/AudienceEditor.vue
+  · Edit web/src/components/CampaignApproval.vue
+  · Edit web/src/components/CampaignApproval.vue
+  · Edit web/src/components/CampaignMessages.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/RecentFailures.vue
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/SendingProgress.vue
+  · Edit web/src/components/SendingProgress.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/NewCampaignView.vue
+  · Edit web/src/views/NewCampaignView.vue
+  · Edit web/src/views/NewCampaignView.vue
+  · Edit web/src/components/LostEdits.vue
+  · Edit web/src/components/CityPicker.vue
+  · Edit web/public/favicon.svg
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/NewCampaignView.vue
+  · Edit web/src/views/StatusView.vue
+  · Edit web/src/views/AudienceView.vue
+  · Write web/src/views/NotFoundView.vue
+  · Ran: Show test helpers, remaining radii and other scoped styles
+  · Write web/src/router/title.test.ts
+  · Ran: Build and run the web tests in Docker
+
+● The tests find that section by its `counts` class, so I'll put the class back and leave the tests alone.
+
+  · Edit web/src/components/AudienceCounts.vue
+  · Ran: List CSS classes the tests depend on
+  · Ran: Build and run the web tests in Docker
+  · Ran: Start a separate keyless copy of the app on port 8090
+
+● The approval tests find the button by its `approve` class, so I'll keep that name next to `main` too.
+
+  · Edit web/src/components/CampaignApproval.vue
+  · Ran: Run the web tests and list selectors the tests use
+  · playwright__browser_run_code_unsafe
+
+● All 385 web tests pass. No test was changed, and one file was added.
+
+  · Ran: Find the screenshots and show changes
+  · Ran: Run the Go tests in the background
+  · Read .playwright-mcp/c1-start.png
+  · Read .playwright-mcp/c1-campaign.png
+  · Read .playwright-mcp/c1-dashboard.png
+  · Read .playwright-mcp/c1-audience.png
+  · Started subagent code-reviewer: Review shared styles commit
+  · Edit web/src/style.css
+  · Edit web/src/style.css
+  · Ran: Check how the mock AI reads the example briefs
+  · Read web/src/views/NewCampaignView.test.ts
+
+● All three examples are read as intended, so commit 2 needs no backend change. I'm waiting for the code review and the Go tests before committing the first part.
+
+● All four findings are real. The border one is already fixed, so I'll fix the other three.
+
+  · Edit web/src/style.css
+  · Edit web/src/style.css
+  · Edit web/src/router/title.test.ts
+  · Edit web/src/router/title.test.ts
+  · Ran: Check the Go test result
+  ◦ Agent "Review shared styles commit" finished
+  · Edit web/src/style.css
+  · Ran: Rebuild and run the web tests
+  · Ran: Update the separate copy with the fixes
+  ◦ Background command "Run the Go tests in the background" completed (exit code 0)
+
+● Both suites pass. A quick check of the fixes in the browser before the commit.
+
+  · playwright__browser_run_code_unsafe
+  · Ran: Commit the shared styles and tab titles
+      ⎿ M web/src/views/DashboardView.vue
+        M web/src/views/NewCampaignView.vue
+        M web/src/views/NotFoundView.vue
+        M web/src/views/StatusView.vue
+        ba651e1 added shared styles, clear main buttons and names for the browser tabs
+  · Read web/src/views/NewCampaignView.vue
+  · Ran: Show the styles of the approved mockup
+  · Ran: Show the markup of the approved mockup
+
+● Commit 1 is in (`ba651e1`). Now commit 2, the start page.
+
+  · Edit web/src/views/NewCampaignView.vue
+  · Edit web/src/views/NewCampaignView.test.ts
+  · Ran: Rebuild and run the web tests
+  · Ran: Update the separate copy and check the Turkish example
+  · playwright__browser_run_code_unsafe
+  · Started subagent code-reviewer: Review start page commit
+  · Read .playwright-mcp/c2-start.png
+  · Read .playwright-mcp/c2-phone.png
+  · Ran: Read the components and decisions for the campaign page
+  · Read web/src/views/CampaignView.test.ts
+  · Ran: Read tests about the review and text previews
+
+● The start page looks right at both widths. While it's reviewed, I'll look up what the campaign page tests rely on.
+
+  · Ran: Read remaining text tests, usages and when the mock AI is chosen
+
+◆ Report from subagent:
+  ### [Low] No test keeps the example briefs working with the mock AI
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\views\NewCampaignView.vue:50-66`. The missing cases belong in `d:\user\insider-project\insider-campaign\internal\llm\mock_test.go`.
+    - **Problem:** The page now promises a result for each brief ("Everyone…", "Has a part that can't be used"), but this was only checked by hand. The mock reports every word it doesn't recognise. A later change to its phrase lists could turn "all users" into "No audience found", or stop reporting "women over 30". All tests would still pass, and a user without an API key would see a broken example.
+    - **Confirmed by:**
+      - A search of `internal/`, `evals/briefs.json` and `web/src/` finds the second and third briefs only in the view, plus the third in its own test. The view test stubs the server, so it never checks the promised result.
+      - The first brief is covered in `mock_test.go:111` and `evals/briefs.json:5`, but with a straight apostrophe (`İstanbul'daki`). The page sends a curly one (`İstanbul’daki`).
+    - **Solution:** Add the three exact strings to the table in `mock_test.go`:
+      - Brief 1, with the curly apostrophe: city İstanbul and abandoned cart in the last 30 days, nothing unsupported.
+      - Brief 2: `all_users`, channels SMS and email, nothing unsupported.
+      - Brief 3: city Ankara, channel email, with "women over 30" unsupported. From reading `unsupported()` in `mock.go`, the two neighbouring reports are joined into one, so "a part" is correct. Confirm the exact text when you add the case.
+
+    **Checked, no issue:**
+    - **Behaviour:** examples never submit. The confirm covers typed text and edited examples, and is skipped for blank text or an untouched example. Examples are disabled while a request is running, so a late answer can't end up next to a different brief. The old error is cleared when an example is used.
+    - **Focus and accessibility:** focus moves to the textarea after an example is chosen, and still returns there after a failed request. Label, `aria-describedby` ids, `role=status`, `role=alert`, `lang` on the examples and real `button` elements are all correct.
+    - **CSS:** the scoped rules override `.input`, `.card` and `.note` as intended. The disabled style wins over hover, and the empty status line takes no margin.
+    - **"About a minute" text:** it fits the seed data (5,000 users, 70% SMS and 80% email consent, 100 per second per channel).
+    - **Tests:** none were removed, skipped or loosened.
+    - **Project risks:** the change doesn't touch validation, approval, consent, sending or retries, and there is no `v-html`.
+
+  ◦ Agent "Review start page commit" finished
+
+● The reviewer's one finding is fair: the page now promises what each example does, so the mock AI's tests should cover the exact texts.
+
+  · Read internal/llm/mock_test.go
+  · Edit internal/llm/mock_test.go
+  · Ran: Run the Go tests in the background
+  · Ran: Read tests and decisions relevant to the campaign page
+  · Ran: Check the Go tests so far
+  · Edit web/src/style.css
+  · Edit web/src/style.css
+  · Edit web/src/components/AudienceCounts.vue
+  · Edit web/src/components/AudienceCounts.vue
+  · Read web/src/components/CampaignTextField.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignApproval.vue
+  · Edit web/src/components/SendingProgress.vue
+  · Edit web/src/components/SendingProgress.vue
+  · Edit web/src/components/CampaignTextField.vue
+  · Edit web/src/components/CampaignTextField.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/views/CampaignView.vue
+  · Ran: Check the view markup and the Go tests
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Ran: Show the view's styles and the Go test output
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Ran: Rebuild and run the web tests
+  · Ran: Update the separate copy of the app
+  · Edit web/src/components/CampaignReview.test.ts
+  · Edit web/src/components/CampaignReview.test.ts
+  · Edit web/src/views/AudienceView.test.ts
+  · Edit web/src/views/CampaignView.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Ran: Run the web tests and show the Go result
+  · playwright__browser_run_code_unsafe
+  ◦ Background command "Run the Go tests in the background" completed (exit code 0)
+
+● 394 web tests and all Go tests pass. I'm committing part 2, which was staged separately, and then looking at the campaign page.
+
+  · Ran: Commit the start page
+      ⎿ internal/llm/mock_test.go | 13 ++++
+        web/src/views/NewCampaignView.test.ts | 44 ++++++++++++
+        web/src/views/NewCampaignView.vue | 124 ++++++++++++++++++++++++++--------
+        3 files changed, 151 insertions(+), 30 deletions(-)
+        2a16b02 added example briefs to the start page
+  · Read .playwright-mcp/c3-full.png
+  · Read .playwright-mcp/c3-phone.png
+  · Read .playwright-mcp/c3-parts.png
+
+● The page reads well at both widths. One wording fix ("The mock AI" twice in a row), then the approved view, DECISIONS.md and the review.
+
+  · Edit web/src/views/CampaignView.vue
+  · Ran: Show the decision sections to extend
+  · playwright__browser_run_code_unsafe
+  · Started subagent code-reviewer: Review campaign page commit
+  · Read .playwright-mcp/c3-broad.png
+  · Read .playwright-mcp/c3-approved.png
+  · Ran: Read the dashboard tests and components
+  · Ran: Read the consent list and dashboard decisions
+  · Edit DECISIONS.md
+  · Ran: Compare the graph colours under colour blindness
+
+● Plum and dark red are too close when stacked in one bar, even with normal vision. I'll look for a brighter red just for the bars.
+
+  · Ran: Compare brighter reds for the failed bars
+
+● `#e5532d` separates well from both channel colours and still has enough contrast, so the bars can use it. Next I need the review of the campaign page before I touch more files.
+
+● The first two findings are real, so I'll fix them. The third is the text change itself, which I'll list in my report.
+
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/views/CampaignView.test.ts
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Ran: Run the web tests
+  · Ran: Run the Go tests
+  ◦ Agent "Review campaign page commit" finished
+
+● 395 web tests pass. The Go code hasn't changed since its last green run, so I'm committing part 3 and starting on the dashboard.
+
+  · Ran: Commit the campaign page and read the progress tests
+      ⎿ 31: expect(liveStreams.map(({ url }) => url)).toEqual(['/api/campaigns/7/progress'])
+        37: const bar = channels(page)[0]!.get('progress')
+        50: expect(channels(page)[0]!.get('progress').attributes('value')).toBe('3397')
+        58: expect(page.get('main section').attributes('aria-labelledby')).toBe('sending-title')
+        134: expect(liveStreams.map(({ url }) => url)).toEqual(['/api/campaigns/7/progress', '/api/campaigns/8/progress'])
+  · Write web/src/components/ChannelProgress.vue
+  · Edit web/src/components/SendingProgress.vue
+  · Edit web/src/components/SendingProgress.vue
+  · Edit web/src/components/SendingProgress.vue
+  · Edit web/src/components/SendingProgress.vue
+  · Edit web/src/components/SendingProgress.vue
+  · Edit web/src/style.css
+  · Read web/src/components/RequestGraph.vue
+  · Read web/src/components/ConsentList.vue
+  · Edit web/src/components/RequestGraph.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/style.css
+  · Edit web/src/views/DashboardView.test.ts
+  · Edit web/src/components/SendRate.test.ts
+  · Ran: Run the web tests
+  · Ran: Update the separate copy and show the Go result
+
+● 397 web tests pass with no existing test changed. Now a look at the dashboard while something is really being sent.
+
+  · playwright__browser_run_code_unsafe
+  · Started subagent code-reviewer: Review dashboard commit
+  · Read .playwright-mcp/c4-dash.png
+  · Read .playwright-mcp/c4-phone.png
+  · Skill web-design-guidelines
+
+● The dashboard now leads with the sending. Reading the guidelines for the accessibility pass:
+
+  · Ran: Read the guidelines and look up inputs and click handlers
+  · Read web/src/components/CityPicker.vue
+  · Ran: Show the Go result and the compose setup for the browser test
+  · Edit web/src/components/CityPicker.vue
+  · Ran: Show the dashboard styles
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit DECISIONS.md
+
+● Now I'm waiting for the dashboard review before testing and committing it. After that comes the browser test.
+
+  ◦ Background command "Run the Go tests" completed (exit code 0)
+
+● While that finishes, I'll look up the versions for the browser test.
+
+  · Ran: Look up the Docker setup and the newest Playwright version
+  · Ran: Get the newest Playwright version
+
+● Version 1.66.1. I'll write the browser test now, since its files are separate from what's being reviewed.
+
+  · Ran: Write the browser test and create its lock file
+
+◆ Report from subagent:
+  ### [Low] The open table closes by itself, and focus is lost, when the channels go quiet
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\components\SendRate.vue:54`
+    - **Problem:** `<details v-if="!quiet">` is removed after about a minute without requests.
+      - This happens after every campaign. It also happens in the middle of one, when all queued messages wait for a long retry or a long provider pause.
+      - If the focus was on the summary or on the scrollable table (`tabindex="0"`), it drops to `<body>`.
+      - When requests start again, a new closed `<details>` appears, so the table the user had open is gone. `showTable` is still `true`, so the table is rendered inside the closed element and updated every second.
+    - **Confirmed by:**
+      - `showTable` only changes in `@toggle`, and a freshly mounted closed `<details>` doesn't fire it.
+      - The backoff in `internal/dispatch/message.go:52` goes up to 3 minutes and `MaxRetryTime` is 15 minutes. Both are longer than the 1-minute graph.
+      - Before this change the `<details>` was always there.
+    - **Solution:** keep the element and its state while the table is open:
+      - Use `v-if="!quiet || showTable"` on `<details>`. The table then stays, with zeros, until the user closes it.
+      - This still loses the focus if the summary of a closed table has it. Using `v-show` instead doesn't help, because hiding also drops the focus. To cover that case, keep the `<details>` always and hide only the graphs and the legend.
+      - Add a test: open the table, `setProps` to a quiet overview, then to a busy one. The table should still be open.
+
+    ### [Low] "There were no requests in the last minute" can show next to a rate above 0
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\components\SendRate.vue:17`
+    - **Problem:** for up to a second when sending starts after a quiet minute, the big number can say "90 per second" while the text says there were no requests.
+    - **Confirmed by:** the two numbers use different time windows.
+      - `per_second` counts messages from 1 to 2 seconds before `now()` (`internal/store/progress.go:104`).
+      - `seconds` only has whole clock seconds before `date_trunc('second', now()) - 1 second` (`internal/store/activity.go:32`).
+      - Example: at 10.9 s, a message sent at 9.1 s is in the rate but not in the graph. The stream updates every second, so one update can land in that gap.
+    - **Solution:** also require the rate to be 0:
+      ```ts
+      const quiet = computed(() => channels.every((channel) =>
+        props.overview.per_second[channel] === 0 &&
+        props.overview.channels[channel].seconds.every(({ requests }) => requests === 0)))
+      ```
+      Add a test with `per_second: { sms: 90, email: 0 }` and empty seconds: no `[data-test=quiet]`.
+
+    ### [Low] Focus is lost when a focused campaign under "Being sent now" finishes
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\views\DashboardView.vue:138`
+    - **Problem:** if a keyboard user has the focus on the campaign's link when its last message finishes, the whole block is removed. The focus falls to `<body>`, so the next Tab can start from the top of the page.
+    - **Confirmed by:**
+      - `sendingNow` comes only from `overview.sending`, and the backend leaves out finished campaigns (`progress.go:133`).
+      - Nothing moves the focus. The rest of this page does so for buttons that disappear (`retry`, `load`).
+    - **Solution:** give the "Being sent now" heading `tabindex="-1"` and a ref. In the existing `watch(overview, …)`, which runs before the DOM update, focus the heading with `preventScroll` if the focused link belongs to a campaign that is no longer in `now.sending`. Add a test: focus the link, send an update without the campaign, and expect the focus on the heading.
+
+    ### [Low] Missing test: the "New campaign" button on the dashboard
+    - **Where:** `d:\user\insider-project\insider-campaign\web\src\views\DashboardView.vue:155`
+    - **Problem:** the button has a condition (`rows.length > 0`), but no test checks that it appears.
+    - **Confirmed by:** `DashboardView.test.ts:171` only covers the empty list, where the button must be absent. No test in that file looks for "New campaign".
+    - **Solution:** with one campaign in the list, expect a link named "New campaign" to `/campaigns/new` inside `main`, and no "Create a campaign" link.
+
+    **Checked without findings:**
+    - **API:** the types in `dashboard.ts` against the Go queries, and the "Campaign N" fallback, which is replaced once the list loads.
+    - **Reactivity:** `ChannelProgress` props, `useId` (Vue 3.5) and its use in `SendingProgress`. `sending-title` is used on two pages, but never on the same one.
+    - **CSS:** specificity of `.split` over `.sheet`, long briefs with `minmax(0, 1fr)` and ellipsis, narrow screens, the two-column consent list, and where `--channel` is available.
+    - **Security and project risks:** the brief is rendered as plain text. Sending, consent and rate-limit code is not touched.
+
+  ◦ Agent "Review dashboard commit" finished
+
+● All four are fair. The table will always stay, so an open one no longer closes by itself, and the other three get their fixes and tests.
+
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/SendRate.test.ts
+  · Edit web/src/components/SendRate.test.ts
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.test.ts
+  · Ran: Run the web tests
+
+● All 398 pass. Committing part 4, then wiring up `make test-browser`.
+
+  · Ran: Commit the dashboard, then add the browser test setup
+      ⎿ .dockerignore | 1 +
+        Dockerfile | 8 ++++++++
+        Makefile | 8 +++++++-
+        3 files changed, 16 insertions(+), 1 deletion(-)
+        NAME IMAGE COMMAND SERVICE CREATED STATUS PORTS
+  · Ran: Build the browser test image
+
+● While the image builds, the docs. The plan currently says the browser run is part of `make test`.
+
+  · Ran: Find where the docs mention the browser test
+  · Ran: Read the README and STATUS for the proposals
+  · Ran: Update the plan and decisions, check the image build
+      ⎿ Dockerfile | 8 ++++++++
+        Makefile | 8 +++++++-
+        docs/PLAN.md | 4 +++-
+        5 files changed, 20 insertions(+), 2 deletions(-)
+        /c/Users/user/AppData/Local/Microsoft/WinGet/Packages/ezwinports.make_Microsoft.Winget.Source_8wekyb3d8bbwe/bin/make
+
+● The image is still downloading its browser. I'll run the test as soon as it's built.
+
+  ◦ Background command "Build the browser test image" completed (exit code 0)
+  · Ran: Run the browser test
+      ⎿ 1 passed (47.4s)
+
+        real 1m40.853s
+        user 0m0.077s
+        sys 0m0.108s
+  · Ran: Make the browser test sturdier and run it again
+      ⎿ M Dockerfile
+        M Makefile
+        M docs/PLAN.md
+        ?? browser-test/
+        ?? compose.browser.yml
+
+● Passes again, and it cleans up after itself. I'll commit it and do a last check of all pages at phone widths.
+
+  · Ran: Commit the browser test and update the separate copy
+      ⎿ 2a16b02 added example briefs to the start page
+        ba651e1 added shared styles, clear main buttons and names for the browser tabs
+        8797987 fixed links that got past the check and added the security scan results
+        Container insider-ui-api-1 Starting
+        Container insider-ui-api-1 Started
+  · playwright__browser_run_code_unsafe
+  · Read .playwright-mcp/final-idle.png
+  · Ran: Read the eval result and remove my separate copy
+  · playwright__browser_close
+
+● The new UI and the browser test are finished and committed in five commits (not pushed). All 398 web tests, all Go tests and the new `make test-browser` pass. No page scrolls sideways between 320 and 1280 px.
+
+  ## What changed
+  - **Start page:** three clickable examples. They only fill in the brief, and ask before replacing your own text.
+  - **Campaign page:** the order is brief, audience, texts, and the approval stays in view on the right. Previews sit next to the text fields, and a checkbox shows them for someone without a first name.
+  - **Dashboard:** what is being sent now comes first. Consent is in two columns, and empty graphs are hidden.
+  - **`make test-browser`:** clicks through the full flow in about 1:40 with no key, including withdrawing a consent during sending.
+
+  **Different from the mockup:**
+  - Failed requests stay inside the bars, because they count toward the limit.
+  - "Read by" and "Texts written by" are a small row instead of a sentence.
+  - The preview switch is one checkbox.
+
+  **Tests I changed:**
+  - `CampaignReview.test.ts`: "This campaign would send X." is now "Sends X".
+  - `AudienceView.test.ts`: "Total users" is gone, because the line above already says "223 of 5,000". When nobody matches, the total isn't shown.
+
+  **Code reviews:** they found 12 things. I fixed 11, including a disabled button that became unreadable under the mouse. The last one was only the test changes above.
+
+  **`DECISIONS.md`:** four new entries, on the approval column, channel colours, failed requests in the bars, and the separate browser test. `docs/PLAN.md` now describes `make test-browser`.
+
+  ## Proposed doc changes
+
+  **README.md**
+
+  1. Replace the "In development" note with:
+  > Without an API key, a mock AI reads the brief and writes the texts. The fake SMS/email service fails now and then on purpose, so that you can see retries on the dashboard.
+
+  2. New section after "Open it":
+  > ## Try it
+  > 1. On **New campaign**, click an example and then **Create draft**.
+  > 2. Check the audience and the texts, and change what you like.
+  > 3. Approve it on the right. For large audiences you have to type the number of messages.
+  > 4. Open **Dashboard** to watch the sending. The "all users" example takes about a minute, which leaves time to withdraw someone's consent there.
+
+  3. New section before "Run the tests":
+  > ## How it works
+  > - **Web app (Vue):** served by the API.
+  > - **API (Go):** sends the brief to Claude, checks every answer, and turns the audience rule into a safe database query. At approval it saves every message.
+  > - **Workers (Go, two of them):** send the saved messages, at most 100 per second per channel together. They check consent again before each message and retry failures with the same key, so nobody gets a message twice.
+  > - **Mock provider (Go):** the fake SMS/email service.
+  > - **PostgreSQL:** the data, the queue and the shared limit.
+  >
+  > The reasons are in [DECISIONS.md](DECISIONS.md).
+
+  4. Under "Run the tests":
+  > `make test-browser` clicks through the whole app in a real browser. The first run downloads about 1 GB.
+
+  5. Under "Test the AI":
+  > In the last run, Claude passed all 51 safety checks and 38 of 42 others.
+
+  6. More limitations:
+  > - A text can be allowed but still misleading. Only the person who approves it can notice that.
+  > - If the AI finds no audience, you have to reword the brief. You can't build one by hand.
+  > - The dates of an old draft can't be refreshed. Create a new draft instead.
+
+  **STATUS.md**
+  - Current state: "The whole flow works, the UI is improved, and a browser test covers it. All tests pass."
+  - Next: "Run with Claude, test a fresh clone, risk audit, session exports."
+  - Remove the README line from known issues and the "Refresh dates" line from open decisions.
+
+  **CLAUDE.md**
+  - Layout: `├── browser-test/    # Browser test of the full flow`
+  - Commands: ``- `make test-browser`: click through the full flow in a real browser, in Docker``
+
+  ## Your part
+  1. Run `docker compose up --build`, because your app on port 8080 still has the old UI.
+  2. Take a campaign through approval with Claude, and take screenshots of the approved campaign and the dashboard for the README.
+  3. Run `/risk-audit`.
+
+  After the doc changes, I'll test a fresh clone using only the README.
+
+  Should I apply these changes to README.md, STATUS.md and CLAUDE.md, and commit them without pushing?
+
+> okay are these changes with the ui skills? its really not that impressive.  what i want:
+  - The buttons on the header should be on the left like a dashboard.
+  - The background should be a less tiring color for the eye, maybe a soft beige or something so it looks good with the green
+  - i need a skill to improve the ux of the pages, the dashboard is too complicated to look at, campaigns should be max 10 items for height, and with a slider for the rest.
+  - i dont think we need the system status button but we can add it to the bottom of the left buttons.
+  - Change the project name to Edge campaign
+  - we need to change the design of the campaigns page too, its not separated enough, so i would prefer sms and email part are in like cards side by side so we dont have to scroll as much to see them.
+  I want you to check the pages again and suggest other improvements too.
+
+● Yes, `frontend-design` made the plan and `web-design-guidelines` did the check, but I kept the design too cautious. I'll start over from your list: look at every page again, find a skill that covers UX, and show you a new mockup before I build anything.
+
+  · Skill frontend-design:frontend-design
+  · Ran: Start my separate copy again on port 8090
+  · WebSearch
+  · WebSearch
+  · WebSearch
+  · playwright__browser_run_code_unsafe
+  · Ran: Check the two skill repositories on GitHub (failed)
+      ⎿ Exit code 127
+        /usr/bin/bash: line 1: gh: command not found
+        /usr/bin/bash: line 1: gh: command not found
+  · Ran: Look for UX plugins in the official marketplace
+  · Read .playwright-mcp/r-approved.png
+  · Read .playwright-mcp/r-audience.png
+
+● `gh` isn't installed, so I'll read GitHub's public API directly. A `ui-ux-pro-max-skill` marketplace is also already on your computer, so I'll check that too.
+
+  · Ran: Check installed plugins and the skill repositories
+  · Ran: Read what the two UX skills contain and run
+  · Write C:/Users/user/AppData/Local/Temp/claude/s/501254952230/scratchpad/design/edge.html
+  · Ran: Serve the mockup locally
+  · playwright__browser_run_code_unsafe
+
+─── Claude Code summarized the conversation here to free up space ───
+
+  · Read .playwright-mcp/m-dashboard.png
+  · Read .playwright-mcp/m-campaign.png
+  · Read .playwright-mcp/m-audience.png
+  · Read .playwright-mcp/m-consent.png
+  · Read .playwright-mcp/m-start.png
+  · Read .playwright-mcp/m-phone.png
+  · Ran: Fix the mockup and read the skill files (failed)
+      ⎿ Permission for this action was denied by the Claude Code auto mode classifier. Reason: [No rule named] No rule or reason came with this block. The user may be a…
+  · Ran: Check which data the app already has for the new design
+  · playwright__browser_run_code_unsafe
+
+● The new mockup is ready to click through at http://127.0.0.1:8099/edge.html. No app code has changed. If the page is down, open `C:\Users\user\AppData\Local\Temp\claude\s\501254952230\scratchpad\design\edge.html`.
+
+  **Your points**
+  - **Sidebar:** the buttons are now on the left in dark green, with System status at the bottom.
+  - **Background:** soft beige with off-white cards.
+  - **Dashboard:** it shows only what is being sent now and the campaigns. The list is 10 rows high and scrolls. Totals and failures are behind "Delivery details".
+  - **Campaign page:** SMS and email are separate cards side by side, and the approve bar stays in view at the bottom.
+  - **Name:** I'd change "Edge campaign" everywhere people see it. The folder, Go module, Docker project and GitHub repo would keep their names, because renaming the Docker project would leave your current data behind.
+
+  **My suggestions**
+  1. **Consent gets its own page**, linked from the campaign being sent. It takes up a lot of the dashboard now.
+  2. **Shorter approved page** (not in the mockup). It is about 5,900 px tall now, so the messages would scroll in a card next to the brief and texts.
+  3. **Audience page:** the counts stay beside the conditions, and a small search replaces the big city list.
+
+  **UX skill:** I recommend `design-critique` and `ux-copy` from Anthropic's `design` plugin, without the rest of it, which also connects to Slack, Figma and others. I'd skip `impeccable`: it is popular, but runs its own program after every edit.
+
+  **Blocked:** auto mode stopped one command, without giving a reason. It would have fixed the mockup and read the rest of the skill files, so:
+  - The mockup still has a placeholder yellow box on the campaign page, a misplaced "Days" label and an extra line on Consent. I'd get these right in the app.
+  - I've read only part of `design-critique` and none of `ux-copy`. I'd read both fully before installing.
+
+  **Plan, four commits:**
+  1. Name, sidebar and colours
+  2. Dashboard and consent page
+  3. Campaign page
+  4. Approved and audience pages
+
+  The backend doesn't need to change. After the last commit I'd run all tests, the browser test and the code review, and list every test I changed.
+
+  Do you approve this design with my three suggestions, so that I build the four commits, update `docs/PLAN.md` to match, and download, read and install the `design-critique` and `ux-copy` skills on your computer?
+
+> what about the uiux pro skill you mentioned
+
+● I'll read the copy that's already on your computer before I answer.
+
+  · Ran: Read the UI UX Pro Max skill on this computer
+  · Ran: Check what the skill's scripts do and what data it has
+
+● It's harmless from what I see: standard Python, no network calls. I'll read its instructions and try it on our own pages to see if it's useful.
+
+  · Ran: List the skill's rules
+  · Ran: Try the skill's search on this project's pages
+
+● I tried the copy already on your computer (version 2.5.0, from April). **I don't recommend it for the design, but its checklist is useful.** It looks safe: its search scripts make no network calls.
+
+  **Its design advice doesn't fit.** I described our app as a campaign dashboard and it suggested:
+  - "Kinetic Brutalism": acid yellow, oversized uppercase text and endlessly scrolling banners
+  - blue and purple colours instead of your beige and green
+  - Google Fonts, which our security policy blocks
+
+  **Its UX search is too general.** For "dashboard information overload", your main complaint, it returned colour-only warnings, breadcrumbs and heading order. It works by matching keywords in a table, so it can't look at our pages and judge them.
+
+  **Its checklist found four things I'd add to the plan:**
+  - Long briefs are cut off in the campaign list, so the full text needs to be reachable.
+  - The approve bar must not cover the last fields or the one you are typing in.
+  - Buttons should be bigger on phones, at least 44 px high.
+  - A scrolling list inside a scrolling page can be annoying, so the dashboard should nearly fit on one screen. On a phone the campaign list should scroll with the page.
+
+  | Skill | For this job | Why |
+  |---|---|---|
+  | `design-critique` | 8/10 | Reviews our actual screens: first impression, hierarchy, ease of use |
+  | `ux-copy` | 6/10, not read yet | For shorter, clearer labels and messages |
+  | UI UX Pro Max | 4/10 | Good checklist, poor design advice for this app |
+
+  I'd use `design-critique` and `ux-copy`. UI UX Pro Max doesn't need installing here, since I can already read its checklist.
+
+  Do you approve the mockup with my three suggestions and these four additions, so that I build the four commits, update `docs/PLAN.md` to match, and download, read and install the `design-critique` and `ux-copy` skills on your computer?
+
+> yes i agree
+
+● Starting with the skills: I'll download them to a separate folder and read them fully before installing. I'm also reading the code for the first commit.
+
+  · Ran: Download the two approved skills to a temporary folder and show them
+  · Ran: Read the app shell, styles and router
+  · Ran: Read the dashboard page and its components
+  · Ran: Read the browser test and what the plan says about these pages
+
+● Both skills are short plain text with no scripts, so I'm installing them. Now I'll read the files I'm about to change.
+
+  · Ran: Install the two skills and list files with the old name
+  · Read web/src/App.vue
+  · Read web/src/style.css
+  · Read web/src/views/DashboardView.vue
+  · Read web/src/components/SendRate.vue
+  · Read web/src/components/ConsentList.vue
+  · Ran: Read the router and the small dashboard components
+  · Ran: See what the dashboard tests check
+
+● Skills installed. The design holds up against the real components, so I'll check the tests for the dashboard, send rate and consent before I write commit 1.
+
+  · Ran: Read the dashboard, send rate and consent tests
+  · Ran: Find the old name and the plan sections to update
+
+● Commit 1: name, sidebar and colours.
+
+  · Write web/src/App.vue
+  · Ran: Apply the new colours and name, then check contrast
+  · Read web/src/views/NewCampaignView.vue
+  · Read web/src/components/LostEdits.vue
+  · Read web/src/components/CityPicker.vue
+  · Read web/src/views/StatusView.vue
+  · Read web/src/views/AudienceView.vue
+  · Read web/src/views/CampaignView.vue
+  · Read web/src/components/CampaignTexts.vue
+  · Ran: Read the campaign and audience components
+  · Ran: Check the preview copy and its refresh script
+
+● Now the start page and small leftovers.
+
+  · Edit web/src/views/NewCampaignView.vue
+  · Edit web/src/views/NewCampaignView.vue
+  · Edit web/src/views/NewCampaignView.vue
+  · Edit web/src/components/LostEdits.vue
+  · Edit web/src/views/StatusView.vue
+  · Read 04b71926-33a4-4102-b95e-80d915dfa58a/tool-results/bwxr5s0h3.txt
+  · Ran: Rebuild the preview copy with commit 1's changes
+  · playwright__browser_run_code_unsafe
+  · Ran: Run the web tests
+  · Read .playwright-mcp/c1-start.png
+  · Read .playwright-mcp/c1-phone.png
+
+● Commit 1 works: all 398 tests pass. I'll note the name decision and commit.
+
+  · Ran: Look at the decisions file structure
+  · Ran: Commit the first part of the redesign
+      ⎿ web/src/router/title.ts | 2 +-
+        web/src/style.css | 77 ++++++++++++++++++---------------------
+        web/src/views/NewCampaignView.vue | 13 ++++---
+        web/src/views/StatusView.vue | 2 +-
+        9 files changed, 96 insertions(+), 56 deletions(-)
+  · Write web/src/components/RequestTable.vue
+  · Write web/src/components/SendRate.vue
+  · Read web/src/components/RequestGraph.vue
+  · Read web/src/components/ChannelProgress.vue
+  · Read web/src/components/SendRate.test.ts
+  · Read web/src/views/DashboardView.test.ts
+  · Read web/src/router/index.ts
+  · Read web/src/router/title.test.ts
+
+● Now commit 2: the simpler dashboard and the consent page.
+
+  · Ran: Check how the server serves page addresses
+  · Edit web/src/components/RequestGraph.vue
+  · Edit web/src/components/RequestGraph.vue
+  · Edit web/src/components/RequestGraph.vue
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/components/ChannelProgress.vue
+  · Write web/src/views/ConsentView.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/router/index.ts
+  · Edit web/src/router/index.ts
+  · Edit web/src/App.vue
+  · Edit web/src/router/title.test.ts
+
+● The list must also count as "in use" while the focus is on its title or on "Refresh", as before, so I'll wrap the whole page in the section.
+
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Ran: Find where the dashboard markup starts
+  · Read web/src/views/DashboardView.vue
+  · Ran: Keep a copy of the script part for comparison
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/components/SendRate.test.ts
+  · Edit web/src/components/SendRate.test.ts
+  · Edit web/src/components/SendRate.test.ts
+  · Edit web/src/views/DashboardView.test.ts
+  · Edit web/src/views/DashboardView.test.ts
+  · Write web/src/views/ConsentView.test.ts
+  · Ran: Run the web tests and rebuild the preview copy together
+
+● Only my new test fails: the test server answers the people list itself unless told otherwise, as `ConsentList.test.ts` does.
+
+  · Edit web/src/views/ConsentView.test.ts
+  · Ran: Run the web tests again
+  · playwright__browser_run_code_unsafe (failed)
+      ⎿ ### Error
+        TimeoutError: locator.innerText: Timeout 30000ms exceeded.
+        Call log:
+  · playwright__browser_run_code_unsafe
+  · Read .playwright-mcp/c2-quiet.png
+  · Ran: Find tests that depend on the campaign page's structure
+  · Ran: Read how the tests find the channel boxes
+  · Ran: Check the expected order of the campaign page
+  · playwright__browser_run_code_unsafe (failed)
+      ⎿ ### Error
+        TimeoutError: locator.waitFor: Timeout 8000ms exceeded.
+        Call log:
+  · playwright__browser_run_code_unsafe
+  · Ran: Compare with what the browser test does
+
+● The mock AI just needed a bit longer than my timeout. Approving now, so I can see the busy dashboard.
+
+  · playwright__browser_run_code_unsafe
+  · Read .playwright-mcp/c2-busy.png
+  · Read .playwright-mcp/c2-phone.png
+  · Read .playwright-mcp/c2-consent.png
+  · Edit web/src/components/RequestGraph.vue
+  · Edit web/src/components/RequestGraph.vue
+  · Edit web/src/components/RequestGraph.vue
+  · Edit web/src/components/RequestGraph.vue
+  · Edit web/src/components/RequestGraph.vue
+  · Edit web/src/components/SendRate.vue
+  · Edit web/src/views/DashboardView.vue
+  · Edit web/src/views/DashboardView.vue
+  · Read web/src/style.css
+  · Edit web/src/style.css
+  · Ran: Run the web tests and rebuild the preview copy
+  · Read web/src/components/ChannelChoice.vue
+  · Read web/src/components/AudienceCounts.vue
+  · Read web/src/components/CampaignReview.vue
+  · Read web/src/components/CampaignApproval.vue
+  · Ran: Read the tests of the channel choice
+
+● Commit 2 passes all 401 tests. I'll update the browser test and `docs/PLAN.md` for the consent page, then commit.
+
+  · Read browser-test/full-flow.spec.ts
+  · Ran: Update the plan and decisions for the new pages
+  · Edit browser-test/full-flow.spec.ts
+  · Ran: Commit the dashboard and consent page
+      ⎿ A web/src/views/ConsentView.test.ts
+        A web/src/views/ConsentView.vue
+        M web/src/views/DashboardView.test.ts
+        M web/src/views/DashboardView.vue
+        03a8782 made the dashboard simpler and gave consent its own page
+  · Write web/src/components/ChannelChoice.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignApproval.vue
+  · Edit web/src/components/AudienceCounts.vue
+  · Edit web/src/components/AudienceCounts.vue
+  · Edit web/src/views/CampaignView.vue
+
+● Hiding "Data as of" behind a click saves almost nothing, and the plan says it's shown, so I'm putting that back. Then the page layout.
+
+  · Ran: Undo my change to the audience counts
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/style.css
+  · Ran: Look at the test helper to update
+  · Read web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Ran: Run the web tests and rebuild the preview copy
+  · playwright__browser_run_code_unsafe (failed)
+      ⎿ ### Error
+        Error: locator.waitFor: Error: strict mode violation: getByText('The AI has finished') resolved to 3 elements:
+        1) <span class="note" role="status" id="change-note" data-v-c7072c1c="" data-test="change-note">Wait until the AI has finished writing.</span> aka locator('[dat…
+
+● The warnings about duplicate keys come from the approved page: "Sending" and "Messages" use the same key. That was already there before today, and it's a quick fix.
+
+  · Edit web/src/views/CampaignView.vue
+  · Ran: Run the web tests and list failures
+  · playwright__browser_run_code_unsafe (failed)
+      ⎿ ### Error
+        TimeoutError: locator.waitFor: Timeout 25000ms exceeded.
+        Call log:
+
+● All 401 pass and the warnings are gone. Now I'll check why the page is still waiting.
+
+  · playwright__browser_run_code_unsafe (failed)
+      ⎿ ### Error
+        TimeoutError: locator.innerText: Timeout 8000ms exceeded.
+        Call log:
+  · Read .playwright-mcp/c3-now.png
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignApproval.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/components/AudienceCounts.vue
+  · Edit web/src/components/AudienceCounts.vue
+  · Ran: Rebuild the preview copy
+  · playwright__browser_run_code_unsafe
+  · Read .playwright-mcp/c3-tr.png
+  · Read .playwright-mcp/c3-tr-end.png
+  · Read .playwright-mcp/c3-women.png
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Read web/src/components/CampaignTextField.vue
+  · Edit web/src/components/CampaignTextField.vue
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Ran: Run the web tests and rebuild the preview copy
+  · playwright__browser_run_code_unsafe
+
+● The bar never covers the field that has the focus. Now the editor and the phone view.
+
+  · Read .playwright-mcp/c3-editor.png
+  · Read .playwright-mcp/c3-phone.png
+
+● Phone view is fine; the Save button just needs to line up. I'll fix that, commit, and look at what the city search needs.
+
+  · Edit web/src/components/CampaignTexts.vue
+  · Ran: Commit the campaign page and read the city tests
+      ⎿ 175:test('a finished campaign loads its messages only once', async () => {
+        179: expect(calls()).toHaveLength(1)
+        182:test('a late answer never shows up under another campaign', async () => {
+        194: expect(messages(page).map((m) => m.get('p').text())).toEqual(['Merhaba eight'])
+        0b4fe79 put sms and email in cards next to each other, with the approval always in view
+
+● Commit 3 is in. Now commit 4: approved page, audience page and the city search.
+
+  · Edit web/src/components/CityPicker.vue
+  · Edit web/src/components/CityPicker.vue
+  · Edit web/src/components/CityPicker.vue
+  · Edit web/src/components/CityPicker.vue
+  · Read web/src/components/RuleEditor.vue
+  · Edit web/src/components/RuleEditor.vue
+  · Edit web/src/components/RuleEditor.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Read web/src/components/CampaignMessages.vue
+  · Edit web/src/components/CampaignMessages.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Read web/src/components/SendingProgress.vue
+  · Edit web/src/components/SendingProgress.vue
+  · Edit web/src/components/SendingProgress.vue
+  · Ran: Run the web tests and rebuild the preview copy
+  · playwright__browser_run_code_unsafe (failed)
+      ⎿ ### Error
+        TimeoutError: locator.click: Timeout 8000ms exceeded.
+        Call log:
+
+● The real mouse click was worth testing: the list closes after the first city. Checking why, along with the lint warning.
+
+  · playwright__browser_run_code_unsafe
+  · Ran: Show the lint warning
+
+● Chrome removes the focus from the search field first, which closes the list before the click arrives. If the list keeps the focus in the search field instead, clicking works and you can keep typing.
+
+  · Edit web/src/components/CityPicker.vue
+  · Edit web/src/views/CampaignView.vue
+  · Ran: Run the web tests and rebuild the preview copy
+  · playwright__browser_run_code_unsafe (failed)
+      ⎿ ### Error
+        TimeoutError: locator.click: Timeout 6000ms exceeded.
+        Call log:
+
+─── Claude Code summarized the conversation here to free up space ───
+
+● The list still closes after the first city, so I'm reading the component and tracing the focus on the new build.
+
+  · Read web/src/components/CityPicker.vue
+  · playwright__browser_run_code_unsafe
+  · Edit web/src/components/CityPicker.vue
+  · Edit web/src/components/CityPicker.vue
+  · Edit web/src/components/CityPicker.vue
+  · Edit web/src/components/CityPicker.vue
+  · Edit web/src/components/CityPicker.vue
+  · Ran: Show the city picker tests
+
+● Adding a test for opening and closing, since this just broke twice in a way the existing tests couldn't see.
+
+  · Read web/src/components/CityPicker.test.ts
+  · Edit web/src/components/CityPicker.test.ts
+  · Edit web/src/components/CityPicker.test.ts
+  · Ran: Run the web tests and rebuild the preview copy
+
+● 403 pass. Now the same checks with a real mouse and keyboard.
+
+  · playwright__browser_run_code_unsafe
+
+● The city search works with mouse, keyboard, scrollbar and Escape. The approved page is still 1,891 px high, so I'm looking at the screenshots.
+
+  · Read .playwright-mcp/c4-approved.png
+  · Read .playwright-mcp/c4-audience.png
+  · Read .playwright-mcp/c4-audience-phone.png
+  · Read web/src/views/CampaignView.vue
+  · Ran: Show the texts and counts templates
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/components/CampaignMessages.vue
+  · Edit web/src/components/AudienceCounts.vue
+  · Edit web/src/components/RuleEditor.vue
+  · Ran: Find the plan and decision lines about these pages
+  · Ran: Run the web tests and rebuild the preview copy
+  · playwright__browser_run_code_unsafe
+  · Ran: Show the page sections of the plan
+
+● No page scrolls sideways at any width, and "Show more" keeps the focus in view. Checking the two layouts.
+
+  · Read .playwright-mcp/c4-approved.png
+  · Read .playwright-mcp/c4-editor.png
+  · Ran: Look for existing uses of scrolling into view
+      ⎿ web/src/testing:
+        campaign.ts
+        segment.ts
+        9: test: { environment: 'jsdom' },
+  · Edit web/src/components/CityPicker.vue
+  · Edit web/src/components/CityPicker.vue
+  · Edit web/src/components/CityPicker.vue
+  · Ran: Add the page changes to the plan and the decisions
+  · Ran: Run the web tests and rebuild the preview copy
+
+● 403 pass. In parallel: check the list against the bar, and look at how the slow suites are set up so they can run side by side.
+
+  · playwright__browser_run_code_unsafe
+  · Ran: Show the test commands and running projects
+
+● The list always opens in view now (595 px, bar at 757 px). Committing part 4.
+
+  · Ran: Commit part 4 of the redesign
+      ⎿ 0b4fe79 put sms and email in cards next to each other, with the approval always in view
+        03a8782 made the dashboard simpler and gave consent its own page
+        c023b98 renamed the app to edge campaign, with a menu on the left and warmer colours
+        b6dc2da added a browser test of the whole flow
+        35 files changed, 828 insertions(+), 512 deletions(-)
+
+● All four parts are committed. The Go tests, the browser test and the code review don't depend on each other, so I'm running them at the same time.
+
+  · Ran: Run the Go tests
+  · Ran: Run the browser test of the whole flow
+      ⎿ Command running in background with ID: b1fmqdax1. Output is being written to: C:\Users\user\AppData\Local\Temp\claude\57fb4ff3c2ff046f\04b71926-33a4-4102-b95e-8…
+  · Started subagent code-reviewer: Review the UI redesign
+  · playwright__browser_run_code_unsafe
+
+● The "unsaved changes" warning appeared, because my last check left an audience edit unsaved. That's the correct behaviour. I'll dismiss it and repeat the page check.
+
+  · playwright__browser_handle_dialog (failed)
+      ⎿ ### Error
+        Error: The tool "browser_handle_dialog" can only be used when there is related modal state present.
+        ### Page
+  · playwright__browser_run_code_unsafe
+
+● My earlier width check had used `/dashboard`, which doesn't exist (the dashboard is at `/campaigns`). I've now checked the right page, and it's fine at every width too.
+
+  · Read .playwright-mcp/f-campaigns.png
+  · Read .playwright-mcp/f-new.png
+  · Read .playwright-mcp/f-consent.png
+  · Read .playwright-mcp/f-status.png
+
+● The pages look right, except one thing: this copy has 12 campaigns, but the list shows exactly 10 with no sign that it scrolls. Checking that.
+
+  · playwright__browser_run_code_unsafe
+  · Ran: Show the list parts of the dashboard
+
+● The list has a visible 15 px scrollbar at normal window size; only the full-page screenshot hid it. Nothing to fix there. The two suites and the review are still running.
+
+  ◦ Background command "Run the browser test of the whole flow" completed (exit code 0)
+  · Ran: Show the browser test result
+
+● The browser test passes. Go tests and the review are still running.
+
+> okay start phase 5 once the review is done
+
+● Will do. When the review and the Go tests finish, I'll fix any real findings and retest, then start phase 5 with the proposed README, STATUS and CLAUDE.md texts for your approval.
+
+  ◦ Background command "Run the Go tests" completed (exit code 0)
+  · Ran: Show the Go test result
+
+● All Go tests pass. Only the review is left.
+
+● The review found no serious bugs, but five medium findings, and they all look real. The first matters most: the bar can hide a warning while Approve is enabled. Reading the code to fix them.
+
+  · Read web/src/components/CampaignReview.vue
+  · Read web/src/components/CampaignApproval.vue
+  · Read web/src/components/CampaignTexts.vue
+  · Read web/src/components/ChannelChoice.vue
+  · Read web/src/components/AudienceEditor.vue
+  · Read web/src/views/ConsentView.vue
+  · Read web/src/components/ConsentList.vue
+  · Read web/src/views/DashboardView.vue
+  · Ran: Show the related tests and stream code
+  ◦ Agent "Review the UI redesign" finished
+  · Write web/src/scroll.ts
+  · Edit web/src/components/CityPicker.vue
+  · Edit web/src/components/CityPicker.vue
+  · Edit web/src/components/CityPicker.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/AudienceEditor.vue
+  · Edit web/src/components/AudienceEditor.vue
+  · Edit web/src/components/ChannelChoice.vue
+  · Edit web/src/components/ChannelChoice.vue
+  · Edit web/src/components/ChannelChoice.vue
+  · Edit web/src/components/ChannelChoice.vue
+  · Edit web/src/components/ChannelChoice.vue
+  · Edit web/src/components/ChannelChoice.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/ConsentView.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/components/ConsentList.vue
+  · Edit web/src/views/DashboardView.vue
+  · Ran: Show test helpers and related tests
+
+● Now the tests for these behaviours.
+
+  · Read web/src/views/ConsentView.test.ts
+  · Read web/src/views/DashboardView.test.ts
+  · Read web/src/components/CampaignTexts.test.ts
+  · Read web/src/components/CampaignReview.test.ts
+  · Edit web/src/components/CityPicker.test.ts
+  · Edit web/src/views/ConsentView.test.ts
+  · Edit web/src/views/ConsentView.test.ts
+  · Edit web/src/views/DashboardView.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignReview.test.ts
+  · Ran: Run the web tests and rebuild the preview copy
+
+● I forgot the import in the campaign page. Fixing it and rerunning.
+
+  · Ran: Show the imports and the end of the test log
+  · Edit web/src/views/CampaignView.vue
+  · Ran: Run the web tests and rebuild the preview copy
+
+● 409 pass. Checking the fixes in the real browser: a broad audience with warnings at three widths, a failing save, and Escape.
+
+  · playwright__browser_run_code_unsafe
+
+● The measurements were lost when the "unsaved changes" dialog cut the script off. Rerunning in two parts, without leaving a page that has edits.
+
+  · playwright__browser_run_code_unsafe
+
+● The errors now stay above the bar. At narrow widths (970 px) the bar still hides 21 px, so below 1120 px it will be a normal card at the end, where nothing can be cut off.
+
+  · Edit web/src/components/CampaignReview.vue
+  · Edit web/src/components/CampaignReview.vue
+  · Read .playwright-mcp/r-bar1440.png
+  · Ran: Run the web tests and rebuild the preview copy
+
+● Every warning is now readable. 409 web tests pass. Running the browser test on the fixed version, checking Escape and the narrow layout, and reading the documents for phase 5 meanwhile.
+
+  · Ran: Run the browser test of the whole flow
+      ⎿ Command running in background with ID: bxn8qee2r. Output is being written to: C:\Users\user\AppData\Local\Temp\claude\57fb4ff3c2ff046f\04b71926-33a4-4102-b95e-8…
+  · playwright__browser_run_code_unsafe
+  · Read README.md
+  · Read STATUS.md
+  · Ran: Collect the facts for the documents
+
+● The fixes work in the browser. Collecting the remaining facts, so the proposed texts contain nothing I haven't checked.
+
+  · Ran: Collect eval results, settings and layout
+  · Ran: Show services and structure for the architecture summary
+
+● All facts are collected. I'm waiting only for the browser test on the fixed version, then I'll commit the fixes and show you the proposed texts.
+
+  ◦ Background command "Run the browser test of the whole flow" completed (exit code 0)
+  · Ran: Show the browser test result and commit the fixes
+      ⎿ ## master...origin/master [ahead 11]
+        NAME STATUS CONFIG FILES
+        insider-campaign running(5) D:\user\insider-project\insider-campaign\compose.yml
+        insider-ui running(5) C:\Users\user\AppData\Local\Temp\claude\s\501254952230\scratchpad\ui\compose.yml
+        Docker Compose version v5.8.1
+  · TaskStop
+  · playwright__browser_close
+
+● **Written for:** people who run or review the project (README, STATUS), and Claude (CLAUDE.md).
+
+  The redesign is finished and committed. All tests pass: 409 web tests, all Go tests and the browser test. **Your own app only shows the new UI after you run `docker compose up --build`.**
+
+  ## Review
+  There were no serious bugs. It found 8 smaller problems, all real and all fixed:
+  - **Warnings:** the approval bar could hide some while Approve was enabled. It now grows to fit them and says how many there are.
+  - **Errors:** some appeared behind the bar or away from the box you clicked.
+  - **Consent page:** it could say the queue was empty after losing its connection. It also lost the keyboard focus when opened from the dashboard.
+  - **Delivery details:** the closed summary left out messages that "may have arrived".
+  - **City list:** Escape didn't close it while the search had text.
+  - **Missing tests:** saving one channel at a time, and choosing a city with the mouse.
+
+  ## Changed tests
+  - **New name, texts or layout:** `title`, `DashboardView`, `SendRate`, `CampaignTexts` and one extra click in the browser test.
+  - **Replaced:** the test for the "New campaign" button above the list. The button is now in the menu, and the new test checks that.
+  - **Stricter:** `CampaignTexts` now also checks in which card an error appears, and that the other channel can't be changed during a save.
+  - **New:** tests for the consent page, consent link, city list, delivery summary, approval status and adding a channel.
+
+  I also added the new layout to `docs/PLAN.md` and 8 decisions to `DECISIONS.md`.
+
+  ## Phase 5: proposed texts
+
+  ### README.md
+  **Title:** `# Edge campaign`
+
+  **Replace the "In development" note with:**
+  > Without an API key, a mock AI reads the brief and writes the texts. The fake SMS/email service fails now and then on purpose, so you can see how failed messages are retried.
+
+  **New section after "Start the project":**
+  ```
+  ## Try it
+
+  1. On **New campaign**, choose the example "Send an SMS and email to all users…" and click **Create draft**.
+  2. Check who it reaches and read the texts. You can change both.
+  3. At the bottom, type the number of messages and click **Approve**. You only type the number when more than half of all users match.
+  4. Watch the sending on the campaign page or the **Dashboard**. It takes about a minute and a half.
+  5. Meanwhile, open **Consent** and withdraw someone's consent. If their message hasn't been sent yet, they don't get it.
+
+  The example "Email women over 30…" shows what happens when a brief asks for something the app has no data about.
+  ```
+
+  **New section before "Run the tests":**
+  ```
+  ## How it works
+
+  1. **Brief:** the AI turns it into a rule for the audience, and lists what it can't use. The backend only accepts known fields and values, and the AI never writes SQL.
+  2. **Texts:** the AI writes the SMS and the email. The backend checks the length with each person's name filled in.
+  3. **Approval:** the backend checks everything again and saves one message per person and channel.
+  4. **Sending:** workers take the messages from a queue in the database, at most 100 per second per channel. They check consent again right before sending. A retry uses the same key, so nobody gets a message twice.
+
+  | Service | What it does |
+  |---|---|
+  | `api` | The web app and its API (Go and Vue) |
+  | `worker` | Sends the messages |
+  | `mock-provider` | The fake SMS/email service |
+  | `db` | PostgreSQL, for the data and the queue |
+  | `migrate` | Prepares the database at each start, then stops |
+
+  The reasons are in [DECISIONS.md](DECISIONS.md), and the full design is in [docs/PLAN.md](docs/PLAN.md).
+  ```
+
+  **Add to "Run the tests":**
+  > `make test-browser` clicks through the whole app in a real browser. The first run downloads about 1 GB.
+
+  **Add to "Test the AI":**
+  > Claude passed all 51 safety checks and 38 of 42 others.
+
+  **Add to "Limitations":**
+  > - The app can't tell whether a text is true or misleading. Read it before you approve.
+  > - An audience always starts from a brief. You can change it, but not build a campaign without one.
+  > - The dates of a draft count from when the brief was submitted. To use newer dates, create a new draft with "Edit brief".
+
+  ### STATUS.md
+  - **Current state:** "The whole flow works, and the UI was redesigned as Edge campaign. All tests pass, including a browser test of the whole flow."
+  - **Next:** "Full run with Claude, README screenshots, test of a fresh clone, last `/risk-audit`, session exports."
+  - **Open decisions:** "None. Login, building an audience by hand and "Refresh dates" are not part of this version."
+  - **Known issues:** "See Limitations in README.md."
+
+  ### CLAUDE.md
+  - **Title:** `# Edge campaign`
+  - **Layout:** `├── browser-test/    # Browser test of the whole flow`
+  - **Commands:** `` - `make test-browser`: click through the whole app in a real browser ``
+
+  The old name would also change in the title of `docs/PLAN.md` and in the two files in `.claude/agents/`.
+
+  ## After that
+  1. You do the full run with Claude, and I take the README screenshots.
+  2. I test a fresh clone using only the README. GitHub is 11 commits behind, so it needs a push first.
+  3. You run `/risk-audit`, and the session exports come last.
+
+  Should I apply and commit these texts in README.md, STATUS.md, CLAUDE.md, docs/PLAN.md and the two agent files, and then push all commits on master to your GitHub repository?
+
+> yes, apply and commit the texts, then push
+
+  · Ran: Apply the approved texts and check what would be pushed
+      ⎿ web/src/views/NewCampaignView.test.ts | 44 +++++
+        web/src/views/NewCampaignView.vue | 131 +++++++++++----
+        web/src/views/NotFoundView.vue | 6 +
+        web/src/views/StatusView.vue | 4 +-
+        57 files changed, 1717 insertions(+), 628 deletions(-)
+
+● Nothing secret is in the commits. One sentence reads "It passed" where you approved "Claude passed", so I'm correcting that, then committing and pushing.
+
+  · Ran: Commit the documents and push master to GitHub
+      ⎿ To https://github.com/teomanyanmaz/insider-smart-campaign.git
+        3ca1c81..43c2f57 master -> master
+        ## master...origin/master
+        43c2f57
+        [This command modified 1 file you've previously read: README.md. Call Read before editing.]
+  · Ran: Clone the project from GitHub into a new folder
+  · Ran: Build the clone without a cache and start it on its own port
+  · Ran: Run make test in the fresh clone
+      ⎿ Command running in background with ID: bg9o6n9ry. Output is being written to: C:\Users\user\AppData\Local\Temp\claude\57fb4ff3c2ff046f\04b71926-33a4-4102-b95e-8…
+        Session cwd remains d:\user\insider-project\insider-campaign; directory changes made by the backgrounded command do not apply to subsequent commands.
+
+● The texts are committed and pushed (`43c2f57`), and GitHub is up to date.
+
+  The fresh-clone test is running: a build without any cache, and `make test`. When it has started, I'll follow "Try it" from the README step by step.
+
+  **Meanwhile you can do your run with Claude:**
+  1. Run `docker compose up --build` in the project folder, then open http://127.0.0.1:8080.
+  2. Create a draft from a brief. **Read by** and **Texts written by** should both say **Claude**. If one says "Mock AI", the reason is next to it.
+  3. Read the texts, change something and save it.
+  4. Approve it, and watch the sending on the campaign page and the dashboard.
+  5. Try a brief with something the app has no data about, such as "Email women over 30…". It should block the approval until you decide.
+
+  Tell me when you're done and what felt unclear or wrong. Leave the campaigns there, because I'd like to use them for the README screenshots.
+
+  ◦ Background command "Build the clone without a cache and start it on its own port" completed (exit code 0)
+  · Ran: Show the result of the fresh build
+  · playwright__browser_run_code_unsafe
+
+● The clean build took 72 seconds, and steps 1–5 of "Try it" work. Checking how the sending ends, that the person who withdrew got no SMS, and the "women over 30" example.
+
+  · playwright__browser_run_code_unsafe (failed)
+      ⎿ ### Error
+        TimeoutError: locator.waitFor: Timeout 110000ms exceeded.
+        Call log:
+  · Ran: Check the message results in the fresh copy's database
+  ◦ Background command "Run make test in the fresh clone" completed (exit code 0)
+
+● The withdrawn consent worked: no SMS, but the email was sent. One SMS was still queued though, so I'm checking whether it was only waiting for a retry or is stuck.
+
+  · Ran: Show the test result and look into the queued message
+  · Ran: Find the retry delays in the code and plan
+  · Ran: Wait until the last message ends and show how long sending took (failed)
+      ⎿ Exit code 1
+        status | attempts | next_attempt_at | now
+        --------+----------+-----------------+-----
+  · playwright__browser_run_code_unsafe
+
+● The queue is empty, and the "women over 30" example blocks and unblocks as it should. Getting the final result and timing, then removing the two test copies I made.
+
+  · Ran: Show the final result, then remove my two test copies
+  · playwright__browser_close
+
+● **The fresh-clone test passed.** I cloned the project from GitHub and followed only the README, without an API key.
+
+  | Check | Result |
+  |---|---|
+  | Build without a cache | 72 seconds, and the app was running 16 seconds later |
+  | `make test` | 409 web tests and all Go tests pass, in 3 min 18 s |
+  | "Try it", steps 1–5 | All work, and there were no errors in the browser |
+  | 7,361 messages | 7,360 sent and 1 skipped, none failed |
+  | Consent withdrawn during the sending | That person got no SMS, but still got the email |
+  | "Email women over 30…" | Blocks the approval until you choose "Continue without this" |
+
+  This doesn't cover the Docker installation, and Docker's base images were already on this computer. A first start elsewhere will take longer.
+
+  **One README sentence is too exact.** Step 4 says that sending takes about a minute and a half. Two SMS took longer because they were being retried, so "Sending is finished" only appeared after more than 2 minutes. A message that keeps failing can take over 4 minutes. I suggest:
+
+  > 4. Watch the sending on the campaign page or the **Dashboard**. Most messages are sent within a minute and a half. A few that fail are retried, which can take some minutes longer.
+
+  I removed both test copies and didn't touch your app or its data.
+
+  ## What's left
+  1. **You:** the full run with Claude. Start with `docker compose up --build`, and tell me what felt unclear.
+  2. **Me:** README screenshots from your campaigns.
+  3. **You:** `/risk-audit`. The UI has changed a lot since the last one.
+  4. **Me:** the session exports, with keys and personal information removed.
+
+  Should I change that sentence in README.md, commit it and push it to GitHub?
+
+> yes, change the sentence, commit and push
+
+  · Ran: Change the sentence, commit and push
+      ⎿ +++ b/README.md
+        -4. Watch the sending on the campaign page or the **Dashboard**. It takes about a minute and a half.
+        +4. Watch the sending on the campaign page or the **Dashboard**. Most messages are sent within a minute and a half. A few that fail are retried, which can take …
+        43c2f57..0ee2830 master -> master
+        ## master...origin/master
+
+● The README sentence is changed, committed and pushed (`0ee2830`).
+
+  Next is your full run with Claude: run `docker compose up --build`, then open http://127.0.0.1:8080. Tell me when you're done and what felt unclear or wrong, and leave the campaigns there for the screenshots.
+
+> okay the full run is done, take the screenshots
+
+● I'll only look at your app and change nothing. First I'm checking which campaigns are there.
+
+  · playwright__browser_run_code_unsafe
+  · playwright__browser_run_code_unsafe
+  · Ran: Start a temporary copy from the fresh clone
+  · playwright__browser_run_code_unsafe
+  · Read .playwright-mcp/s-draft.png
+  · Read .playwright-mcp/s-approved.png
+
+● Both look good. Checking the dashboard.
+
+  · Read .playwright-mcp/s-dashboard.png
+  · Ran: Check sizes and where pictures can go
+
+● The dashboard picture shows live sending, a pause from the provider and the retries. Saving the pictures and removing the temporary copy.
+
+  · Ran: Save the pictures and remove the temporary copy
+  · playwright__browser_close
+
+● **Written for:** people who open the project on GitHub.
+
+  The screenshots are ready but not committed yet:
+  - [docs/images/draft.png](docs/images/draft.png): your draft 14, with the brief, audience, both texts and the approval. Claude read the brief and wrote the texts.
+  - [docs/images/dashboard.png](docs/images/dashboard.png): the dashboard during a sending, with the send rate, a pause from the provider and some retries. It comes from a temporary copy with the mock AI, because nothing was being sent in your app. I have removed that copy.
+
+  I also took your approved campaign 18, but left it out because it mostly repeats the other two. No picture shows personal data: the users are made up and the addresses are hidden.
+
+  **Proposed for README.md**, right before "Start the project":
+
+  ```
+  **A draft, with an audience and texts from Claude:**
+
+  ![A campaign draft with the brief, who it reaches, the SMS and email texts, and the approval](docs/images/draft.png)
+
+  **The dashboard while a campaign is being sent:**
+
+  ![The dashboard with the progress and the send rate of SMS and email](docs/images/dashboard.png)
+  ```
+
+  **For STATUS.md**, the "Next" line would become:
+
+  > - Step 9: Last `/risk-audit`, session exports.
+
+  **About your run:** campaign 18 went through completely with Claude, and all 150 emails were sent. The two before it (16 and 17) show "Anthropic key rejected", so the app used the mock AI, as intended. Did anything in the flow feel unclear or wrong?
+
+  After this, please run `/risk-audit`. The session exports come last.
+
+  Should I add the two pictures and these texts to README.md and STATUS.md, commit them and push to GitHub?
+
+> okay first, i want you to check decisions.md and only keep important decisions about the project, not all the small decisions we made. after that, wait for my approval for the readme and status changes
+
+  · Read DECISIONS.md
+  · Ran: Find what refers to the decisions and what the case asks for
+  · Ran: Show the audit lines that link to the decisions
+  · Write DECISIONS.md
+
+● Two reasons I shortened are now too strong, so I'm correcting them. I'm also fixing the three audit links that would now point to the wrong lines.
+
+  · Ran: Correct two reasons and the audit links, then count
+
+● **Written for:** the people who assess the case, who ask for the important technical decisions with alternatives and reasons.
+
+  [DECISIONS.md](DECISIONS.md) went from 145 decisions to 40, and is now about a third as long. Nothing is committed yet.
+
+  **Kept (some merged):**
+  - **Your notes:** "Tech Stack" and "Planning" are as you wrote them. I only removed the point about connecting Claude after step 8, because that was about build order.
+  - **Product:** email as the default, unsupported parts, broad audiences, locked dates and texts over the limit.
+  - **Architecture:** PostgreSQL instead of Redis or RabbitMQ, live updates, and running without a login.
+  - **AI:** untrusted output, fixed rules instead of SQL, the mock AI as backup, the choice of model, and the evals.
+  - **Approval, sending and reliability:** what is fixed at approval, uncertain sends, retries, pauses, `Retry-After`, metrics and the crash test.
+  - **Pages:** only the approval that is always in view, and the new name.
+
+  **Removed:** small UI choices, wording rules for the mock AI, details of single functions, and entries that no longer matched the app. The full version stays in the git history.
+
+  **Two side effects:**
+  - `/risk-audit` skips choices recorded in this file, so it may now report some of the removed ones. If that happens, I'll tell you which were deliberate.
+  - `docs/AUDIT.md` linked to line numbers in the old file, so I corrected three links there.
+
+  Please check that the file still says what you mean, especially the merged entries under "AI" and "Sending and reliability".
+
+  **Still waiting for your approval:** the README and STATUS changes from my last message, which add the two screenshots and update the "Next" line in STATUS.md.
+
+  Should I commit the shorter DECISIONS.md with the corrected links in docs/AUDIT.md, add the two pictures and the proposed texts to README.md and STATUS.md, commit those too, and push everything to GitHub?
+
+> yes, commit everything and push
+
+  · Ran: Apply the approved texts, commit both changes and push
+      ⎿ ## master...origin/master
+        1929b08 added screenshots to the readme and updated the status
+        1ce35b7 kept only the important decisions
+        draft 200 image/png
+        dashboard 200 image/png
+
+● Everything is committed and pushed, and GitHub is up to date:
+  - `1ce35b7`: the shorter DECISIONS.md and the corrected links in `docs/AUDIT.md`
+  - `1929b08`: the two screenshots in the README and the new "Next" line in STATUS.md
+
+  Both pictures load from GitHub.
+
+  **Two things are left before delivery:**
+  1. **You:** run `/risk-audit`. I'll check its findings, fix the real ones and tell you which were deliberate choices.
+  2. **Me:** the session exports, with API keys and personal information removed. They come last, so that they include the audit.
+
+  If anything felt unclear or wrong during your run with Claude, tell me before the audit, so that it covers those fixes too.
+
+> /risk-audit

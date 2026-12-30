@@ -1,0 +1,619 @@
+
+> <ide_opened_file>The user opened the file
+  d:\user\insider-project\insider-campaign\.claude\skills\risk-audit\SKILL.md in
+  the IDE. This may or may not be related to the current
+  task.</ide_opened_file>
+
+> /risk-audit
+  ⎿  Risk audit, commit c33cb95, all risks and complexity
+
+     Result: no Critical, High or Medium gaps. There are two Low gaps: risk 11 in the mock AI, and risk 7 for Retry-After. Nothing promised for steps 1, 2, 3, 4, 6, 7 and 8 is missing. I only read the code and ran nothing.
+
+     File key (short names below refer to these paths; D:\... = d:\user\insider-project\insider-campaign)
+     - D:\...\internal\campaign\: approve.go, review.go, draft.go, suggestion.go, writer.go
+     - D:\...\internal\content\: content.go, check.go, length.go
+     - D:\...\internal\segment\: compile.go, rule.go, periods.go
+     - D:\...\internal\store\: approval.go, audience.go, campaigns.go, queue.go, progress.go, activity.go, people.go
+     - D:\...\internal\dispatch\: dispatcher.go, message.go
+     - D:\...\internal\provider\: client.go, failure.go
+     - D:\...\internal\httpapi\: server.go, approval.go (written as "httpapi approval.go")
+     - D:\...\internal\llm\: the mock*.go files
+     - D:\...\migrations\: the 0000N_*.sql files
+     - D:\...\cmd\: api\main.go, worker\main.go
+
+     #: 1
+     Risk: LLM output
+     Verdict: Protected
+     Main proof: suggestion.go:108, content.go:82, campaigns.go:246
+     ────────────────────────────────────────
+     #: 2
+     Risk: Prompt injection
+     Verdict: Protected. Marked brief data and the output token limit are
+       Not due yet (step 5)
+     Main proof: suggestion.go:177, check.go:39
+     ────────────────────────────────────────
+     #: 3
+     Risk: Segment queries
+     Verdict: Protected
+     Main proof: compile.go:19
+     ────────────────────────────────────────
+     #: 4
+     Risk: Approval
+     Verdict: Protected
+     Main proof: approval.go:26
+     ────────────────────────────────────────
+     #: 5
+     Risk: Duplicate sends
+     Verdict: Protected
+     Main proof: queue.go:25-36, client.go:104-107
+     ────────────────────────────────────────
+     #: 6
+     Risk: Consent
+     Verdict: Protected
+     Main proof: queue.go:88-114
+     ────────────────────────────────────────
+     #: 7
+     Risk: Rate limit
+     Verdict: Gap (Low). The shared limit holds; Retry-After is not always
+       followed
+     Main proof: client.go:128-138
+     ────────────────────────────────────────
+     #: 8
+     Risk: Length limits
+     Verdict: Protected
+     Main proof: review.go:186-196
+     ────────────────────────────────────────
+     #: 9
+     Risk: Date windows
+     Verdict: Protected
+     Main proof: compile.go:29-100
+     ────────────────────────────────────────
+     #: 10
+     Risk: Broad audiences
+     Verdict: Protected
+     Main proof: approve.go:64
+     ────────────────────────────────────────
+     #: 11
+     Risk: Unsupported criteria
+     Verdict: Gap (Low). Reported items always block; the mock AI can miss
+       one
+     Main proof: mock_phrases.go:562-570
+     ────────────────────────────────────────
+     #: 12
+     Risk: Default channel
+     Verdict: Protected
+     Main proof: draft.go:194-196
+     ────────────────────────────────────────
+     #: 13
+     Risk: No setup needed
+     Verdict: Protected, by reading only
+     Main proof: D:\...\compose.yml:57-60, D:\...\Makefile:20-22
+     ────────────────────────────────────────
+     #: 14
+     Risk: Changed address
+     Verdict: Protected
+     Main proof: queue.go:90
+     ────────────────────────────────────────
+     #: 15
+     Risk: Retry limits, uncertain sends
+     Verdict: Protected
+     Main proof: message.go:89-105, queue.go:146-150
+     ────────────────────────────────────────
+     #: 16
+     Risk: Other websites
+     Verdict: Protected, except DNS rebinding, which is accepted in
+       DECISIONS.md:143 and listed in the README
+     Main proof: server.go:50-54
+
+     Entry points checked for the Protected risks
+
+     - 1, 2:
+       - Brief to draft: server.go:27 → draft.go:161 → suggestion.go:92.
+       - Writing texts: server.go:29 → writer.go:84 → campaigns.go:179.
+       - Manual saves: server.go:30, :34, :37.
+       - Every read checks the stored rule again (campaigns.go:258). Approval also checks that the texts are clean and reviews them again (approve.go:55-62).
+       - No v-html in web\src, and lint forbids it (D:\...\web\eslint.config.js:21).
+     - 3, 9: the only callers of Compile are audience.go:66 and audience.go:95.
+       - They are reached from the preview (server.go:26, database time), opening a draft (campaigns.go:107) and approval (approval.go:47). The last two use the saved as_of.
+       - The SQL strings in updateDraft (campaigns.go:218) are fixed text; values are parameters.
+     - 4, 8, 10: messages rows are only created in approval.go:76, reached only from server.go:35.
+       - All draft changes go through campaigns.go:223, which requires status = 'draft'.
+       - Dashboard, progress, messages, people and metrics routes (server.go:24, :36, :38-42) can't add messages.
+       - The database also refuses texts over the limit (00005_messages.sql:19-22).
+     - 5, 6, 14, 15: the only sender is cmd\worker\main.go:48 → dispatcher.go:204.
+       - Every path to it, including retries and takeovers, passes Claim (queue.go:20), ReserveSlots (:55) and Start (:83).
+       - The key is the message ID, and UNIQUE (campaign_id, user_id, channel) is in 00005_messages.sql:17.
+       - Consent is changed only in people.go:80.
+     - 12: draft.go:194 is the only place that creates a draft's channels. Later choices need at least one (draft.go:124).
+     - 13: all services in compose.yml and compose.test.yml, the Dockerfile targets, and the settings read by the four commands. No code reads an API key yet.
+     - 16: the check wraps the whole router, so it covers all routes in server.go:22-46. No GET route changes data. The mock provider has no published port.
+
+     Gaps
+
+     [Low] The mock AI drops a description that has no "who" or "that"
+
+     - Where: D:\...\internal\llm\mock_clauses.go:41-48, D:\...\internal\llm\mock_phrases.go:562-570
+     - Path:
+       a. The brief is "Email customers in Izmir we send offers to".
+       b. readClauses only looks after "who", "that" or "which".
+       c. "we", "send", "offers" and "to" are all on the harmless lists, so nothing is reported.
+       d. The draft says "Lives in İzmir" with no unsupported part, and nothing blocks approval. With "all customers", the rule becomes all_users, but there the typed number is still required.
+     - DECISIONS.md:77 accepts that phrase lists have holes. I report it because CLAUDE.md says criteria are never silently dropped. It only affects the mock.
+     - Solution: I would not extend the phrase lists again. "Tell all customers we have a sale" has the same shape and would be flagged by mistake.
+       - Add a README limitation: "Without an API key, the mock AI can miss a description of people, so check the rule and the counts."
+       - Add this brief to the eval set in step 5, which is the test that would catch it for Claude.
+
+     [Low] Retry-After is ignored on a 503 and above 24 hours
+
+     - Where: D:\...\internal\provider\client.go:133-138, D:\...\internal\provider\failure.go:53
+     - Path:
+       a. The provider answers 503 with Retry-After: 300. The client returns NotAccepted without reading the header, and the message is retried after about 5 seconds. failure_test.go:69 expects this.
+       b. A 429 with more than 24 hours becomes a 5-second pause. This is recorded in DECISIONS.md:148.
+     - The brief only asks for the header on 429, and our mock provider never does either of these. The rule in CLAUDE.md, "Retries respect Retry-After", is wider.
+     - Solution: the fix costs more than the risk here. Add a README limitation: "Retry-After is followed on 429 answers, up to 24 hours." To fix the 503 case instead, read the header there, use the longer of it and the backoff, and change that test case.
+
+     Untested: none found. Unclear: none.
+
+     Missing or different from the plan
+
+     - Finished steps: nothing missing.
+     - Outdated decision: DECISIONS.md:133 still says a failed send is tried again after 5 seconds without a limit. Step 8 replaced this with 5 attempts and 15 minutes (message.go:39-52). Remove it or mark it as replaced, because the brief marks down outdated docs.
+     - Missing file in the layout: CLAUDE.md doesn't list docs/AUDIT.md, which docs/PLAN.md:546 refers to.
+     - Plan against brief: no contradiction. Still open in later steps, with the deadline on 2026-12-31:
+       - the Claude client, ANTHROPIC_API_KEY in .env.example, and the eval set (step 5)
+       - the README architecture summary, the remaining limitations, and the session exports (step 9). ai-sessions/ has three sessions, and its README describes them only up to step 2.
+
+     Unnecessary complexity
+
+     1. The mock AI is a full language parser
+
+     - Where: mock.go, mock_clauses.go, mock_groups.go, mock_exclusions.go, mock_phrases.go, mock_text.go (about 2,200 lines) and mock_test.go (940). About 2,500 lines would go away.
+     - Why it isn't needed: the brief asks for a mock so that the app and tests work without a key. This one handles exclusions, several groups, shops and holidays in two languages. DECISIONS.md:75 gives safety as the reason, but a mock that reports more is just as safe.
+     - Simpler: support cities, one time window, cart, ordered, not ordered and all users. Report any sentence with other words as not_understood. Lost: many everyday briefs would need rewording.
+     - Worth changing now? No. It works and is tested. Stop adding phrases, and put the time into step 5.
+
+     2. Calendar periods
+
+     - Where: periods.go (151 lines), periods_test.go (178), and parts of ConditionRow.vue, segment.ts and the mock. About 400 lines.
+     - Why it isn't needed: the brief's example only uses "the last 30 days". DECISIONS.md:70-72 explains 40 named periods, but the case doesn't ask for them.
+     - Simpler: only days_ago, and report calendar periods as no_exact_value. Lost: "last month" and "in November".
+     - Worth changing now? No. Rules, stored drafts, the editor and the mock all use them.
+
+     3. SMS cost in parts
+
+     - Where: length.go:55-112, length_test.go:74-122, and the sms_parts field through campaigns.go:120, approval.go:113-116, the API and CampaignTexts.vue:259,311-313. About 125 lines.
+     - Why it isn't needed: the brief and CLAUDE.md only ask for 160 characters.
+     - Simpler: remove it. Lost: the note that "ş" and "ğ" make an SMS cost more.
+     - Worth changing now? No. It is harmless, and removing it touches about ten files.
+
+     4. Handling for two tabs at the same moment
+
+     - Where: the lock for the same brief in approval.go:42-46 with its test approval_test.go:178-203, and LostEdits.vue with text.ts:87-98. About 90 lines, plus the page tests.
+     - Why it isn't needed: there is one marketer and no login. The lock only makes sure that a warning, which doesn't block, is seen when the same brief is approved twice in the same instant.
+     - Simpler: remove the lock and its test. For late edits, show the existing "already approved" message. Lost: that warning in a rare case, and copying late edits.
+     - Worth changing now? Yes for the lock, which is a small deletion. No for LostEdits.
+
+     5. The send rate is measured twice
+
+     - Where: progress.go:100-117 counts sent messages, and activity.go:28-33 counts requests for the graph next to it. 00008_dashboard.sql adds an index only for the first. About 25 lines.
+     - Why it isn't needed: both show the same thing on one card, but use different seconds, so the number and the newest bar can disagree.
+     - Simpler: take the number from the newest bar: requests minus failed. Lost: nothing visible.
+     - Worth changing now? Yes, if the dashboard is touched anyway. The unused index can stay.
+
+     What reading can't prove
+
+     - That make test passes, or that a fresh clone starts without .env.
+     - The real rate under load. The design allows about 90 per second plus up to 100 ms of delay, which stays at or under 100 on paper. Slow networks or a busy computer could change that.
+     - Behaviour when a computer sleeps or a process freezes between the last check and the request. The idempotency key then has to prevent the duplicate.
+     - How well real Claude answers pass the checks, because that client isn't built yet.
+     - That the session exports hold no personal information. I only searched them for API keys, email addresses and user folders, and only saw the start of the results.
+
+> Okay i want you to give multiple options for the gaps and complexities, with
+  rates and recommendations. explain why you recommend any option.
+
+● I'll check the code behind each finding first, so the options rest on more
+  than the audit text.
+
+  Ran 8 shell commands (ctrl+o to expand)
+
+● I checked each finding in the code. I agree with most of the audit, but
+  recommend something different on both gaps, the approval lock and the timing
+  of the send rate change. Ratings are out of 10 and weigh benefit against
+  effort and risk, with step 5 not started and the deadline on 31 December.
+
+  Gaps
+
+  1. The mock AI can miss a description of people
+
+  ┌─────────────────────────────────────────────────────────────────┬────────┐
+  │                             Option                              │ Rating │
+  ├─────────────────────────────────────────────────────────────────┼────────┤
+  │ A. README limitation, plus the brief in the step 5 eval set     │ 7      │
+  │ (the audit's choice)                                            │        │
+  ├─────────────────────────────────────────────────────────────────┼────────┤
+  │ B. A, plus a short note on the campaign page when the mock AI   │ 9      │
+  │ was used                                                        │        │
+  ├─────────────────────────────────────────────────────────────────┼────────┤
+  │ C. Add more phrases to the mock                                 │ 3      │
+  └─────────────────────────────────────────────────────────────────┴────────┘
+
+  Why B: the hard rule says criteria are never silently dropped. A README line
+  is far from the approval, while the page already shows a "Mock AI" badge. A
+  note there, such as "It can miss a description of people. Check the rule and
+  the counts", warns at the right moment. C never ends, and it would also flag
+  good briefs.
+
+  2. Retry-After is ignored on a 503
+
+  ┌─────────────────────────────────────────────────────────────────┬────────┐
+  │                             Option                              │ Rating │
+  ├─────────────────────────────────────────────────────────────────┼────────┤
+  │ A. README limitation only (the audit's choice)                  │ 6      │
+  ├─────────────────────────────────────────────────────────────────┼────────┤
+  │ B. That message waits for the header or our backoff, whichever  │ 9      │
+  │ is longer                                                       │        │
+  ├─────────────────────────────────────────────────────────────────┼────────┤
+  │ C. Pause the whole channel, like a 429                          │ 5      │
+  └─────────────────────────────────────────────────────────────────┴────────┘
+
+  Why B: the audit says the fix costs more than the risk, but it is only a few
+  lines.
+  - The risk is real: our 5 attempts are used up in about 5 minutes. If a
+    provider asks for 10, every try comes too early and the message ends as
+    failed.
+  - Why not C: a single 503 could then stop all campaigns on that channel.
+  - Over 24 hours: I would keep the 5-second rule, because it is already
+    explained in DECISIONS.md:148 (DECISIONS.md#L148).
+  - Needs your OK: failure_test.go:69 (internal/provider/failure_test.go#L69)
+    expects the header to be ignored, so that test case has to change.
+
+  Complexity
+
+  #: 1
+  Item: Mock AI parser, about 2,200 lines
+  Options and ratings: Keep, add no more phrases: 9<br>Cut to basic briefs:
+    4<br>Fixed answers only: 2
+  Why: It works and is tested. Without an API key, reviewers will use the
+    mock, so cutting it weakens the demo and takes time from step 5.
+  ────────────────────────────────────────
+  #: 2
+  Item: Calendar periods, about 400 lines
+  Options and ratings: Keep: 9<br>Only "last X days": 3
+  Why: "Last month" is normal in a brief. Rules, saved drafts, the editor and
+    the mock all use periods.
+  ────────────────────────────────────────
+  #: 3
+  Item: SMS cost in parts, about 125 lines
+  Options and ratings: Keep: 7<br>Remove: 5
+  Why: It is extra, but useful for Turkish: "ş" or "ğ" can double the cost.
+    Removing it touches about ten files and gains nothing visible.
+  ────────────────────────────────────────
+  #: 4a
+  Item: Lock for approving the same brief twice
+  Options and ratings: Keep: 8<br>Remove: 5
+  Why: The audit says remove. The lock is one statement, and its test proves
+    the "already approved" warning can't be missed.
+  ────────────────────────────────────────
+  #: 4b
+  Item: LostEdits
+  Options and ratings: Keep: 8<br>Remove: 4
+  Why: It is small and saves the marketer's text when another tab approves
+    first.
+  ────────────────────────────────────────
+  #: 5
+  Item: Send rate measured twice
+  Options and ratings: Remove in step 9: 8<br>Remove now: 6<br>Keep: 5
+  Why: The graph already has the number, so one query per second can go and
+    the two can't disagree. It touches about ten files, including tests, so it
+    shouldn't delay step 5.
+
+  Outdated docs
+
+  I would fix both now, because the brief marks down outdated docs:
+  - DECISIONS.md:133 (DECISIONS.md#L133): remove the entry about retrying
+    without a limit, which step 8 replaced.
+  - CLAUDE.md layout: add docs/AUDIT.md     # Risk audit findings and fixes.
+
+  Order
+
+  1. Now: both gap fixes and the two doc fixes.
+  2. Next: step 5.
+  3. Step 9, if time allows: the send rate change.
+
+  Everything else stays as it is.
+
+  Should I do the "Now" part: add the mock AI note to the campaign page, the
+  README and the eval list in docs/PLAN.md, make 503 follow Retry-After and
+  change its test case, and fix DECISIONS.md and CLAUDE.md?
+
+> yes, do the now part
+
+  Read 7 files, ran 2 shell commands (ctrl+o to expand)
+  ⎿  Loaded .claude\rules\web.md
+  ⎿  Loaded .claude\rules\go.md
+
+● Update(internal\provider\client.go)
+  ⎿  Added 4 lines, removed 5 lines
+      130      return Limited, &Failure{ReasonLimited, wait, fmt.Errorf("
+           the provider wants a pause of %s", wait)}
+      131    case status >= 400 && status < 500:
+      132      return Refused, &Failure{Reason: ReasonRefused, Err: fmt.E
+           rrorf("the provider refused the message with status %d", statu
+           s)}
+      133 +  case status >= 500:                                         
+      134 +    wait := retryAfter(response.Header, time.Now())           
+      135 +    return NotAccepted, &Failure{ReasonServerError, wait, fmt.
+          +Errorf("the provider answered with status %d", status)}       
+      136    default:
+      134 -    reason := ReasonUnexpected                                
+      135 -    if status >= 500 {                                        
+      136 -      reason = ReasonServerError                              
+      137 -    }                                                         
+      138 -    return NotAccepted, &Failure{Reason: reason, Err: fmt.Erro
+          -rf("the provider answered with status %d", status)}           
+      137 +    return NotAccepted, &Failure{Reason: ReasonUnexpected, Err
+          +: fmt.Errorf("the provider answered with status %d", status)} 
+      138    }
+      139  }
+
+● Update(internal\provider\failure.go)
+  ⎿  Added 2 lines, removed 2 lines
+      24  // Failure is the error of Send.
+      25  type Failure struct {
+      26    Reason Reason
+      27 -  // RetryAfter is only for Limited. It is 0 when the provider 
+         -didn't say how long                                            
+      28 -  // to wait, or said something unusable.                      
+      27 +  // RetryAfter is only for ReasonLimited and ReasonServerError
+         +. It is 0 when the                                             
+      28 +  // provider didn't say how long to wait, or said something un
+         +usable.                                                        
+      29    RetryAfter time.Duration
+      30    Err        error
+      31  }
+
+● Update(internal\provider\failure_test.go)
+  ⎿  Added 1 line, removed 1 line
+      66      wait    time.Duration
+      67    }{
+      68      {"limited", status(429), ReasonLimited, 7 * time.Second},
+      69 -    {"unavailable", status(503), ReasonServerError, 0},        
+      69 +    {"unavailable", status(503), ReasonServerError, 7 * time.Se
+         +cond},                                                         
+      70      {"refused", status(422), ReasonRefused, 0},
+      71      {"redirect", status(302), ReasonUnexpected, 0},
+      72      {"dropped", func(w http.ResponseWriter, _ *http.Request) {
+          drop(w) }, ReasonDropped, 0},
+
+● Update(internal\dispatch\message.go)
+  ⎿  Added 7 lines, removed 2 lines
+       89    if m.Attempts+1 >= MaxAttempts {
+       90      return done.ended()
+       91    }
+       92 -  done.RetryIn = backoff[m.Attempts]                          
+       92 +  wait := backoff[m.Attempts]                                 
+       93    // Messages that failed together must not all come back toge
+           ther.
+       94 -  done.RetryIn += rand.N(done.RetryIn / 5)                    
+       94 +  random := rand.N(wait / 5)                                  
+       95 +  if known {                                                  
+       96 +    // Trying earlier would only use up the attempts.         
+       97 +    wait = max(wait, failure.RetryAfter)                      
+       98 +  }                                                           
+       99 +  done.RetryIn = wait + random                                
+      100    return done
+      101  }
+      102 
+
+● Update(internal\dispatch\message_test.go)
+  ⎿  Added 3 lines
+      45      {"fourth time", provider.NotAccepted, broken, 3, false, Out
+          come{Status: StatusQueued, RetryIn: 3 * time.Minute, Result: "s
+          erver_error"}},
+      46      {"fifth time", provider.NotAccepted, broken, 4, false, Outc
+          ome{Status: StatusFailed, Result: "server_error"}},
+      47      {"fifth time after an uncertain attempt", provider.NotAccep
+          ted, broken, 4, true, Outcome{Status: StatusUnknown, MaybeDeliv
+          ered: true, Result: "server_error"}},
+      48 +    {"the provider wants a longer wait", provider.NotAccepted, 
+         +because(provider.ReasonServerError, 10*time.Minute), 0, false, 
+         +Outcome{Status: StatusQueued, RetryIn: 10 * time.Minute, Result
+         +: "server_error"}},                                            
+      49 +    {"the provider wants a shorter wait", provider.NotAccepted,
+         + because(provider.ReasonServerError, time.Second), 2, false, Ou
+         +tcome{Status: StatusQueued, RetryIn: time.Minute, Result: "serv
+         +er_error"}},                                                   
+      50 +    {"a longer wait after the last attempt", provider.NotAccept
+         +ed, because(provider.ReasonServerError, time.Minute), 4, false,
+         + Outcome{Status: StatusFailed, Result: "server_error"}},       
+      51      {"uncertain", provider.Uncertain, dropped, 0, false, Outcom
+          e{Status: StatusQueued, MaybeDelivered: true, RetryIn: 5 * time
+          .Second, Result: "dropped"}},
+      52      {"uncertain at last", provider.Uncertain, dropped, 4, false
+          , Outcome{Status: StatusUnknown, MaybeDelivered: true, Result:
+          "dropped"}},
+      53      {"an error without a reason", provider.NotAccepted, errors.
+          New("?"), 0, false, Outcome{Status: StatusQueued, RetryIn: 5 *
+          time.Second, Result: "unexpected"}},
+
+● Update(web\src\views\CampaignView.vue)
+  ⎿  Added 6 lines, removed 1 line
+      231          </div>
+      232          <div>
+      233            <dt>Read by</dt>
+      234 -          <dd><span class="badge unknown" data-test="source">{
+          -{ sourceNames[campaign.ai_source] }}</span></dd>              
+      234 +          <dd>                                                
+      235 +            <span class="badge unknown" data-test="source">{{ 
+          +sourceNames[campaign.ai_source] }}</span>                     
+      236 +            <p v-if="campaign.ai_source === 'mock' && !approve
+          +d" class="note" data-test="mock-note">                        
+      237 +              It can miss a description of people. Check the r
+          +ule and the counts before you approve.                        
+      238 +            </p>                                              
+      239 +          </dd>                                               
+      240          </div>
+      241        </dl>
+      242      </section>
+
+● Update(web\src\views\CampaignView.test.ts)
+  ⎿  Added 11 lines
+      34    expect(page.get('[data-test=channels]').text()).toMatch(label
+          )
+      35  })
+      36 
+      37 +test.each([                                                    
+      38 +  ['a draft from the mock AI', {}, true],                      
+      39 +  ['a draft from Claude', { ai_source: 'claude' }, false],     
+      40 +  ['an approved campaign', { status: 'approved', approved_at: '
+         +2026-12-31T21:30:00Z' }, false],                               
+      41 +])('asks to check the rule of the mock AI: %s', async (_, chang
+         +es, shown) => {                                                
+      42 +  stubServer(() => reply(200, opened(changes)))                
+      43 +  const page = await visit('/campaigns/7')                     
+      44 +  expect(page.find('[data-test=source]').exists()).toBe(true)  
+      45 +  expect(page.find('[data-test=mock-note]').exists()).toBe(show
+         +n)                                                             
+      46 +})                                                             
+      47 +                                                               
+      48  test('shows the brief and its unsupported words as plain text',
+           async () => {
+      49    const html = '<img src=x onerror=alert(1)>'
+      50    stubServer(() => reply(200, opened({ brief: html, unsupported
+          : [item(html)] })))
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● All tests pass. CLAUDE.md asks for a review of finished Go and Vue changes, so
+  I'm running that now.
+
+● code-reviewer(Review retry and mock note changes)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● The "Now" part is done and all tests pass. The code review is still running,
+  so I'll check its findings and report back when it finishes.
+
+  Changed so far
+  - Mock AI note: drafts read by the mock AI now say "It can miss a description
+    of people. Check the rule and the counts before you approve." The note is
+    hidden for Claude and for approved campaigns.
+  - Retry-After: a failed message now waits for the header or our own wait,
+    whichever is longer. I applied this to all 5xx answers, not only 503. It
+    still counts as an attempt and doesn't pause the channel.
+  - Tests: I changed the 503 case as agreed and added cases for longer and
+    shorter waits, the last attempt and the note.
+
+  Docs to check
+  - DECISIONS.md: removed the outdated retry entry, added one for the note and
+    one for 5xx, and reworded the entry on unusable Retry-After headers.
+  - README.md: added the mock AI limitation.
+  - CLAUDE.md: added docs/AUDIT.md to the layout.
+  - docs/PLAN.md: added the missed brief to the eval list and updated the retry
+    rules to match the code.
+
+  Nothing is committed.
+
+› Message from code-reviewer
+  No issues found.
+
+  I reviewed the uncommitted diff (`git diff HEAD`, no untracked files). I read
+  the code only and did not run any tests.
+
+  **What I checked**
+  - **Random part:** it is based on the backoff (5 s to 3 min, so at least a 1 s
+  range) and `rand.N` never gets 0. It is only added, so a retry never comes
+  before the header allows. After a long header on the first attempt, the spread
+  is only up to 1 s. That can't cause a burst, because retries still go through
+  `ReserveSlots`.
+  - **15-minute limit:** `Finish` in `internal/store/queue.go:146-152` ends the
+  message when `now() + RetryIn` reaches the limit, as `failed`, or as `unknown`
+  if it may have arrived. `Start` checks the limit again. `TestRetryLimits`
+  covers both outcomes with a `server_error` result.
+  - **Missing, invalid, past or over-24-hour header:** `retryAfter` returns 0,
+  so `max` keeps the normal backoff. `TestRetryAfter` covers these cases.
+  - **Uncertain sends:** timeouts and dropped connections never carry a
+  `RetryAfter`, so their wait is unchanged. A 5xx still restores the earlier
+  `maybe_delivered` value, and the idempotency key is unchanged.
+  - **Channel pause:** `Limited` stays false for a 5xx, so the channel isn't
+  paused and the attempt counts.
+  - **Go tests:** "unavailable" (503, 7 s) fails without the `client.go` change,
+  and "the provider wants a longer wait" fails without the `message.go` change.
+  "A shorter wait" and "after the last attempt" would pass on the old code too,
+  but they guard against a wrong implementation.
+  - **Changed 503 expectation:** it went from 0 to 7 s, which is stricter, not
+  looser. You said the user approved it. No other test was weakened.
+  - **Vue note:** it is static text with no `v-html`. `approved` is computed, so
+  the note disappears when the campaign is approved. The `ai_source` values
+  match the Go field and the database check. The "draft from the mock AI" test
+  case fails without the note, and the other two cases check that it is hidden.
+  - **Docs:** `DECISIONS.md`, `README.md`, `CLAUDE.md` and `docs/PLAN.md` match
+  the code, and `docs/AUDIT.md` exists. I didn't run the "Email customers in
+  Izmir we send offers to" brief, so the claim that it becomes everyone in İzmir
+  is unconfirmed. `readClauses` only starts at "who", "that" or "which", which
+  fits the claim.
+
+  **Two consequences of the design, not findings**
+  - A 5xx with a `Retry-After` between about 15 minutes and 24 hours now ends
+  the message after that one attempt. Before, it was retried for about 4
+  minutes. `docs/PLAN.md:135` says this, but the new entry at `DECISIONS.md:147`
+  doesn't mention it as a trade-off.
+  - Near the 15-minute limit, the random part (up to 36 s) can end a message
+  whose header alone would just have fitted. `Start` applies the same cutoff, so
+  such a retry had almost no time left anyway.
+
+● The review found no issues. It noted one trade-off that DECISIONS.md doesn't
+  mention, so I'm adding it. I'm also running the İzmir brief through the mock,
+  because the docs make a claim about it that nobody has tested.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Agent "Review retry and mock note changes" finished · 46s
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● The "Now" part is finished. All tests pass, and the code review found no
+  issues, so there was nothing to fix or reject.
+
+  Since my last message:
+  - Trade-off added to DECISIONS.md: if a 5xx asks for a wait that goes past our
+    15-minute limit, the message now ends right away. Before, it was retried
+    for about 4 minutes.
+  - Mock AI gap confirmed: I ran "Email customers in Izmir we send offers to"
+    through the mock. It returns everyone in İzmir and reports nothing as
+    unsupported, as the docs say. With "who we send offers to", it does report
+    that part.
+
+  Nothing is committed. Next is step 5, Claude and evals.
+
+  Do you want me to commit these changes before we start step 5?
+
+> <ide_opened_file>The user opened the file
+  d:\user\insider-project\insider-campaign\web\src\views\CampaignView.vue in the
+  IDE. This may or may not be related to the current task.</ide_opened_file>
+
+> yes, commit these changes
+  Ran 1 shell command (ctrl+o to expand)
+
+● Committed as 3a9f251, "fixed the two gaps from the risk audit", with all 11
+  changed files. Nothing is pushed.
+
+  The commit is on a new branch, audit-gap-fixes, because my setup tells me not
+  to commit straight to the main branch. Your earlier commits all went to
+  master, so to keep it that way, run:
+
+  git switch master
+  git merge audit-gap-fixes
+
+  Should I merge it into master and commit there directly from now on?
+
+> yes, merge it into master and commit there from now on
+
+  Merged audit-gap-fixes (ctrl+o to expand)
+
+● The fixes are now on master as 3a9f251, and I deleted the merged
+  audit-gap-fixes branch. master is one commit ahead of GitHub, and nothing is
+  pushed. I'll commit straight to master for the rest of this session, still
+  only when you ask.
+
+  Next is step 5, Claude and evals. It touches more than two files, so I'll plan
+  it first when you want to start.

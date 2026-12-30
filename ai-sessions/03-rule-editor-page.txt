@@ -349,9 +349,9 @@
   small accessibility problem. I read the code only and did not run the tests.
 
   ### [Medium] No test removes a finished condition
-  - **Where:** `d:\tom\insider-project\insider-campaign\web\src\views\AudienceVi
+  - **Where:** `d:\user\insider-project\insider-campaign\web\src\views\AudienceVi
   ew.test.ts:248` and `:264` (the only removals); code at
-  `d:\tom\insider-project\insider-campaign\web\src\views\AudienceView.vue:34-39`
+  `d:\user\insider-project\insider-campaign\web\src\views\AudienceView.vue:34-39`
   - **Problem:** The code is correct today. But both tests that click "Remove"
   do it on rows that are all empty. If `remove` later dropped the wrong row,
   shifted values between rows, or failed to start a new count, every test would
@@ -373,8 +373,8 @@
 
   ### [Low] Keyboard focus is lost after "Try again"
   - **Where:**
-  `d:\tom\insider-project\insider-campaign\web\src\views\AudienceView.vue:17`
-  and `:120` (field list), `:82-88` (retry), with the button in `d:\tom\insider-
+  `d:\user\insider-project\insider-campaign\web\src\views\AudienceView.vue:17`
+  and `:120` (field list), `:82-88` (retry), with the button in `d:\user\insider-
   project\insider-campaign\web\src\components\AudienceCounts.vue:49-52`
   - **Problem:** A keyboard or screen reader user activates "Try again" after a
   failed count or failed field load. The button is removed from the page

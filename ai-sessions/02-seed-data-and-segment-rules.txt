@@ -452,7 +452,7 @@
 
   Checked:
   - **Cross-origin protection**
-  (`d:\tom\insider-project\insider-campaign\internal\httpapi\server.go`): it
+  (`d:\user\insider-project\insider-campaign\internal\httpapi\server.go`): it
   wraps every route. GET, HEAD and OPTIONS are allowed. The 403 is JSON and
   still carries the security headers. Requests with no browser headers, the app
   itself and the Vite dev proxy still work.
@@ -460,8 +460,8 @@
   with `Allow: GET, HEAD`. HEAD still works, and unknown `/api/` paths stay 404
   for every method.
   - **Go/Vue match:** the `/readyz` response is unchanged and still fits
-  `d:\tom\insider-project\insider-campaign\web\src\api\health.ts`.
-  - **`d:\tom\insider-project\insider-campaign\internal\testdb\testdb.go`:**
+  `d:\user\insider-project\insider-campaign\web\src\api\health.ts`.
+  - **`d:\user\insider-project\insider-campaign\internal\testdb\testdb.go`:**
   there is one database per test process, and the name is random and safely
   quoted. The setup connection has a timeout and is closed, and each pool closes
   when its test ends. Never dropping the databases is fine, because
@@ -1023,7 +1023,7 @@
   queries, so none of the four apply yet.
 
   **For part 3, not a finding:**
-  `d:\tom\insider-project\insider-campaign\internal\store\seed_test.go` compares
+  `d:\user\insider-project\insider-campaign\internal\store\seed_test.go` compares
   row counts, total spend, and one user's name and city, but not the stored
   consent flags or dates. The current mapping is correct. The planned part 3
   test, which compares counts on the full seed with a separate Go calculation,
@@ -1071,7 +1071,7 @@
 ● Agent "Review step 2 migrations and seed" finished · 42s
 
 > <ide_opened_file>The user opened the file
-  d:\tom\insider-project\insider-campaign\internal\testdb\testdb.go in the IDE.
+  d:\user\insider-project\insider-campaign\internal\testdb\testdb.go in the IDE.
   This may or may not be related to the current task.</ide_opened_file>
 
 > hmm seeding should add dates that are before seed time no? to be able to test
@@ -1117,7 +1117,7 @@
   2 this way?
 
 > <ide_opened_file>The user opened the file
-  d:\tom\insider-project\insider-campaign\internal\seed\seed.go in the IDE.
+  d:\user\insider-project\insider-campaign\internal\seed\seed.go in the IDE.
   This may or may not be related to the current task.</ide_opened_file>
 
 > yes add them, and update plan, and update decisions too for the decisions we
@@ -1413,7 +1413,7 @@
   ### [Low] Loosened seed test no longer limits how many addresses can be
   missing
   - **Where:**
-  `d:\tom\insider-project\insider-campaign\internal\seed\seed_test.go:50` and
+  `d:\user\insider-project\insider-campaign\internal\seed\seed_test.go:50` and
   `:56`, with the group minimums at `:124`
   - **Problem:** `TestUsersAreValid` now skips empty phones and emails. That
   fits the new design, because the old behaviour (every user has both) was
@@ -1425,7 +1425,7 @@
   - **Confirmed by:**
     - `TestUsersCoverTheCases` only checks minimums (`atLeast`).
     - `TestSeedUsers` in
-  `d:\tom\insider-project\insider-campaign\internal\store\seed_test.go` compares
+  `d:\user\insider-project\insider-campaign\internal\store\seed_test.go` compares
   the database with the output of `seed.Users`, so it would accept the same
   mistake.
     - The earlier version of the test was never committed, so I rely on your
@@ -1505,7 +1505,7 @@
   rules) once you've committed?
 
 > <ide_opened_file>The user opened the file
-  d:\tom\insider-project\insider-campaign\docs\PLAN.md in the IDE. This may or
+  d:\user\insider-project\insider-campaign\docs\PLAN.md in the IDE. This may or
   may not be related to the current task.</ide_opened_file>
 
 > yes its ok. and the segment plan seems good, would you add anything or say
@@ -1714,9 +1714,9 @@
 
   ### [Low] A stalled request body holds the preview handler forever
   - **Where:**
-  `d:\tom\insider-project\insider-campaign\internal\httpapi\segment.go:50`, with
+  `d:\user\insider-project\insider-campaign\internal\httpapi\segment.go:50`, with
   the server set up in
-  `d:\tom\insider-project\insider-campaign\cmd\api\main.go:46`
+  `d:\user\insider-project\insider-campaign\cmd\api\main.go:46`
   - **Problem:** `/api/segment/preview` is the first route that reads a body. A
   client that sends complete headers with a `Content-Length` and then stalls
   keeps the goroutine and connection in `io.ReadAll` until it disconnects. It
@@ -1738,7 +1738,7 @@
     ```
 
   ### [Low] No test for an order exactly at `as_of`
-  - **Where:** `d:\tom\insider-project\insider-campaign\internal\store\audience_
+  - **Where:** `d:\user\insider-project\insider-campaign\internal\store\audience_
   test.go:180-202`
   - **Problem:** `purchased` and the lower limits (`gt`, `gte`) stop at
   `ordered_at <= $1`. This is the line between an order that counts and one that
@@ -1940,7 +1940,7 @@
   suite when it's done instead of overloading the machine.
 
 > <ide_opened_file>The user opened the file
-  d:\tom\insider-project\insider-campaign\STATUS.md in the IDE. This may or may
+  d:\user\insider-project\insider-campaign\STATUS.md in the IDE. This may or may
   not be related to the current task.</ide_opened_file>
 
 > is the call stuck? check it

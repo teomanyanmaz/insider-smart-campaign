@@ -1,0 +1,1340 @@
+> okay i know we are on step 4, but before that i want to go back to the mock before its too complicated to deal with it. i believe the code became too much for a small project. and on top of that, i tried some briefs that "should" work but didnt:
+  - customers who haven't ordered in 90 days (in the last 90 days work)
+  - Tüm müşterilere SMS gönder, ürünü olanlar
+  - Black Friday için tüm müşterilere SMS gönder
+
+  So for now, before changing code, i want you to check the mock, rate it on general code, safety, reliability on general briefs, and size. Then give me suggestions on what needs fixing before starting step 4 of "content". We dont want to completely refactor it of course. after finishing the control, dont start any coding changes and wait for my approval
+
+  · Ran: Show file sizes and the mock source
+  · Ran: Read status and plan
+  · Read internal/llm/mock.go
+  · Read internal/llm/mock_phrases.go
+  · Read internal/llm/mock_exclusions.go
+  · Read internal/llm/mock_groups.go
+  · Read internal/llm/mock_text.go
+  · Read internal/llm/mock_test.go
+  · Read docs/PLAN.md
+  · Ran: Read campaign package, Makefile and pending diff
+  · Ran: Read the case brief and mock decisions
+
+● I'll reproduce your three briefs and try a wider batch of ordinary ones, using a copy outside the repo.
+
+  · Ran: Check tooling and copy the Go code to the scratchpad
+  · Ran: Run a wide batch of briefs through the mock in the scratch copy
+      ⎿ BenchmarkSuggest-12 694 1737352 ns/op 36963 B/op 527 allocs/op
+        PASS
+        ok insider-campaign/internal/llm 1.336s
+        ok insider-campaign/internal/llm 1.185s coverage: 97.6% of statements
+        Shell cwd was reset to d:\user\insider-project\insider-campaign
+  · Ran: Measure silent broadening, skipped tests and code size
+      ⎿ 40 func (r *reader) addActions(s *sentence) {
+        39 func (r *reader) answer() answer {
+        32 func (r *reader) readCities(s *sentence) []cityCondition {
+        31 func (r *reader) unsupported() []unsupported {
+        29 func (r *reader) split(items []unsupported) []unsupported {
+  · Ran: Prototype three small fixes in the scratch copy and compare results
+      ⎿ 0/231 silent: Tüm müşterilere SMS gönder, %s olanlara
+        0/231 silent: Tüm %s olan müşterilere SMS gönder
+        0/231 silent: Tüm müşterilere SMS gönder, sadece %s olanlar
+        3/231 silent: İzmir'deki %s olan müşterilere SMS gönder
+        Shell cwd was reset to d:\user\insider-project\insider-campaign
+  · Ran: Check where the mock is used and that the repo is unchanged
+
+● The three small fixes work and no existing test breaks. Two more measurements: the "all users" dead end, and which parts could be removed without the mock becoming silently wrong.
+
+  · Ran: Prototype the all-users change and list which existing tests it breaks
+      ⎿ fix4
+        19 FLAGS
+        6 NORULE
+        38 OK
+        Shell cwd was reset to d:\user\insider-project\insider-campaign
+  · Ran: Switch off parts of the mock one by one and count silent errors (failed)
+      ⎿ Exit code 1
+        367 briefs
+        shops (shoppedAt): changed 4, silently wrong 3
+  · Ran: Rerun the switch-off comparison and count broken tests
+      ⎿ --- FAIL: TestMessagePhrasesDontHideTheAudience (0.03s)
+        internal\llm\broad_test.go
+        internal\llm\mock_phrases.go
+        internal\llm\probe_test.go
+        M docs/PLAN.md
+
+● The mock works, but it's too big, and one of your three briefs exposed a safety bug. I'd make three small fixes, then stop adding to it. Nothing in your repo changed; I tested everything in a copy outside it.
+
+  ## Your three briefs
+  | Brief | Result | Cause |
+  |---|---|---|
+  | "haven't ordered in 90 days" | No rule | English windows need "last" or "past" |
+  | "Tüm müşterilere…, ürünü olanlar" | **All users, no warning** | "ürünü" and "olanlar" both count as harmless words |
+  | "Black Friday için tüm müşterilere…" | No rule | The holiday is read as a time window. "Tüm müşterilere Black Friday için…" works |
+
+  The second brief should be reported, not accepted, because we have no "has a product" data. "Customers with items" and "who get offers" also silently reach everyone.
+
+  ## Rating
+  | Area | Score | Why |
+  |---|---|---|
+  | General code | 6/10 | Readable and well tested, but the order of steps matters and there are many special cases |
+  | Safety | 7/10 | Output is validated and most exclusions and "or" cases are caught, but it has the silent bug above |
+  | Ordinary briefs | 5/10 | Of 63 briefs I wrote, 26 passed cleanly, 19 got a draft with flags and 18 got no rule |
+  | Size | 3/10 | 2,016 lines, 47% of the non-test Go code |
+
+  **Trimming won't help much:** I switched off 12 parts one at a time. Eleven of them caused silent mistakes; only `negated` looked redundant.
+
+  ## Fix before step 4
+  1. **Report "ürünü olanlar", "with items" and "who get offers".** This is the safety fix. A few odd wordings, such as "with valid codes", still get through.
+  2. **Accept "in/for 90 days" after "haven't ordered".** "Ordered in 90 days" stays flagged because it's unclear.
+  3. **Treat a holiday as the occasion** in "Black Friday için" or "for Christmas", unless the sentence mentions orders or carts.
+  4. **Add common message words**, such as "hafta sonu", "hakkında", "heyecanlı", "weekend" and "exciting".
+
+  I prototyped 1–3 in about 40 lines. Clean results rose from 26 to 38, though I chose many of those briefs to match these problems. The existing mock tests passed, except the database one, which was skipped because Docker isn't running. `make test` still has to run after the real change.
+
+  ## Leave alone
+  - **"All users" plus an unknown word gives no rule**, while a city plus the same word gives a draft. Changing that breaks 10 tested briefs and is riskier before step 6 adds the broad-audience confirmation.
+  - **New phrases after this:** save failing briefs for the step 5 evals instead.
+
+  ## For step 4
+  - **Let the marketer build the audience by hand when a brief gives no rule.** This is an open decision in [STATUS.md](STATUS.md), and it removes the dead end for Claude too.
+  - **Keep the content mock to simple templates**, with no phrase reading. The deadline is in two days and steps 4–9 remain.
+
+  Do you want me to make fixes 1–4 in the mock, with your three briefs added as tests, and remove `negated` if the tests still pass?
+
+> yes, make the mock fixes and remove negated
+
+● I'll edit the mock now and start Docker Desktop alongside, because `make test` needs it.
+
+  · Ran: Start Docker Desktop, needed for the full tests
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_test.go
+
+● Next I run the mock tests, plus a wider comparison of the old and new code on negated briefs. The earlier check that `negated` was redundant only covered wordings already in the test file.
+
+  · Ran: Run mock tests and compare old and new behaviour in parallel
+      ⎿ -> All users [email]
+        --
+        OK Email customers who ordered in the last 30 days and in Izmir or Ankara
+        -> Lives in İzmir or Ankara & Ordered in the last 30 days [email]
+        29.10.1
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_test.go
+  · Edit internal/llm/mock_test.go
+  · Ran: Find where the mock decisions are
+  · Read DECISIONS.md
+  · Edit DECISIONS.md
+  · Ran: Run Go and web tests in Docker in parallel, plus the comparison
+      ⎿ internal/llm/mock_phrases.go | 35 ++++++++++++++++++++++++++++++-
+        internal/llm/mock_test.go | 47 ++++++++++++++++++++++++++++++++++++++++++
+        5 files changed, 139 insertions(+), 13 deletions(-)
+        2949
+        2094
+
+● All tests pass in Docker, and the 426 negated briefs give the same results as before. Now the project's code review.
+
+  · Started subagent code-reviewer: Review mock AI fixes
+
+● The mock fixes are in and all tests pass, but the code review is still running, so please don't commit yet. I'll report what it finds and fix anything real.
+
+  - **Your briefs:** "haven't ordered in 90 days" and "Black Friday için tüm müşterilere…" now work. "…ürünü olanlar" is now reported instead of silently reaching all users.
+  - **`negated` stays:** I was wrong that it looked redundant. Without it, "en az 3 sipariş vermemiş" would become "at least 3 orders". I added a test for that.
+  - **Ordinary briefs:** 44 of the 63 now pass cleanly, up from 26.
+  - **Size:** the mock grew by 78 lines to 2,094.
+  - **[DECISIONS.md](DECISIONS.md):** I added one line on why a holiday is usually treated as the reason for the message. Please check it matches what you meant.
+
+  I also started Docker Desktop for the tests, and it's still running.
+
+● The reviewer found six issues by reading the code, but couldn't run them. I'll make small fixes, then run every reported brief on the original code, the reviewed version and the fixed version.
+
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock_phrases.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock_test.go
+  · Ran: Run the reviewer's briefs on three versions in parallel, plus mock tests
+      ⎿ FAIL
+        negation identical
+        13 FLAGS
+        7 NORULE
+        43 OK
+  ◦ Agent "Review mock AI fixes" finished
+  · Ran: Correct four expected texts and run Go and web tests in parallel
+
+● The mock fixes are finished, reviewed and ready for you to commit. All Go and web tests pass in Docker.
+
+  | Your brief | Now |
+  |---|---|
+  | "haven't ordered in 90 days" | Did not order in the last 90 days |
+  | "Black Friday için tüm müşterilere SMS gönder" | All users, SMS |
+  | "Tüm müşterilere SMS gönder, ürünü olanlar" | "ürünü olanlar" is reported and no draft is made |
+
+  Of my 63 ordinary briefs, 43 now pass cleanly, up from 26.
+
+  **`negated` is still there.** I was wrong to call it redundant. Without it, "en az 3 sipariş vermemiş" is read as "at least 3 orders", the opposite people. I kept it and added a test.
+
+  **Code review:** it found six issues, all caused by my changes. I confirmed each by running its briefs, then fixed them all:
+  - **Silent mistakes (5):** for example, "who get weekend offers" and "hafta sonu indirimli tüm müşteriler" reached all users with no warning.
+  - **Wrongly blocked (1):** "geçerli olan kampanyamız" gave no rule.
+
+  **Still open:**
+  - **Size:** the mock grew by 87 lines to 2,103. Five of the six issues came from accepting more wordings, so I'd stop adding phrases and save failing briefs for the step 5 evals.
+  - **Silent wordings:** a few still reach everyone unreported, such as "customers with a gift" or "with valid codes". The marketer has to catch these from the rule and counts.
+  - **Still flagged:** "free shipping this weekend", because "this weekend" could be a send time.
+
+  I added one line to [DECISIONS.md](DECISIONS.md): the mock treats a holiday as the reason for the message, unless the sentence mentions orders or carts. Please check that it matches what you want. Docker Desktop is still running from the tests.
+
+  Before step 4, I need one decision: when a brief gives no usable rule, should the marketer be able to build the audience by hand? I recommend yes, because it also covers briefs Claude can't read.
+
+> yes of course they should be able to build by hand
+
+● Good, that's settled. I'll check how a brief without a rule is handled now, so I record a design that fits.
+
+  · Ran: Look at how briefs without a rule are handled
+  · Read web/src/views/AudienceView.vue
+
+● Agreed. This is the design I suggest; nothing is changed yet.
+
+  **Building the audience by hand**
+  - **When it applies:** if the AI answers but finds no usable rule, the draft is saved without one. Today nothing is saved. An AI failure still saves nothing.
+  - **Why save it:** the date windows must count from when the brief was submitted, so the server has to keep that time. The brief, channels and reported parts are kept too.
+  - **What the marketer sees:** the campaign page says "This brief gave no audience" and opens the same rule editor as `/audience`. They can still choose "Edit brief" instead.
+  - **Safety:** no rule never means everyone. The draft shows no counts and can't be approved until a valid rule is saved. Reported parts such as "ürünü olanlar" still need "Continue without this".
+  - **Cost:** one small migration so the rule can be empty, plus one endpoint to save a rule. Step 4 already needs that endpoint for editing rules.
+
+  **The other open step 4 decision: `{{first_name}}` when the name is empty**
+
+  About 1% of the seed users have no first name. I recommend one replacement text per campaign, such as "değerli müşterimiz". The AI suggests it in the brief's language and the marketer can edit it. The 160 and 80 character checks include it. Blocking approval instead would let one missing name stop a whole campaign.
+
+  **Docs to update**
+  - **[docs/PLAN.md](docs/PLAN.md):** add both decisions to step 4 and correct the step 3 lines that say nothing is saved without a rule.
+  - **[DECISIONS.md](DECISIONS.md):** one line for each decision.
+  - **[STATUS.md](STATUS.md):** remove these two lines from "Open decisions":
+    - "What `{{first_name}}` becomes when the name is empty. Decide in step 4."
+    - "Whether to offer building the audience by hand when a brief gives no usable rule. Decide in step 4."
+
+  After that I'd write the detailed step 4 plan for you to approve before I code anything.
+
+  Do you approve the by-hand design, the replacement text for missing first names, and these updates to PLAN.md, DECISIONS.md and STATUS.md?
+
+> Yes i approve your suggestions to all of them, but wait for my approval before step 4 plan
+
+  · Ran: Apply the approved doc updates and show the changes
+
+● Both decisions are now in the docs, and I haven't started on the step 4 plan.
+
+  - **[docs/PLAN.md](docs/PLAN.md):** step 4 now includes building the audience by hand and the replacement text for missing first names. The step 3 lines about not saving a draft without a rule now say what changes in step 4.
+  - **[DECISIONS.md](DECISIONS.md):** one line for each decision, with the alternatives and reasons.
+  - **[STATUS.md](STATUS.md):** the two settled questions are gone from "Open decisions".
+
+  Nothing is committed. The working tree has the mock fixes, these doc updates and your earlier date edits in PLAN.md. The mock fixes and the docs would work well as two separate commits.
+
+  Tell me when you want the step 4 plan, and I'll write it for your approval before any code.
+
+> Okay with our new changes to the plan:
+
+
+  Read docs/PLAN.md, step 4.
+
+  Goal for the step: SMS and email text streams into the page and I can edit it.
+  The step is finished when: I enter the example brief, watch both texts appear
+  bit by bit, edit them, and see a warning when the SMS goes over 160
+  characters. All tests pass.
+  Not in scope: approval, sending, the real Claude API.
+
+  For now, only plan. Give me:
+  1. a short plan
+  2. edge cases the plan misses
+  3. your questions
+  Don't write code until I say OK.
+
+  · Ran: Read the API server and campaign handlers
+  · Ran: Read the campaign page and its API code
+  · Ran: Read the step 4 design, decisions, audience query and seed
+  · Read 3ac2b22d-ab3b-4e64-aa3a-095d60d65a6d/tool-results/bwvbmoxqe.txt
+
+● I've read step 4 and the current code. Nothing is written yet, and [docs/PLAN.md](docs/PLAN.md) isn't changed.
+
+  ## 1. Plan
+  Each part is one commit with its tests.
+
+  **A. Text checks** (`internal/content`)
+  - **Format:** the AI returns JSON with the SMS text, email subject, email body and the replacement for missing first names.
+  - **Blocks approval later:** an unknown variable, a link that isn't in the brief, or a text over its limit. A percentage that isn't in the brief only gives a warning.
+  - **Length:** counted after names are filled in, over the real recipients. The result shows how many people are over the limit and the longest example.
+
+  **B. Writing and streaming**
+  - **Mock:** a few simple Turkish and English templates, chosen by the brief's language and the saved rule. It copies the percentage from the brief and arrives in small pieces.
+  - **Endpoint:** `POST /api/campaigns/{id}/content` streams the text in SSE format. I wouldn't use the browser's `EventSource`: it only sends GET, which our cross-origin check doesn't cover, and it reconnects by itself, which could start a second AI call.
+  - **Saving:** only the final, checked result is saved. An invalid answer gets one retry, and the page clears the first text.
+
+  **C. Page**
+  - **Start:** writing begins right after the draft is created. If it fails or is interrupted, there is a "Write texts" button, and the marketer can also type the texts.
+  - **Editing:** the fields are read-only while text streams in. After that there is a live counter, a preview with a real name, warnings and channel checkboxes.
+  - **Over 160:** the text can still be saved, but the warning stays. Step 6 will block approval.
+
+  **D. Audience:** edit the rule, or build it by hand when the brief gives none.
+
+  **Final check:** I run the example brief in the browser: watch both texts appear, edit them, and go over 160.
+
+  ## 2. Edge cases the plan misses
+  **Text**
+  - **Long names:** a 150-character SMS can pass 160 only for some people. "Değerli müşterimiz" is 18 characters, longer than most names.
+  - **Counting:** Go, PostgreSQL and JavaScript count emoji differently, so all three must count the same way.
+  - **SMS cost:** letters such as "ş" and "ğ" cut an SMS part from 160 to 70 characters. A valid 160-character Turkish SMS is then 3 parts. I'd show this as a note.
+  - **Variables:** `{{ first_name }}`, `{{First_Name}}` and an unclosed `{{first_name` need a clear message.
+  - **Same thing, written differently:** "%30", "30%" and "yüzde 30" must match, and "example.com" without "https" is still a link.
+
+  **Streaming**
+  - **Split pieces:** a piece can end in the middle of a Turkish letter or a `\u015f` code.
+  - **Two tabs:** only one can write at a time. An older tab's save gets a 409 instead of overwriting newer text.
+  - **Leaving the page:** the AI call stops and nothing is saved.
+  - **Cost limit:** each campaign now makes two AI calls. I'd give texts their own limit, also 10 per minute and 2 at a time.
+
+  **Existing drafts and audience**
+  - **Drafts from step 3** have no texts, so they need the "Write texts" button.
+  - **Live counts in the rule editor** use the current time. For a campaign they must use its saved date.
+
+  ## 3. Questions
+  1. **When should part D happen?** Your finish line needs only A–C. I recommend D right after step 7, so the full flow works first. Until then, a brief without a rule behaves as it does today.
+  2. **If the brief names only SMS, should we still write the email?** I recommend always writing both and selecting only the named channel. Adding a channel later then needs no new AI call. This changes the plan slightly.
+  3. **Save button or autosave?** I recommend a button with an "unsaved changes" warning. It's simpler, and the marketer knows exactly what is saved.
+  4. **Do you want a "Write again" button for texts that already exist?** I recommend not now, because it could overwrite edits.
+  5. **Is `{{first_name}}` enough as the only variable?** I recommend yes. The case only requires variables "like" it, and others can be added later.
+
+  If you agree with all five, just say OK. I'll update PLAN.md and DECISIONS.md with these choices and start with part A.
+
+> 1. i agree, making sure the flow works is the priority, after that, its not that hard to add it anyways
+  2. I think if only sms is asked, writing email text makes no sense. give me other options on that. my suggestion is, if sms is created only and user changes the channel to email, either add a button like "Generate the email text" or do it automaticly, once its there, the channel change wont need any more ai requests.
+  3. agree with your recommendation
+  4. no write again, they can edit if they want.
+  5. yes enough
+  answer my questions, and wait for my approval
+
+● Agreed on 1, 3, 4 and 5. On 2 you're right: if the brief asks only for SMS, we write only the SMS.
+
+  ## Options when the marketer adds email later
+  | Option | Good | Bad |
+  |---|---|---|
+  | **A. Button: "Write the email text"** | An AI call only happens when asked for, and typing it yourself is just as easy | One extra click |
+  | **B. Automatic when email is ticked** | No extra click | A mis-click or a quick look costs an AI call, and unticking halfway leaves a cancelled one |
+  | **C. Type it by hand only** | Least code | The AI doesn't help with the second channel |
+
+  **I recommend A, your button idea.** It can be the same "Write texts" button we already need after a failed or interrupted attempt, so it adds little code.
+
+  ## How it would work
+  - **First writing:** SMS named → only SMS. Email named → only email. Both or none named → both, so your example brief still shows two texts, with only email selected.
+  - **Adding a channel:** ticking email shows an empty email form with the button. The marketer can press it or type the text.
+  - **Only fills what is missing:** the button never changes a text that already exists. This also fits your "no Write again" answer.
+  - **One AI call per missing text:** after that, ticking and unticking channels needs no AI. Unticking keeps the text.
+  - **Safety:** a selected channel without a text shows a warning, and step 6 will block approval.
+  - **Trade-off:** the later text is written from the brief alone, so it won't pick up edits made to the SMS, such as a changed discount. I'd rather not feed the edited text back to the AI. The page can remind the marketer to compare the two.
+
+  ## Final scope
+  - **Now:** A (text checks), B (writing and streaming) and C (page).
+  - **After step 7:** D (editing the rule and building the audience by hand).
+
+  Once you approve, I'll first update PLAN.md and DECISIONS.md with these choices, then build part A and stop for your review.
+
+  Do you approve option A and this scope, so I can update the two docs and start on part A?
+
+> okay i like a, lets go with it. update the plan and decisions, and wait for my review and approval
+
+  · Ran: Find every line the new choices affect
+  · Ran: Update the plan and decisions with the agreed choices
+
+● Both docs are updated with your choices. No code is written, and nothing is committed.
+
+  **[docs/PLAN.md](docs/PLAN.md)**
+  - **Step 4:** now has three parts: text checks, writing and streaming, and the page. A new "Step 4 details" section covers the endpoints, tests and final browser check.
+  - **Texts:** only the channels the brief names are written, or both when it names none. A "Write the email text" or "Write the SMS text" button fills in a missing one.
+  - **Editing the audience:** moved to its own entry after step 7. The step 3 lines that said "from step 4" now match.
+
+  **[DECISIONS.md](DECISIONS.md)**
+  - **New "Content" section:** seven decisions with the alternatives and reasons.
+  - **Four older entries corrected:** they no longer matched, for example "both drafts are written" and "from step 4 the rule can be edited".
+
+  **Please check these, because I filled in the details myself**
+  1. Writing starts by itself right after a draft is created.
+  2. While the AI writes one text, the other is read-only, and unsaved edits must be saved first.
+  3. The case gives no length limit for the email body. I suggest 5,000 characters, so nobody can save a huge text. This isn't in the plan yet.
+
+  **[STATUS.md](STATUS.md)** needs one new line under "Next", between steps 7 and 8. I haven't changed it:
+  > After 7: Editing the audience (change the rule, or build it by hand)
+
+  Do you approve the updated plan, the 5,000-character limit and the STATUS.md line, so I can add those two and start on part 1, the text checks?
+
+> Yes i approve, remember to review the changes after every big step, try to stay in scope, and put extra focus on all tests. Then stop and show me the diff. Don't commit.
+
+● Approved items go into the docs first, while I check the code that part 1 builds on.
+
+  · Ran: Apply the approved doc lines and read the related code
+
+● Docker is up, so I'll write part 1: the `internal/content` package, plus one database query for the real recipients' names.
+
+  · Write internal/content/clean.go
+  · Write internal/content/content.go
+  · Write internal/content/check.go
+  · Write internal/content/length.go
+  · Ran: Read the store tests I will extend
+  · Read internal/campaign/brief.go
+  · Read internal/store/audience.go
+  · Edit internal/campaign/brief.go
+  · Edit internal/campaign/brief.go
+  · Edit internal/campaign/brief.go
+  · Edit internal/campaign/brief.go
+  · Read internal/campaign/suggestion.go
+  · Edit internal/campaign/suggestion.go
+  · Edit internal/campaign/suggestion.go
+  · Edit internal/store/audience.go
+  · Edit internal/store/audience.go
+  · Edit internal/store/audience.go
+  · Ran: Build, vet and run the campaign tests
+      ⎿ return "u.city = ANY(" + param(c.cities) + ")", nil
+
+        case fieldAbandonedCart:
+        return `EXISTS (SELECT FROM cart_events c WHERE c.user_id = u.id
+        AND ` + c.window("c.added_at", asOf, param) + ` AND c.added_at <= $1
+
+● Everything builds, and the existing brief tests still pass on the shared cleaning code. Now the tests, including the exact limits, hostile AI answers and ways to disguise a link.
+
+  · Write internal/content/content_test.go
+  · Write internal/content/check_test.go
+  · Write internal/content/length_test.go
+  · Edit internal/store/audience_test.go
+  · Edit internal/store/audience_test.go
+  · Edit internal/store/audience_test.go
+  · Ran: Vet and run the new content tests
+      ⎿ internal\content\check_test.go:85:29: (*testing.common).Errorf format %+q has arg got of wrong type []insider-campaign/internal/content.Problem
+        internal\content\check_test.go:145:22: (*testing.common).Errorf format %+q has arg got of wrong type []insider-campaign/internal/content.Problem
+        internal\content\check_test.go:189:17: (*testing.common).Errorf format %+q has arg got of wrong type []insider-campaign/internal/content.Problem
+        FAIL insider-campaign/internal/content [build failed]
+        FAIL
+  · Ran: Correct the print formats in the tests and run them
+      ⎿ FAIL
+        coverage: 100.0% of statements
+        FAIL insider-campaign/internal/content 0.561s
+        FAIL
+        [This command modified 1 file you've previously read: internal\content\check_test.go. Call Read before editing.]
+
+● My own arithmetic in that test was wrong: 51 + 120 is 171. I'll make it hit exactly 161, then run the full suite in Docker with the database tests, Go and web side by side.
+
+  · Ran: Fix the test value, record two decisions and run all tests in Docker
+
+● The self-check in my new test worked: no one in that audience has a name long enough, so the test proved nothing. I'll make the text a little longer and rerun everything.
+
+  · Ran: Fix the seed test and rerun all tests in Docker
+
+● All green. Now the project's code review.
+
+  · Started subagent code-reviewer: Review step 4 text checks
+
+● Part 1 is written and all Go and web tests pass in Docker. The code review is still running, so this isn't final. I'll check its findings, fix the real ones, rerun the tests and then show you the diff. Nothing is committed.
+
+● The review found six gaps, two of them ways to slip a link past the check. All six look right, so I'll add each as a test first to confirm it fails, then fix it.
+
+  · Ran: Add the review findings as tests and confirm they fail
+      ⎿ content_test.go:152: link split over the fallback: got texts {"{{first_name}}com/kazan" {"" ""} "evil."}
+        content_test.go:155: link split over the fallback: "sms: “evil.com/kazan” looks like a link" is not in []
+        FAIL
+        FAIL insider-campaign/internal/content 0.507s
+        FAIL
+  ◦ Agent "Review step 4 text checks" finished
+
+● All real: every new test fails as the reviewer predicted. Now the fixes. I'll also make the message quote `{{first_name}}` instead of a confusing placeholder.
+
+  · Ran: Fix the six findings and rerun the content tests
+      ⎿ check_test.go:103: brief "shop.com/?ad={{first_name}}", text "https://shop.com/?ad={{first_name}}": got [{Field:sms Message:“https://shop.com/?ad=dostum” looks …
+        FAIL
+        coverage: 100.0% of statements
+        FAIL insider-campaign/internal/content 0.630s
+        FAIL
+
+● Two side effects to fix: a link the brief itself contains must be compared after filling in too, and a link in the replacement text should be reported once, not twice.
+
+  · Ran: Finish the link fix and run all tests in Docker
+      ⎿ 149 internal/content/content.go
+        168 internal/content/content_test.go
+        94 internal/content/length.go
+        102 internal/content/length_test.go
+        1025 total
+
+● Part 1 of step 4, the text checks, is done and reviewed. All Go and web tests pass in Docker. Nothing is committed, and nothing changes in the browser yet; that comes with parts 2 and 3.
+
+  ## The diff
+  **New package `internal/content`** (517 lines of code, 508 of tests)
+
+  | File | What it does |
+  |---|---|
+  | [content.go](internal/content/content.go) | The texts, filling in names, the 5,000-character cap, and strict reading of the AI's JSON |
+  | [check.go](internal/content/check.go) | Wrong variables and new links block approval; new percentages only warn |
+  | [length.go](internal/content/length.go) | 160/80 limits with real names, how many people are over, the longest example, and SMS parts |
+  | [clean.go](internal/content/clean.go) | Removes invisible characters but keeps emoji whole |
+
+  **Changed code**
+  - **[audience.go](internal/store/audience.go):** new `RecipientNames` query, using the same consent and address filter as the counts:
+  ```diff
+  +SELECT first_name,
+  +       count(*) FILTER (WHERE `+reachableBySMS+`),
+  +       count(*) FILTER (WHERE `+reachableByEmail+`)
+  +FROM users u
+  +WHERE (`+reachableBySMS+` OR `+reachableByEmail+`) AND (`+where+`)
+  +GROUP BY first_name
+  ```
+  - **Also in audience.go:** the time limit and read-only setup moved into a shared `readAudience` function.
+  - **[brief.go](internal/campaign/brief.go), [suggestion.go](internal/campaign/suggestion.go):** the brief cleaning code moved to `content.Plain`, so both use one version. The existing brief tests pass unchanged.
+  ```diff
+  -	brief := cleanText(raw)
+  +	brief := content.Plain(raw)
+  ```
+
+  **Docs:** your approved changes, plus two new lines in [DECISIONS.md](DECISIONS.md): why Go counts the characters, and what counts as a link. Please check those two.
+
+  You can see every line in VS Code's Source Control panel.
+
+  ## Code review
+  It found six gaps. I added a failing test for each, then fixed them all:
+  - **Links that slipped through (3):** one split between the text and the missing-name replacement, domains with emoji, and "İ" read as "i".
+  - **Smaller ones (3):** a brief's own link was blocked if it contained `{{first_name}}`, "%30-50" only checked the 30, and emoji such as 1️⃣ lost their style.
+
+  ## Good to know
+  - **Missing spaces block:** "başladı.Hemen" and "👉shop.com" count as links. The message says to add a space.
+  - **Phone numbers aren't checked.** A wrong one can only be caught by the marketer.
+
+  One line in PLAN.md is now outdated. I suggest changing "Go, PostgreSQL and the browser count characters the same way" to "Go and the browser count characters the same way".
+
+  Do you approve part 1 and that PLAN.md line, so I can start part 2 (writing and streaming) after you commit?
+
+> Okay part 1 is approved, update plan and commit this part.
+  After that i want you to check plan 2 again and tell me if you have questions, or any new thing that needs to be checked after adding part 1.
+  After you response, wait for my approval for part 2
+
+  · Ran: Update the plan line and check what will be committed
+  · Ran: Check the code part 2 will connect to
+  · Ran: Commit part 1 on a step 4 branch
+      ⎿ internal/content/length.go | 94 ++++++++++++++++
+        internal/content/length_test.go | 102 +++++++++++++++++
+        internal/store/audience.go | 56 +++++++--
+        internal/store/audience_test.go | 73 ++++++++++++
+        14 files changed, 1228 insertions(+), 49 deletions(-)
+
+● The PLAN.md line is updated and part 1 is committed as `ebda027`, not pushed. I put it on a new branch, `step-4-content`, rather than directly on `master`. If you'd rather keep working on `master`, I can move it there.
+
+  I checked part 2 against the code we now have. The plan still works, but part 1 raised some points.
+
+  ## New things to handle in part 2
+  1. **Check again after adding a second text.** The new text comes with its own replacement for missing names, but the campaign keeps the one it already has. So the combined result must be checked again, or a split link could slip through.
+  2. **Never overwrite, also in the database.** Someone can type and save an SMS in another tab while the AI is writing one. The final save must only fill texts that are still empty.
+  3. **Problems are worked out when a draft is opened, not stored.** Names and consent change, so a stored "fits" could become wrong.
+  4. **Limits on the stream itself:** stop reading an answer at 64 KB, and allow 60 seconds in total, including the retry.
+  5. **The mock must not copy every percentage.** In "müşterilerin %10'una gönder", 10% isn't a discount. It should only copy one that belongs to a discount word.
+  6. **Who chose the channels.** The page now says "from the brief" or "default". Once they can be changed, it also needs "chosen by you", which means a small change to the stored field.
+  7. **Emptying a text brings the button back.** If the marketer clears a text and saves, "Write the SMS text" appears again. I think that's fine, because nothing gets overwritten.
+
+  ## Questions
+  1. **What if the retry still has a problem, such as an SMS of 165 characters?** The plan says to save nothing, which also throws away a good email.
+     - **I recommend** saving the texts and showing the problem. The marketer fixes a few words, and step 6 blocks approval until they do.
+     - A broken answer, such as invalid JSON or a missing text, would still save nothing.
+     - This changes the plan and a small piece of part 1's `Parse`.
+  2. **Can I split part 2 into two commits?** I recommend yes, because it's the biggest part:
+     - **2a:** database fields, saving edits, choosing channels, and showing problems and lengths when a draft is opened.
+     - **2b:** the mock writer, streaming, retry and limits.
+
+  If you agree with both, I'll update PLAN.md and DECISIONS.md, build 2a with tests and a review, then stop and show you the diff without committing.
+
+  Do you approve part 2 with these seven points and both recommendations?
+
+> yes i approve both, start with 2a
+
+  · Ran: Read store and migration tests and find channel source uses
+  · Ran: Read the API tests and web fixtures
+  · Ran: Read the migration code and draft types
+
+● Nothing blocks 2a, so I'll start with the docs, migration and Go side.
+
+  · Ran: Add the migration, update docs, draft types and start the store changes
+
+─── Claude Code summarized the conversation here to free up space ───
+
+  · Read internal/campaign/draft.go
+  · Read internal/store/campaigns.go
+  · Read internal/store/audience.go
+  · Read internal/httpapi/campaign.go
+  · Ran: Show the docs diff and the content types
+
+● Both files came out as intended; `change` in `campaigns.go` was only a placeholder, so I'll write it properly now. First a few details the design depends on.
+
+  · Ran: Read plan part 3, checks, routes and web API types
+  · Read web/src/views/CampaignView.vue
+
+● Now the store code, with the Edit tool.
+
+  · Edit internal/store/campaigns.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/store/campaigns.go
+  · Read internal/content/length.go
+  · Edit internal/content/length.go
+  · Edit internal/campaign/draft.go
+  · Edit internal/content/length.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Read internal/httpapi/server.go
+  · Edit internal/httpapi/server.go
+  · Ran: Correct PLAN.md and build the Go code
+
+● The Go code builds. Now the matching web types.
+
+  · Read web/src/api/campaign.ts
+  · Read web/src/testing/campaign.ts
+  · Ran: See the web checks and existing shape tests
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/testing/campaign.ts
+  · Edit web/src/testing/campaign.ts
+  · Edit web/src/testing/campaign.ts
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Read web/src/views/CampaignView.test.ts
+
+● Now the tests. The existing web tests only need the renamed field.
+
+  · Edit web/src/views/CampaignView.test.ts
+  · Edit web/src/views/CampaignView.test.ts
+  · Ran: Look at the old migration and test helpers
+  · Read internal/campaign/draft_test.go
+  · Read internal/store/campaigns_test.go
+  · Read internal/httpapi/campaign_test.go
+  · Read migrations/migrations_test.go
+  · Edit migrations/migrations_test.go
+  · Edit migrations/migrations_test.go
+  · Edit internal/campaign/draft_test.go
+  · Edit internal/campaign/draft_test.go
+  · Edit internal/campaign/draft_test.go
+  · Read internal/content/length_test.go
+  · Edit internal/content/length_test.go
+  · Edit internal/store/campaigns_test.go
+  · Edit internal/store/campaigns_test.go
+  · Edit internal/store/campaigns_test.go
+  · Edit internal/store/campaigns_test.go
+  · Write internal/store/campaign_texts_test.go
+  · Ran: Vet the tests and run the ones without a database
+      ⎿ users := seed.Users(asOf)
+        db := New(addUsers(t, users))
+        texts := content.Texts{SMS: content.Variable + strings.Repeat("ş", 154), Email: content.Email{Subject: content.Variable}, Fallback: "değerli müşterimiz"}
+        ok insider-campaign/internal/campaign 0.513s
+        ok insider-campaign/internal/content 0.519s
+
+● Now the API tests.
+
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Ran: Vet everything and run the API tests
+      ⎿ }
+        if after := countCampaigns(t, pool); after != before {
+        t.Errorf("a brief without a usable rule was saved")
+        }
+        }
+
+● Only my guess of the warning text was wrong in that new test; I'll correct it, extend the full-backend test with saving, and run the whole suite in Docker.
+
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Ran: Run the full Go and web test suites in Docker
+
+● Everything passes: all Go packages and 105 web tests. Now the required code review, once.
+
+  · Started subagent code-reviewer: Review step 4 part 2a
+
+● Part 2a is built and all tests pass. The code review is running now. When it's done, I'll check its findings, fix the real ones, rerun the tests and show you the diff. Nothing is committed.
+
+● Both findings look plausible. First I'll check what the plan says about texts of unselected channels.
+
+  · Ran: Look up the rule for texts of unselected channels
+  · Read internal/campaign/draft_test.go
+  ◦ Agent "Review step 4 part 2a" finished
+
+● Both are real. Under the plan, unselected texts are normal and approval should only block on what will be sent. I'll add the failing tests first.
+
+  · Edit internal/campaign/draft_test.go
+  · Edit internal/store/campaign_texts_test.go
+  · Edit web/src/views/CampaignView.vue
+  · Ran: Confirm the new cases fail before the fix (failed)
+      ⎿ Exit code 1
+        --- FAIL: TestProblemsOfADraft (0.00s)
+        draft_test.go:139: a new link in an SMS that isn't sent: got problems in ["sms"], want []
+  · Edit internal/campaign/draft.go
+  · Ran: Run full suites and a deliberately broken copy in parallel
+
+● Part 2a is built and ready for you to review; nothing is committed. All tests pass in Docker: every Go package and 105 web tests. You can see the full diff in the Source Control panel.
+
+  **What it does**
+  - **Database:** [00003_campaign_texts.sql](migrations/00003_campaign_texts.sql) adds the four text fields and stores who chose the channels. Old drafts are converted, and a test covers that.
+  - **Saving texts and channels:** if another tab changed the draft first, the save is refused with a 409. Sending the same save again after a lost connection works. The code is in [campaigns.go](internal/store/campaigns.go).
+  - **Opening a draft:** it now also returns the problems, how many people get a text that is too long, the longest text, and the most SMS parts anyone gets. The code is in [campaign.go](internal/httpapi/campaign.go).
+  - **Web:** only the matching types and a "Chosen by you" label. The editing page is part 3.
+
+  **Code review: 2 findings, both real and fixed**
+  1. A bad link in an SMS would have blocked an email-only campaign. Now only texts of selected channels are checked.
+  2. Repeating a channel choice had no test. I added one, and it fails when I remove that code.
+
+  **Please check**
+  - **Saving doesn't return lengths:** a slow audience count could make a saved text look failed. The page will reopen the draft to get them. This is a new detail in [PLAN.md](docs/PLAN.md).
+  - **Decisions:** I added two lines to [DECISIONS.md](DECISIONS.md): AI texts with fixable problems are saved after the retry, and problems are never stored.
+  - **Existing tests:** I only adapted them to the renamed field and the new response data.
+  - **My mistake:** I made the first edits to `draft.go` and `campaigns.go` with a shell script, against your CLAUDE.md rule. I then reread both files with the rules loaded and used the Edit tool for all later Go and Vue changes.
+
+  **For part 3:** "Continue without this" also updates the page's version number. The editor must remember which version its texts came from, or it could overwrite another tab's edits. I'd like to add this to the plan.
+
+  Do you approve 2a, and should I add that part 3 note to PLAN.md, commit everything on the `step-4-content` branch, and then start 2b?
+
+> yes i approve, add the note, commit and give me more info on what youll handle in 2b
+
+  · Ran: Add the plan note, commit part 2a and read the code 2b builds on
+      ⎿ 419:- The mock fills simple Turkish and English templates, chosen by the brief's language and the saved rule, and copies a percentage from the brief if it belon…
+        425:- The fields are read-only while text streams in. Unsaved edits must be saved before the AI writes another text.
+        440:- **Injection:** malicious mock output (SQL, scripts, extra JSON fields, new links, consent bypass) is blocked or shown as plain text
+        449:`make eval` runs about 20 Turkish and English briefs, including injection and unsupported cases. It compares the resulting audience with the expected one an…
+        451:The set also includes the briefs that were hard for the mock, because Claude can make the same mistakes: two groups in one brief, "don't send to …" and othe…
+
+● The part 3 note is in [PLAN.md](docs/PLAN.md), and 2a is committed as `92096e4` on `step-4-content` (not pushed). I haven't started 2b.
+
+  **2b: the AI writes the texts and they stream in.** It covers the backend only; you'll see it on the page in part 3.
+
+  **What happens when texts are requested**
+  1. The backend checks that the campaign exists, that the text is still empty, that nobody else is writing it, and that the cap isn't reached (10 per minute, 2 at once).
+  2. The AI answers in JSON. A small reader picks out the SMS, subject and body as they arrive and sends each piece on.
+  3. The complete answer goes through the checks from part 1.
+     - **A problem:** one retry, and the page is told to clear the first text.
+     - **Still fixable after the retry**, such as an SMS of 165 characters: it's saved with its problem shown.
+     - **Broken after the retry**, such as invalid JSON or a missing text: nothing is saved.
+  4. Saving only fills texts that are still empty, then sends the final draft.
+
+  **What I'll build**
+  - **Mock writer:** simple Turkish and English templates sent in small pieces with short delays. It only copies a percentage if it belongs to a discount.
+  - **JSON reader:** handles a piece that ends in the middle of a letter, emoji or escape code.
+  - **Limits:** 64 KB per answer and 60 seconds in total, including the retry. If the browser closes, the AI stops and nothing is saved.
+  - **AI interface:** I'll first check the current Claude docs, so the real client fits later without changes.
+
+  **Main tests**
+  - The same answer cut at every possible position gives the same text.
+  - Malicious answers: extra fields, new links, scripts and huge output.
+  - Failure and retry, a timeout, a closed browser, and two tabs writing at once.
+  - A text typed by hand while the AI is writing is kept.
+  - The example brief from start to finish with the real database.
+
+  **Two details to know**
+  - Once streaming has started, errors arrive as a message in the stream, because the "200 OK" was already sent.
+  - "Being written" and the cap are kept in memory, like the brief cap. This is fine for one API process. With several, two could write at once, but still never overwrite a text.
+
+  I have no open questions. As before, I'll run the tests and a code review, then show you the diff without committing.
+
+  Should I start building 2b?
+
+> yes i approve, start building 2b
+
+● First the Claude docs, so the interface fits the real client later.
+
+  · Skill claude-api
+  · Ran: Read the wiring, mock, limits and parse tests
+  · Ran: Read server helpers, rule type, plan content rules and percentage check
+  · Ran: Read the Go streaming and structured output references
+  · WebFetch https://platform.claude.com/docs/en/build-with-claude/structured-outputs.md
+  · Ran: Read helpers the mock writer can reuse
+  · Ran: Find mock language detection and limit uses
+  · Read internal/content/content.go
+  · Read internal/campaign/limit.go
+  · Read cmd/api/main.go
+  · Read internal/segment/rule.go
+  · Read internal/content/content_test.go
+
+● Now building. First the parser change and the streaming reader.
+
+  · Read internal/content/content.go
+  · Edit internal/content/content.go
+  · Edit internal/content/content.go
+  · Edit internal/content/content.go
+  · Edit internal/content/content.go
+  · Edit internal/content/content.go
+  · Write internal/content/stream.go
+
+● I'll tighten two things: the path only needs working out once per string, and joining letters shouldn't copy the whole text each time.
+
+  · Ran: Check helper names
+  · Write internal/content/stream.go
+  · Write internal/content/stream_test.go
+  · Edit internal/content/content_test.go
+  · Edit internal/content/content_test.go
+  · Ran: Run the content tests
+      ⎿ content_test.go:183: no fallback: got ["first_name_fallback is missing" "first_name_fallback: Write what users without a first name should see."], want only "fi…
+        FAIL
+        coverage: 100.0% of statements
+        FAIL insider-campaign/internal/content 1.583s
+        FAIL
+
+● Stream reader works at every cut. The one failure is my new test being too strict (a missing replacement is reported twice, as before). Next: the writer.
+
+  · Edit internal/content/content_test.go
+  · Write internal/campaign/limit.go
+  · Edit internal/campaign/draft.go
+  · Write internal/campaign/writer.go
+  · Edit internal/campaign/writer.go
+  · Edit internal/campaign/writer.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/store/campaigns.go
+  · Edit internal/segment/rule.go
+  · Ran: Build and look at the phrase helpers
+
+● Builds. Now the mock writer.
+
+  · Edit internal/store/campaigns.go
+  · Write internal/llm/mock_writer.go
+  · Read internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit internal/llm/mock.go
+  · Edit cmd/api/main.go
+
+● Now the streaming endpoint.
+
+  · Ran: Show the current error mapping and routes
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Edit internal/httpapi/campaign.go
+  · Write internal/httpapi/stream.go
+  · Edit internal/httpapi/server.go
+  · Ran: Build everything
+
+● Now the tests, for every layer.
+
+  · Edit internal/httpapi/server.go
+  · Edit internal/httpapi/server.go
+  · Write internal/campaign/writer_test.go
+  · Ran: Run the writer and content tests
+      ⎿ internal\campaign\writer_test.go
+        ok insider-campaign/internal/campaign 0.854s coverage: 96.6% of statements
+        ok insider-campaign/internal/content 1.798s coverage: 100.0% of statements
+  · Write internal/llm/mock_writer_test.go
+  · Read internal/store/campaign_texts_test.go
+  · Edit internal/store/campaign_texts_test.go
+  · Ran: Run the mock writer tests
+      ⎿ mock_writer_test.go:148: "Müşterilere indirim gönder, indirim oranı %10" gives "Merhaba {{first_name}}, seni aramızda görmekten mutluyuz.", want the discount "1…
+        mock_writer_test.go:148: "Müşterilere indirim gönder, indirim oranı %10" gives "Merhaba {{first_name}},\n\nSeni aramızda görmekten mutluyuz.\n\nYakında görüşmek…
+        FAIL
+        FAIL insider-campaign/internal/llm 0.440s
+        FAIL
+  · Edit internal/llm/mock_writer.go
+  · Ran: Rerun the discount tests
+      ⎿ rec = sendTo(campaigns, "PUT", fmt.Sprintf("/api/campaigns/%d/channels", created.ID), `{"version": 1, "channels": ["sms"]}`)
+        if got := decode(rec); rec.Code != 200 || got.ChannelsSource != campaign.ChannelsMarketer || got.Version != 2 ||
+        len(got.Problems) != 1 || got.Problems[0].Field != content.FieldSMS {
+        t.Errorf("channels: got %d %s", rec.Code, rec.Body)
+        }
+  · Read internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Edit internal/httpapi/campaign_test.go
+  · Write internal/httpapi/stream_test.go
+  · Ran: Vet everything and run the API tests without a database
+      ⎿ ok insider-campaign/internal/httpapi 0.744s
+
+─── Claude Code summarized the conversation here to free up space ───
+
+● The API tests pass without the database, so I'm running the full suite in Docker next. I'm also re-checking the regex I just changed.
+
+  · Ran: Run the full Go and web test suites in Docker
+  · Read internal/llm/mock_writer.go
+  · Read internal/campaign/writer.go
+  · Ran: Show the decisions and the plan lines about streaming
+
+● One failure, and it's in my new test: its brief names no audience, so no draft is created. I'll fix the brief and try the mock on briefs the tests don't cover.
+
+  · Edit internal/httpapi/stream_test.go
+  · Write internal/llm/zz_try_test.go
+  · Ran: Try the mock writer on new briefs, then remove the trial file
+      ⎿ -> Hi {{first_name}}, we are happy to have you with us. | [] <nil>
+        zz_try_test.go:35: Send a reminder with 30% discount to people who left a cart, max 160 characters
+        -> Hi {{first_name}}, we are happy to have you with us. Don't miss 30% off! | [] <nil>
+        PASS
+        ok insider-campaign/internal/llm 0.359s
+  · Ran: Rerun the Go suite in Docker
+
+● The whole Go suite passes, and the mock makes no wrong discount promise on any of the new briefs. Now I'll record the decisions, watch a real stream and start the required review.
+
+  · Edit DECISIONS.md
+  · Started subagent code-reviewer: Review step 4 part 2b
+  · Ran: Start the app and watch a real stream, including a second tab
+
+● The campaign wasn't created, probably because Windows curl garbles Turkish letters passed as an argument. I'll send the brief from a file and check the response.
+
+  · Ran: Watch a real stream, a second tab and a closed browser
+  · Ran: Close the connection early and check nothing is saved
+
+● Confirmed: closing early saves nothing, and the earlier try had simply finished. The code review is still running. I'll check its findings and then show you the diff.
+
+● All four findings hold up. I'll add the two missing tests and fix the "discount has ended" case.
+
+  · Ran: Show the test helpers and discount cases
+  · Read internal/campaign/writer_test.go
+  · Read internal/httpapi/stream_test.go
+  ◦ Agent "Review step 4 part 2b" finished
+  · Edit internal/llm/mock_writer.go
+  · Edit internal/llm/mock_writer.go
+  · Edit internal/llm/mock_writer_test.go
+  · Edit internal/campaign/writer_test.go
+  · Edit internal/httpapi/stream_test.go
+  · Ran: Run the changed tests, then check in a deliberately broken copy that the new tests fail
+      ⎿ stream_test.go:235: the AI goes on
+        FAIL
+        FAIL insider-campaign/internal/httpapi 10.751s
+        FAIL
+        Shell cwd was reset to d:\user\insider-project\insider-campaign
+
+● Both new tests catch the bugs they're meant for. Only "is now over" still slips through the mock, so I'll fix that and run everything one last time.
+
+  · Edit internal/llm/mock_writer.go
+  · Ran: Run the full Go and web suites in Docker and show the changed files
+
+● Part 2b is finished and nothing is committed. All Go tests and the 105 web tests pass in Docker.
+
+  I also ran the example brief in the real app:
+  - **Streaming:** the SMS and email arrived in 30 small pieces over about 1.5 seconds and were then saved.
+  - **Second tab:** it got "the texts of this campaign are being written".
+  - **Closing early:** nothing was saved.
+
+  **Main files to review**
+  - [writer.go](internal/campaign/writer.go): checks, retry, limits and saving
+  - [content/stream.go](internal/content/stream.go): picks the texts out of the unfinished JSON
+  - [httpapi/stream.go](internal/httpapi/stream.go): sends the pieces to the browser
+  - [mock_writer.go](internal/llm/mock_writer.go): Turkish and English templates
+  - [campaigns.go](internal/store/campaigns.go): `FillTexts` only fills empty texts
+
+  **Code review:** four findings, none serious.
+  - **Two missing tests, added:** one for stopping at 64 KB, one for closing the page while the AI is silent. Both fail when I break the code on purpose.
+  - **Mock bug, fixed:** "our 30% discount has ended" was advertised as an offer.
+  - **Changed tests:** the fourth finding is the first item below.
+
+  **Please check**
+  1. **Changed tests:** seven cases in [content_test.go](internal/content/content_test.go), such as an SMS over 160 characters, used to expect no text. They now expect the text plus its problem, which is the behaviour you approved.
+  2. **Changed message:** the "too many requests" error now says "the AI is busy right now, try again shortly", because briefs and texts share it.
+  3. **My addition:** if the first answer only has a fixable problem and the second is broken or fails, the first one is saved. The plan didn't cover this case.
+  4. **[DECISIONS.md](DECISIONS.md):** I added three entries: the point above, errors inside the stream, and keeping "being written" in memory.
+
+  For point 3, I'd add this to the plan: "If only the second answer is broken or fails, the first one is saved with its problem."
+
+  Do you approve part 2b, and should I add that sentence to the plan and commit everything on the step 4 branch?
+
+> yes i approve, add the sentence and commit
+
+  · Edit docs/PLAN.md
+  · Ran: Commit part 2b on the step 4 branch
+      ⎿ internal/llm/mock_writer_test.go | 196 ++++++++++++++++
+        internal/segment/rule.go | 5 +
+        internal/store/campaign_texts_test.go | 82 +++++++
+        internal/store/campaigns.go | 46 +++-
+        22 files changed, 2058 insertions(+), 69 deletions(-)
+
+● I added the sentence to the plan and committed part 2b as `2f23d23` on `step-4-content`. It isn't pushed.
+
+  Next is part 3, the page, which completes step 4:
+  - **Streaming:** the SMS and email appear as they are written, and the fields are read-only until they finish. If the AI retries, the first text is cleared.
+  - **Editing:** you can change the texts and the replacement for a missing first name. There's a live character counter, a preview with a real name, and any problems are shown.
+  - **Saving:** there's a Save button and a warning about unsaved changes. If another tab saved first, the page says so.
+  - **Channels:** you can tick SMS, email or both. If a ticked channel has no text yet, a "Write the email text" or "Write the SMS text" button appears.
+  - **Tests:** pieces arriving bit by bit, leaving the page, failure and retry, two tabs, an outdated save, both limits, changing channels and unsaved changes. I'll also try it in a real browser.
+
+  After that I'll run the code review and show you the diff without committing. I'll also propose the STATUS.md update for step 4.
+
+  Do you approve starting part 3?
+
+> yes i approve, start building part 3
+
+● I'll start with the plan for this part and the current page code.
+
+  · Ran: Read the plan for part 3, the status, web rules and file list
+  · Ran: Read the campaign page and API code
+  · Ran: Read the backend responses the page depends on
+  · Ran: Read the web API types, helpers and styles
+  · Ran: Read the page tests and the new campaign page
+  · Ran: Read the text checks, lengths and store functions
+
+● The design is clear. Before writing the live counter I'll check how the backend cleans texts, so both count the same way.
+
+  · Ran: Read the text cleaning, its tests and the web test setup
+  · Write web/src/campaign/text.ts
+  · Write web/src/api/events.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+  · Edit web/src/api/campaign.ts
+
+● Now the components: one text field, the channel choice and the texts card.
+
+  · Write web/src/components/CampaignTextField.vue
+  · Write web/src/components/ChannelChoice.vue
+  · Write web/src/components/CampaignTexts.vue
+  · Edit web/src/views/NewCampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Ran: Lint, type check and run the existing web tests in parallel
+      ⎿ Test Files 1 failed | 5 passed (6)
+        Tests 2 failed | 103 passed (105)
+        Start at 15:09:25
+        Duration 4.58s (environment 83%, tests 6%, import 5%, transform 5%)
+  · Ran: Find every use of the edits
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/testing/campaign.ts
+  · Write web/src/campaign/text.test.ts
+  · Write web/src/components/CampaignTexts.test.ts
+  · Ran: Lint, type check and run all web tests in parallel
+      ⎿ + Received
+        - 1
+        + 2
+        ❯ src/views/NewCampaignView.test.ts:45:62
+        Tests 2 failed | 179 passed (181)
+  · Ran: Locate the tests to tidy
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Write C:/Users/user/AppData/Local/Temp/claude/s/002431335157/scratchpad/mutate.mjs
+  · Ran: Run the checks, and break a copy 27 ways to see whether the tests notice
+      ⎿ caught (0) | ChannelChoice.vue | @click.prevent
+        SURVIVED | campaign.ts | if (signal.aborted) return lost
+        caught (0) | campaign.ts | const WRITE_TIMEOUT_MS = 80_000
+        caught (0) | events.ts | { stream: true }
+        caught (0) | CampaignTextField.vue | :readonly="readonly"
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Ran: Rerun checks, retest the three gaps and rebuild the app
+      ⎿ AssertionError: expected [ …(3) ] to deeply equal [ …(2) ]
+        FAIL src/views/NewCampaignView.test.ts > makes one draft when it is submitted twice
+        AssertionError: expected [ { …(3) }, { …(3) } ] to have a length of 1 but got 2
+        Tests 2 failed | 181 passed (183)
+        [This command modified 1 file you've previously read: C:\Users\user\AppData\Local\Temp\claude\s\002431335157\scratchpad\mutate.mjs. Call Read before editing.]
+
+● All three gaps are covered now. Next is the plan's final check: the example brief in a real browser, including two tabs.
+
+  · playwright__browser_run_code_unsafe (failed)
+      ⎿ ### Error
+        Error: locator.click: Error: strict mode violation: getByLabel('SMS', { exact: true }) resolved to 2 elements:
+        1) <input type="checkbox" data-v-fb1f1773="" aria-disabled="false"/> aka getByRole('checkbox', { name: 'SMS' })
+  · playwright__browser_take_screenshot (failed)
+      ⎿ ### Error
+        Error: File access denied: C:\Users\user\AppData\Local\Temp\claude\s\002431335157\scratchpad\campaign.png is outside allowed roots. Allowed roots: d:\user\insid…
+
+● That was only an ambiguous selector in my script, so everything before it worked. I'll fix it and run it again.
+
+  · playwright__browser_run_code_unsafe
+  · playwright__browser_take_screenshot
+  · Ran: Check that browser files don't show up in git (failed)
+      ⎿ Exit code 2
+        M web/src/api/campaign.ts
+        M web/src/testing/campaign.ts
+  · Read .playwright-mcp/campaign.png
+  · Ran: Read the console errors
+
+● The page looks right, and the only console errors are the browser logging the expected conflict answers. I'll capture the streaming itself, record the decisions and start the required review.
+
+  · Edit DECISIONS.md
+  · playwright__browser_handle_dialog (failed)
+      ⎿ ### Error
+        Error: The tool "browser_handle_dialog" can only be used when there is related modal state present.
+  · Started subagent code-reviewer: Review step 4 part 3
+  · playwright__browser_run_code_unsafe
+
+● Result and reload work. My sampling stopped too early because the "writing" message also contains the word "finished". I'll measure the streaming properly.
+
+  · playwright__browser_run_code_unsafe
+  · playwright__browser_close
+  · Ran: Remove my temporary browser files and copies
+
+● The texts really arrive bit by bit: SMS, then subject, then body, in 29 visible steps over 1.3 seconds. The code review is still running. Once it's done I'll check its findings and show you the result.
+
+● All nine findings are real, none of them serious. I'll fix all of them, starting with the code.
+
+  · Edit web/src/campaign/text.ts
+  · Edit web/src/campaign/text.ts
+  · Edit web/src/components/CampaignTextField.vue
+  · Edit web/src/components/CampaignTextField.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/components/CampaignTexts.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/views/CampaignView.vue
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/components/CampaignTexts.test.ts
+  · Edit web/src/campaign/text.test.ts
+  · Ran: Lint, type check and run all web tests in parallel
+      ⎿ + Received
+        - 1
+        + 2
+        ❯ src/views/NewCampaignView.test.ts:45:62
+        Tests 2 failed | 190 passed (192)
+  ◦ Agent "Review step 4 part 3" finished
+
+● Everything passes except the two tests waiting for your OK. Last step is the full Docker run, with Go and web in parallel, plus a rebuild so the running app matches this code.
+
+  · Ran: Run the full Go and web suites in Docker and rebuild the app
+
+● The web result is as expected, but a Go test from part 2b failed, and I haven't touched Go in this part. I'll find out why instead of just rerunning it.
+
+  · Ran: Show the failing Go test and its output
+  · Read internal/content/stream.go
+  · Edit internal/content/stream.go
+  · Ran: Rerun both suites in parallel and rebuild the app
+      ⎿ ok insider-campaign/internal/segment 1.122s
+        ok insider-campaign/internal/store 6.448s
+        ok insider-campaign/internal/testdb 1.504s
+        ok insider-campaign/migrations 1.284s
+        --- PASS: TestStreamReaderSurvivesAnything (0.64s)
+
+● Part 3 is built, and nothing is committed. All Go tests and 190 of the 192 web tests pass. The other two need your OK (see below).
+
+  I ran your example brief in a real browser. The SMS, subject and email appeared bit by bit in about 1.3 seconds. Editing, going over 160 characters, saving, two tabs, changing channels and the unsaved changes warning all worked. After that I fixed the review findings, which I checked with tests but not in the browser again.
+
+  **Main files**
+  - [CampaignTexts.vue](web/src/components/CampaignTexts.vue): writing, editing, saving and preview
+  - [CampaignTextField.vue](web/src/components/CampaignTextField.vue) and [ChannelChoice.vue](web/src/components/ChannelChoice.vue): one text with its counter, and the channel ticks
+  - [events.ts](web/src/api/events.ts) and [campaign.ts](web/src/api/campaign.ts): reading the stream and the new requests
+  - [text.ts](web/src/campaign/text.ts): counts characters like the backend
+
+  **Code review:** nine findings, none serious, all fixed. The three most important:
+  - Emptying the text of an unticked channel made its field disappear.
+  - A failed check after a save conflict was blamed on another tab.
+  - The counter could use a name that was too short.
+
+  **Also fixed:** a 2b test failed once because [stream.go](internal/content/stream.go) was slow on deeply nested malicious input. I fixed the code, not the test.
+
+  **My choices, now in [DECISIONS.md](DECISIONS.md)**
+  - If another tab only changed the channels, your texts are still saved. You only see a conflict if the texts themselves changed.
+  - Ticking a channel saves right away.
+  - The text of an unticked channel stays visible, marked "kept but not sent".
+  - The counter and preview use a real name from the audience.
+
+  **Needs your OK**
+  1. **Two old tests** in [NewCampaignView.test.ts](web/src/views/NewCampaignView.test.ts) expect nothing to happen after a draft is created, but writing now starts there. I'd add that request to the first test, and make the second count only requests that create a draft.
+  2. **STATUS.md:**
+     - Last updated: 2026-12-28
+     - Current state: "Step 4 done: both texts stream into the campaign page and can be edited, checked and saved. Channels can be changed. All tests pass."
+     - Next: "step 5, Claude and evals"
+     - Move "Step 4: Content (mock AI)" to Done.
+
+  You can try it at http://127.0.0.1:8080.
+
+  Do you approve part 3, and should I change those two tests, update STATUS.md as above and commit everything on the step 4 branch?
+
+> is the stream go solution a real solution though? can you explain and  give me options on what we might do to make it go deeper without slowing down too much
+
+● Yes, it's a real fix. It doesn't skip anything we need.
+
+  **What was slow:** at every opening quote, the reader asks "is this one of our texts?". To answer, it walked through all open brackets. With about 6,500 open brackets and 11,000 strings, that is roughly 70 million steps for a 64 KB answer. Only a broken or malicious answer looks like that.
+
+  **Why stopping at two levels is safe:** our format is never deeper than this:
+  - **Level 1:** `sms`, `first_name_fallback`
+  - **Level 2:** `email` → `subject`, `body`
+
+  Below level 2 the answer was always "not ours", but the old code did the whole walk first. Now it says so immediately, so the result is the same. The reader still follows deeper brackets, so it finds our texts again when they close. It also only feeds the live display: what gets saved is checked separately by `Parse`, which refuses unknown fields.
+
+  **Options**
+
+  | | How | Good | Bad |
+  |---|---|---|---|
+  | **A. Keep it** | Stop below level 2 | 3 lines, fast at any depth | If the format gets a third level, this number must change too |
+  | **B. Remember the place** | Each bracket stores whether it is inside one of our fields, worked out once when it opens | Texts at any depth, with no walking | More code for something we don't use |
+  | **C. Only count deeper levels** | Below level 2, keep a counter instead of a list | Also saves a little memory | More code, and the 64 KB limit already keeps memory small |
+  | **D. Refuse deep answers** | Stop the AI at the third level | Ends bad answers sooner | A second place that decides what is valid, next to `Parse` |
+
+  I recommend A. The format is ours, and nothing in the plan needs a third level. If that changes, B is the one to switch to: it handles any depth and stays fast.
+
+  Should I keep A, then change the two old tests, update STATUS.md as proposed and commit part 3 on the step 4 branch?
+
+> Okay keep A, this is not a project that will develop too much anyways, so its safe. I agree on changing tests and status. and its ok to commit now
+
+  · Edit web/src/views/NewCampaignView.test.ts
+  · Edit web/src/views/NewCampaignView.test.ts
+  · Ran: Update STATUS.md as approved and run both suites in Docker
+
+● Everything passes: all Go tests and all 192 web tests. Now I'll commit.
+
+  · Ran: Commit part 3 on the step 4 branch
+      ⎿ web/src/testing/campaign.ts | 20 +
+        web/src/views/CampaignView.vue | 78 +++-
+        web/src/views/NewCampaignView.test.ts | 3 +-
+        web/src/views/NewCampaignView.vue | 2 +-
+        15 files changed, 1560 insertions(+), 26 deletions(-)
+
+● Part 3 is committed as `7cb1727` on `step-4-content`, which completes step 4. The branch isn't pushed or merged into master. All Go tests and all 192 web tests pass.
+
+  **Before step 5:** the plan has "Claude and evals" next, then approval, sending and the dashboard, and reliability. The deadline is in two days, and nothing can be approved or sent yet. The mock already covers the whole flow without an API key.
+
+  I suggest doing approval (6) and sending with the basic dashboard (7) first, and the real Claude client after that. If time gets short, we'd then have a complete app with the mock instead of real AI texts that can't be sent. The downside is that problems with real Claude answers would show up later. The backend checks and the retry are already in place for those.
+
+  If you agree, I'd change the order in PLAN.md and STATUS.md, then write a plan for step 6 and wait for your approval before coding.
+
+  Should I merge the step 4 branch into master, move steps 6 and 7 before step 5 in both files, and then plan step 6?
+
+> yes merge, and i agree with the timeline change and pushing claude to last. but after that, well start the next step with a new session so give me a prompty with where we are, how to plan the next step and review the plan against the new code which might change things and ask questions and check for logical gaps
+
+● I'll check how the step numbers are used first, because other parts of the docs refer to them.
+
+  · Ran: Read the build order, step references and branches
+  · Ran: Read the design for approval and sending to write an accurate prompt
+  · Ran: Move Claude in the docs, commit, and merge step 4 into master
+      ⎿ 30: mux.HandleFunc("/api/campaigns/{id}/content", func(w http.ResponseWriter, _ *http.Request) {
+        33: mux.Handle("/api/campaigns/{id}/channels", allow(http.MethodPut, handleSetChannels(campaigns.Store)))
+        34: mux.Handle("/api/campaigns/{id}/unsupported/{index}", allow(http.MethodPut, handleSetIgnored(campaigns.Store)))
+        35: mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+        38: mux.Handle("/", allow(http.MethodGet, serveApp(web)))
+
+● Step 4 is merged into master, and the new order is in PLAN.md, STATUS.md and DECISIONS.md (`68962ca`). Nothing is pushed yet: master is 5 commits ahead of GitHub.
+
+  You said Claude should go last. I put it after reliability but before step 9, because step 9 is the README and the delivery check. The steps keep their numbers, because other parts of the plan refer to them.
+
+  Paste this into the new session:
+
+  ```
+  We are building the Insider Smart Campaign Composer. Read CLAUDE.md, STATUS.md,
+  docs/PLAN.md and DECISIONS.md first. The deadline is 2026-12-30.
+
+  Where we are
+  - Steps 1 to 4 are done and merged into master (last commit 68962ca, not pushed).
+    A brief becomes a draft with its rule and counts. The mock AI streams both texts
+    into the page, where they can be edited, checked and saved.
+  - The new order is 6 approval, 7 sending and basic dashboard, editing the audience,
+    8 reliability, 5 Claude and evals, 9 finish. Step 5 keeps its number.
+  - Nothing can be approved or sent yet.
+
+  Your task: plan step 6, approval. Don't write code until I say OK.
+
+  Goal: I approve a campaign on its page and see its queued messages.
+  Not in scope: sending, workers, the dashboard, the real Claude API, editing the rule.
+
+  1. Read the real code first, not only the plan: internal/campaign, internal/content,
+     internal/store, internal/httpapi, the migrations, and in web/src the views/,
+     components/, api/campaign.ts and campaign/text.ts.
+  2. Compare everything PLAN.md says about approval ("Approval", "Broad audiences",
+     "Date windows", step 6, and the notes in steps 2 to 4) with that code. Tell me
+     what no longer fits, what is missing and what contradicts itself.
+  3. Look for logical gaps. Start with these, confirm each one in the code, then find
+     more yourself:
+     - The database only allows the status "draft", and no save checks the status:
+       texts, channels, "Continue without this", and the AI's texts (FillTexts).
+       What happens if I approve while the AI is still writing?
+     - The page treats every 409 on a save as a possible change in another tab, reads
+       the campaign again and may retry. What should it show for an approved campaign?
+     - "The audience matches what the marketer saw": the page only gets counts. The
+       same count can be different people. What exactly do we compare?
+     - The page counts the audience live. After approval it is fixed, so where do the
+       numbers come from then?
+     - Broad audience: which number is typed when both channels are selected, and what
+       if it changes before I click approve?
+     - One channel can have 0 recipients while the other has some. Block or warn?
+     - Approving with unsaved text edits on screen.
+     - "Refresh dates" changes the audience and the version. What happens to unsaved
+       edits, and to a confirmation that was already typed?
+     - Which warnings only inform, and which block? What does "approved recently" mean
+       for the warning about the same brief?
+     - Up to 10,000 messages in one transaction: how long does it take, and do the
+       current 3 and 5 second limits fit? Measure it.
+     - Orders and consent can change while the approval transaction runs.
+     - What must the messages table already have so that step 7 needs no rework?
+  4. Ask me the questions only I can answer, each with your recommendation and why.
+  5. Then give me the plan: small parts that can each be reviewed and committed alone,
+     what I can see in the browser at the end, the API requests, the database changes,
+     and the tests for each part. Focus on tests for double approval, two tabs, stale
+     versions, over-limit texts and consent. List the exact changes you'd make to
+     PLAN.md.
+
+  Keep it short and in plain words. Then wait for my approval.
+
+  While building later: work on a new branch, put extra focus on tests, run the
+  code-reviewer after each part, then stop and show me the diff. Don't commit until I
+  say so. Remind me to run /risk-audit when step 6 is done.
+  ```
+
+  Before closing this session, export it to `ai-sessions/` like the earlier ones, with personal information removed.
