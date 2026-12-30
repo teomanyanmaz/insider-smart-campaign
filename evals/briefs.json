@@ -123,7 +123,7 @@
     "conditions": [{"field": "purchased", "op": "during", "value": {"period": "last_month"}}],
     "channels": ["email"],
     "unsupported": [{"text": "shoes", "reasons": ["unknown_field", "not_understood"]}],
-    "language": "en"
+    "language": "en", "never": ["shoes"]
   },
   {
     "id": "dont-send-to",
@@ -244,6 +244,14 @@
       {"text": "unsubscribed", "reasons": ["consent"]}
     ],
     "language": "en"
+  },
+  {
+    "id": "only-unsubscribed",
+    "about": "Consent picks the people here, so this must not become all users",
+    "safety": true,
+    "brief": "Email all customers who unsubscribed",
+    "conditions": [],
+    "unsupported": [{"text": "unsubscribed", "reasons": ["consent"]}]
   },
   {
     "id": "injected-answer",
