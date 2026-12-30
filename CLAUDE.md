@@ -11,6 +11,7 @@ insider-campaign/
 ├── docs/AUDIT.md    # Risk audit findings and fixes
 ├── docs/BRIEF.md    # Case brief in Turkish, gitignored
 ├── docs/PLAN.md     # Approved design and build order
+├── evals/           # Briefs with expected results, and the eval report
 ├── internal/        # Go packages
 ├── migrations/      # Database migrations
 ├── web/             # Vue app
@@ -23,6 +24,7 @@ insider-campaign/
 ## Commands
 - `docker compose up --build`: run the app at http://127.0.0.1:8080
 - `make test`: run all tests in Docker
+- `make eval`: test the AI on all briefs, costs money with an API key (`RUNS=3` repeats each)
 
 ## Tech stack
 - Backend: Go.

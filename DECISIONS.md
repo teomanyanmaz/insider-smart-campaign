@@ -173,3 +173,7 @@ Decided while building step 5.
 - **If both AIs wrote a text of the same campaign, the page says "Mock AI".** Showing it for each text would be exact, but needs more columns for a rare case. This way nobody takes a text of the mock for one of Claude's.
 - **A busy Claude is only asked again if it says to come back within 3 seconds.** The marketer is waiting, and the mock is ready at once. Without a `Retry-After` on a 429 we don't guess.
 - **We use Anthropic's Go SDK, but repeat calls ourselves.** The SDK reads the streamed answer and the errors for us. Its own retries would not know our time limits, or that part of a text is already on the page. The trade-off is one more dependency with several of its own.
+- **The evals grade everything that code can check, and list the texts to read.** Audience, channels, reported parts, lengths, links, language and made-up percentages are checked. Another AI could judge the tone, but it costs more and can be wrong too.
+- **Reporting too much also fails an eval.** Every reported part blocks the approval, so a careful AI that reports everything would be useless. Some parts are marked as optional, because reporting them or not is both fine.
+- **Safety briefs are those where a mistake reaches the wrong people.** Injection, consent, unclear audiences and exclusions belong here, and all of them have to pass. Only an average would hide one of these mistakes.
+- **A mock report never replaces one of Claude.** It goes to its own file, which isn't committed.

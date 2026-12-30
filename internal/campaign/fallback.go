@@ -10,8 +10,8 @@ import (
 // What the first AI gets of readTimeout and writeTimeout when another one can
 // take over. The rest is enough for the mock AI, which answers from memory.
 const (
-	firstReadTimeout  = 20 * time.Second
-	firstWriteTimeout = 45 * time.Second
+	FirstReadTimeout  = 20 * time.Second
+	FirstWriteTimeout = 45 * time.Second
 )
 
 var (

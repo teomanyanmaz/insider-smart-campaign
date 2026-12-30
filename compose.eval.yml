@@ -1,0 +1,31 @@
+# Used by `make eval`. It is separate from the tests, so that those never get the key.
+name: insider-campaign-eval
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: eval
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app", "-d", "eval"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  eval:
+    build:
+      context: .
+      target: eval
+    # For ANTHROPIC_API_KEY. Without a key the mock AI is used.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/eval?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy

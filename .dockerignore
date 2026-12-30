@@ -6,3 +6,5 @@ docs
 *.md
 web/node_modules
 web/dist
+evals/*.md
+evals/report.new

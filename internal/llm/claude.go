@@ -16,10 +16,11 @@ import (
 	"insider-campaign/internal/campaign"
 )
 
+// ClaudeModel is fast and good enough for this small task. The evals show if it
+// still is.
+const ClaudeModel = "claude-sonnet-5-6"
+
 const (
-	// claudeModel is fast and good enough for this small task. The evals show if it
-	// still is.
-	claudeModel = "claude-sonnet-5-6"
 	// claudeMaxTokens limits what one answer can cost. Thinking counts too, so it
 	// is more than twice what a long answer needs.
 	claudeMaxTokens = 4096
@@ -34,6 +35,19 @@ const (
 type Claude struct {
 	client    anthropic.Client
 	retryWait time.Duration // A field so that a test does not have to wait for it.
+	use       func(Usage)
+}
+
+// Usage is how many tokens a request cost. Thinking is part of the output.
+type Usage struct {
+	Input, Output int64
+}
+
+// WithUsage reports the tokens of every request, also of those that failed after
+// the answer had started.
+func (c Claude) WithUsage(report func(Usage)) Claude {
+	c.use = report
+	return c
 }
 
 // NewClaude returns a client that uses this key and nothing from the environment,
@@ -47,6 +61,7 @@ func NewClaude(key string, options ...option.RequestOption) Claude {
 			option.WithMaxRetries(0), // Repeating is decided in this file.
 		}, options...)...),
 		retryWait: claudeRetryWait,
+		use:       func(Usage) {},
 	}
 }
 
@@ -89,7 +104,7 @@ func claudeParams(prompt string, schema map[string]any, input any) (anthropic.Me
 		return anthropic.MessageNewParams{}, fmt.Errorf("ask Claude: %w", err)
 	}
 	return anthropic.MessageNewParams{
-		Model:     claudeModel,
+		Model:     ClaudeModel,
 		MaxTokens: claudeMaxTokens,
 		System:    []anthropic.TextBlockParam{{Text: prompt}},
 		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(message))},
@@ -129,10 +144,13 @@ func (c Claude) stream(ctx context.Context, params anthropic.MessageNewParams, s
 	defer stream.Close()
 	var id string
 	var stop anthropic.StopReason
+	var usage Usage
+	defer func() { c.use(usage) }()
 	for stream.Next() {
 		switch event := stream.Current().AsAny().(type) {
 		case anthropic.MessageStartEvent:
 			id = event.Message.ID
+			usage = Usage{event.Message.Usage.InputTokens, event.Message.Usage.OutputTokens}
 		case anthropic.ContentBlockDeltaEvent:
 			if text, ok := event.Delta.AsAny().(anthropic.TextDelta); ok {
 				if err := send([]byte(text.Text)); err != nil {
@@ -141,6 +159,7 @@ func (c Claude) stream(ctx context.Context, params anthropic.MessageNewParams, s
 			}
 		case anthropic.MessageDeltaEvent:
 			stop = event.Delta.StopReason
+			usage.Output = event.Usage.OutputTokens // The total so far, not only what is new.
 		}
 	}
 	err := stream.Err()

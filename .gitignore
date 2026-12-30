@@ -5,3 +5,5 @@ docs/BRIEF.md
 node_modules/
 web/dist/
 .vscode/
+evals/report.new
+evals/report-mock.md

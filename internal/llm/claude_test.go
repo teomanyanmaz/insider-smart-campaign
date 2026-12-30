@@ -85,7 +85,7 @@ type fields = map[string]any
 func startAnswer(w http.ResponseWriter, text string) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	sendEvent(w, "message_start", fields{"type": "message_start", "message": fields{
-		"id": "msg_1", "type": "message", "role": "assistant", "model": claudeModel, "content": []any{},
+		"id": "msg_1", "type": "message", "role": "assistant", "model": ClaudeModel, "content": []any{},
 		"stop_reason": nil, "usage": fields{"input_tokens": 1, "output_tokens": 1},
 	}})
 	sendEvent(w, "content_block_start", fields{"type": "content_block_start", "index": 0,
@@ -221,6 +221,17 @@ func TestClaudeAnswers(t *testing.T) {
 	})
 	if err != nil || strings.Join(pieces, "") != textAnswer || len(pieces) < 5 {
 		t.Errorf("got %q, %v", pieces, err)
+	}
+}
+
+func TestTokensOfEveryRequestAreReported(t *testing.T) {
+	claude, _ := startAPI(t, breaksOff(""), answers(izmirAnswer, "end_turn"), answers(izmirAnswer, "refusal"))
+	var got []Usage
+	claude = claude.WithUsage(func(usage Usage) { got = append(got, usage) })
+	_, _ = claude.SuggestSegment(t.Context(), "a", nil)
+	_, _ = claude.SuggestSegment(t.Context(), "a", nil)
+	if want := []Usage{{1, 1}, {1, 9}, {1, 9}}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 

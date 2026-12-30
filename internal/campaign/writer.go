@@ -118,7 +118,7 @@ func (w *Writer) Write(ctx context.Context, id int64, channels []Channel, progre
 	defer finish()
 
 	request := TextRequest{Brief: draft.Brief, Rule: draft.Rule, AsOf: draft.AsOf, Wanted: wanted}
-	texts, by, err := ask(ctx, w.ai, writeTimeout, firstWriteTimeout, func(aiCtx context.Context, ai TextAI) (content.Texts, error) {
+	texts, by, err := ask(ctx, w.ai, writeTimeout, FirstWriteTimeout, func(aiCtx context.Context, ai TextAI) (content.Texts, error) {
 		return writeTexts(ctx, aiCtx, ai, request, progress)
 	})
 	if err != nil {

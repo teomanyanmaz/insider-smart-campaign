@@ -180,7 +180,7 @@ func (d *Drafter) Create(ctx context.Context, rawBrief string) (Draft, error) {
 	if err != nil {
 		return Draft{}, err
 	}
-	suggestion, by, err := ask(ctx, d.ai, readTimeout, firstReadTimeout,
+	suggestion, by, err := ask(ctx, d.ai, readTimeout, FirstReadTimeout,
 		func(ctx context.Context, ai SegmentAI) (Suggestion, error) { return Suggest(ctx, ai, brief) })
 	if err != nil {
 		return Draft{}, fmt.Errorf("%w: %w", ErrAIFailed, err)
