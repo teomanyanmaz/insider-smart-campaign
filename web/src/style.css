@@ -1,14 +1,21 @@
 :root {
-  --text: #1a2233;
-  --muted: #5b6579;
-  --line: #dfe3ea;
-  --page: #f5f6f9;
+  --text: #17252b;
+  --muted: #53646c;
+  --line: #d3dbde;
+  --page: #edf1f2;
   --card: #fff;
-  --accent: #1f5eff;
-  --danger: #9b1c1c;
-  --control: #868fa0;
+  --accent: #0c5f55;
+  --accent-strong: #084840;
+  --danger: #a1231d;
+  --control: #7c8c94;
+  /* Each channel has the same colour on every page, always next to its name. */
+  --sms: #8c2f74;
+  --sms-tint: #f7e9f3;
+  --email: #1c5fb0;
+  --email-tint: #e6effa;
   color: var(--text);
   background: var(--page);
+  accent-color: var(--accent);
   font-family: system-ui, sans-serif;
   line-height: 1.5;
 }
@@ -16,36 +23,41 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* Headings get the focus only from code, for screen readers. */
+[tabindex='-1']:focus { outline: none; }
 
 .topbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 2rem;
+  align-items: baseline;
+  gap: 0.25rem 2rem;
   padding: 0.875rem 1.5rem;
   background: var(--card);
   border-bottom: 1px solid var(--line);
 }
-.brand { font-weight: 650; }
-.topbar nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+.brand { font-weight: 700; }
+.topbar nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
 .topbar a { color: var(--muted); text-decoration: none; }
-.topbar a.router-link-active { color: var(--accent); font-weight: 600; }
+.topbar a:hover { color: var(--text); }
+.topbar a.router-link-active { color: var(--text); font-weight: 600; box-shadow: 0 2px 0 var(--accent); }
 
-main { max-width: 60rem; margin: 0 auto; padding: 2rem 1.5rem; }
-h1 { margin: 0 0 1rem; font-size: 1.5rem; }
-/* Headings get the focus only from code, for screen readers. */
-[tabindex='-1']:focus { outline: none; }
+main { max-width: 60rem; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+h1 { margin: 0 0 1.25rem; font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { margin: 0 0 0.5rem; font-size: 1.25rem; line-height: 1.3; font-weight: 650; }
+.note { font-size: 0.875rem; color: var(--muted); }
+.problem { color: var(--danger); }
 
 label { font-size: 0.875rem; }
 .input {
   display: block;
   max-width: 100%;
-  padding: 0.4375rem 0.625rem;
+  padding: 0.5rem 0.75rem;
   font: inherit;
   color: inherit;
   background: var(--card);
   border: 1px solid var(--control);
-  border-radius: 0.375rem;
+  border-radius: 0.25rem;
 }
 .input[aria-invalid='true'] { border-color: var(--danger); }
 .button {
@@ -54,11 +66,20 @@ label { font-size: 0.875rem; }
   color: inherit;
   background: var(--card);
   border: 1px solid var(--control);
-  border-radius: 0.375rem;
+  border-radius: 0.25rem;
   cursor: pointer;
 }
-.button:disabled, .button[aria-disabled='true'] { color: var(--muted); border-color: var(--line); cursor: not-allowed; }
-.problem { color: var(--danger); }
+.button:hover { background: var(--page); border-color: var(--text); }
+/* The one thing to do next on a page. */
+.button.main { font-weight: 600; color: var(--card); background: var(--accent); border-color: var(--accent); }
+.button.main:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+/* With :hover too, because a button is often under the mouse when it becomes disabled. */
+.button:disabled, .button[aria-disabled='true'], .button:disabled:hover, .button[aria-disabled='true']:hover {
+  color: var(--muted);
+  background: var(--card);
+  border-color: var(--line);
+  cursor: not-allowed;
+}
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -68,24 +89,34 @@ label { font-size: 0.875rem; }
   white-space: nowrap;
 }
 
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 0.5rem; }
-.status-list { max-width: 28rem; margin: 0; }
+/* No border also for a fieldset, which has one of its own. */
+.card { min-width: 0; padding: 1.5rem; background: var(--card); border: 0; border-radius: 0.25rem; }
+.card .card { padding: 1rem; border: 1px solid var(--line); }
+.status-list { max-width: 28rem; margin: 0; padding: 0; }
 .status-list > div {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0.875rem 1rem;
+  padding: 0.875rem 1.5rem;
 }
 .status-list > div + div { border-top: 1px solid var(--line); }
 
 .badge {
   margin: 0;
-  padding: 0.125rem 0.625rem;
-  border-radius: 1rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.25rem;
   font-size: 0.875rem;
   font-weight: 600;
 }
-.badge.ok { color: #14613a; background: #dcf3e6; }
-.badge.unavailable { color: #9b1c1c; background: #fde4e4; }
-.badge.active { color: #1a47b8; background: #e3ebff; }
-.badge.unknown { color: #4a5365; background: #e8ebf0; }
+.badge.ok { color: #1c6433; background: #ddf1e2; }
+.badge.unavailable { color: var(--danger); background: #fbe7e5; }
+.badge.active { color: var(--accent-strong); background: #d8ece8; }
+.badge.unknown { color: var(--muted); background: var(--page); }
+
+@media (max-width: 40rem) {
+  .topbar { padding: 0.75rem 1rem; }
+  main { padding: 1.25rem 1rem 3rem; }
+  .card { padding: 1.25rem 1rem; }
+  .status-list { padding: 0; }
+  .status-list > div { padding-inline: 1rem; }
+}

@@ -108,8 +108,6 @@ onUnmounted(() => page.abort())
 </template>
 
 <style scoped>
-section.card { padding: 1rem; }
-h2 { margin: 0 0 0.25rem; font-size: 1.125rem; }
 p { margin: 0 0 0.5rem; }
 ul { margin: 0 0 0.75rem; padding: 0; list-style: none; }
 li { padding: 0.75rem 0; border-top: 1px solid var(--line); }

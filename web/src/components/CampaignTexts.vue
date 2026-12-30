@@ -371,13 +371,11 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-section.card { padding: 1rem; }
-h2 { margin: 0 0 0.25rem; font-size: 1.125rem; }
 h3 { margin: 1.25rem 0 0; font-size: 1rem; }
 h4 { margin: 0; font-size: 0.875rem; font-weight: 400; color: var(--muted); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin-top: 0.75rem; }
-.note { margin: 0.25rem 0 0; font-size: 0.875rem; color: var(--muted); }
-.preview { margin-top: 0.5rem; padding: 0.75rem; background: var(--page); border-radius: 0.375rem; }
+.note { margin: 0.25rem 0 0; }
+.preview { margin-top: 0.5rem; padding: 0.75rem; background: var(--page); border-radius: 0.25rem; }
 .preview p { margin: 0.25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .preview .subject { font-weight: 600; }
 .problem { margin: 0.75rem 0 0.5rem; }

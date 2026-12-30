@@ -97,7 +97,7 @@ onUnmounted(() => page.abort())
     <div class="actions">
       <!-- Not disabled, because that would lose the focus. -->
       <button
-        ref="submitButton" type="submit" class="button approve" :aria-disabled="reason !== ''"
+        ref="submitButton" type="submit" class="button main approve" :aria-disabled="reason !== ''"
         aria-describedby="approve-reason approve-note"
       >
         {{ label }}
@@ -113,7 +113,5 @@ onUnmounted(() => page.abort())
 form { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .input { width: 12rem; margin: 0.25rem 0 0.75rem; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
-.approve[aria-disabled='false'] { color: var(--card); background: var(--accent); border-color: var(--accent); }
 p { margin: 0.5rem 0 0; }
-.note { font-size: 0.875rem; color: var(--muted); }
 </style>

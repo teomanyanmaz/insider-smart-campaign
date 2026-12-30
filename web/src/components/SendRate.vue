@@ -68,12 +68,11 @@ const table = computed(() => props.overview.channels.sms.seconds.map((sms, i, al
 
 <style scoped>
 .channels { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.75rem; margin: 0.75rem 0; }
-.channel { min-width: 0; padding: 0.75rem; background: var(--page); border-radius: 0.375rem; }
+.channel { min-width: 0; padding: 0.75rem; background: var(--page); border-radius: 0.25rem; }
 dl { margin: 0; }
 dt { font-size: 0.875rem; color: var(--muted); }
 dd { margin: 0; }
 .rate { font-size: 2rem; font-weight: 650; line-height: 1.2; }
-.note { font-size: 0.875rem; color: var(--muted); }
 .numbers { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
 dl { flex: none; }
 .legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin: 0 0 0.5rem; }

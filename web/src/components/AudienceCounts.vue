@@ -72,8 +72,6 @@ function retry() {
 </template>
 
 <style scoped>
-.counts { padding: 1rem; }
-h2 { margin: 0 0 0.25rem; font-size: 1.125rem; }
 h3 { margin: 1rem 0 0.25rem; font-size: 0.875rem; }
 .status { min-height: 1.5rem; margin: 0; }
 .old { opacity: 0.45; }
@@ -85,8 +83,8 @@ dl {
   gap: 0.75rem;
   margin: 1rem 0;
 }
-dl > div { padding: 0.75rem; background: var(--page); border-radius: 0.375rem; }
+dl > div { padding: 0.75rem; background: var(--page); border-radius: 0.25rem; }
 dt { font-size: 0.875rem; color: var(--muted); }
 dd { margin: 0; font-size: 1.5rem; font-weight: 650; }
-.note { margin: 0.25rem 0 0; font-size: 0.875rem; color: var(--muted); }
+.note { margin: 0.25rem 0 0; }
 </style>

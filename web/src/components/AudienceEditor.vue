@@ -156,10 +156,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-section.card { padding: 1rem; }
-h2 { margin: 0 0 0.25rem; font-size: 1.125rem; }
 p { margin: 0 0 0.75rem; }
-.note { font-size: 0.875rem; color: var(--muted); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin-top: 1rem; }
 .problem { margin: 0.75rem 0 0; }
 </style>

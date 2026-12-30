@@ -7,6 +7,7 @@ import {
 import type { Condition, PreviewResult } from '../api/segment'
 import { sameTexts } from '../campaign/text'
 import { channelNames, turkishTime } from '../campaign/format'
+import { usePageTitle } from '../router/title'
 import { sameRule } from '../segment/draft'
 import AudienceCounts from '../components/AudienceCounts.vue'
 import AudienceEditor from '../components/AudienceEditor.vue'
@@ -231,6 +232,8 @@ const channelsSourceNames = {
 const sourceNames = { mock: 'Mock AI', claude: 'Claude' }
 
 const approved = computed(() => campaign.value?.status === 'approved')
+const heading = computed(() => (approved.value ? 'Approved campaign' : 'Campaign draft'))
+usePageTitle(() => `${heading.value} ${props.id}`)
 watch(() => campaign.value?.status, (now, before) => {
   // Another tab approved it, so the button that had the focus disappeared.
   if (before === 'draft' && now === 'approved') title.value?.focus()
@@ -245,7 +248,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <h1 ref="title" tabindex="-1">{{ approved ? 'Approved campaign' : 'Campaign draft' }}</h1>
+  <h1 ref="title" tabindex="-1">{{ heading }}</h1>
   <p v-if="approved">
     <template v-if="campaign?.approved_at">
       Approved on <time :datetime="campaign.approved_at">{{ turkishTime(campaign.approved_at) }}</time> (Turkish time).
@@ -387,12 +390,9 @@ onUnmounted(() => {
 
 <style scoped>
 .sections { display: grid; gap: 1rem; }
-section.card { padding: 1rem; }
-h2 { margin: 0 0 0.25rem; font-size: 1.125rem; }
 p { margin: 0 0 0.5rem; }
 .brief { white-space: pre-wrap; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin-top: 0.5rem; }
-.note { font-size: 0.875rem; color: var(--muted); }
 .left-out { overflow-wrap: anywhere; }
 ul { margin: 0; padding: 0; list-style: none; }
 dl { display: grid; gap: 0.75rem; margin: 1rem 0 0; }

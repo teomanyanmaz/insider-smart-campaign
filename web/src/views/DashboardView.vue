@@ -6,7 +6,9 @@ import ConsentList from '../components/ConsentList.vue'
 import RecentFailures from '../components/RecentFailures.vue'
 import SendingTotals from '../components/SendingTotals.vue'
 import SendRate from '../components/SendRate.vue'
+import { usePageTitle } from '../router/title'
 
+usePageTitle(() => 'Dashboard')
 const items = useTemplateRef<HTMLLIElement[]>('items')
 const listTitle = useTemplateRef<HTMLHeadingElement>('listTitle')
 const showMore = useTemplateRef<HTMLButtonElement>('showMore')
@@ -174,10 +176,7 @@ onUnmounted(() => page.abort())
 
 <style scoped>
 .sections { display: grid; gap: 1rem; }
-section.card { min-width: 0; padding: 1rem; }
-h2 { margin: 0 0 0.25rem; font-size: 1.125rem; }
 p { margin: 0 0 0.5rem; }
-.note { font-size: 0.875rem; color: var(--muted); }
 p.note { margin: 0.5rem 0 0; }
 .old { opacity: 0.45; }
 ul { margin: 0 0 0.75rem; padding: 0; list-style: none; }

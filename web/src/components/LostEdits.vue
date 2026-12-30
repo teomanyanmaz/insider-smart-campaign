@@ -33,5 +33,5 @@ div[role='alert'] { margin-top: 0.75rem; }
 p { margin: 0; }
 dl { display: grid; gap: 0.75rem; margin: 0.5rem 0 0.75rem; }
 dt { font-size: 0.875rem; color: var(--muted); }
-dd { margin: 0; padding: 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--page); border-radius: 0.375rem; }
+dd { margin: 0; padding: 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--page); border-radius: 0.25rem; }
 </style>

@@ -2,7 +2,9 @@
 import { useTemplateRef } from 'vue'
 import { previewAudience } from '../api/segment'
 import RuleEditor from '../components/RuleEditor.vue'
+import { usePageTitle } from '../router/title'
 
+usePageTitle(() => 'Audience')
 const title = useTemplateRef<HTMLHeadingElement>('title')
 </script>
 

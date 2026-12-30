@@ -4,7 +4,9 @@ import { useRouter } from 'vue-router'
 import { createCampaign, type CreateResult } from '../api/campaign'
 import { countBrief, MAX_BRIEF_LENGTH } from '../campaign/brief'
 import UnsupportedPart from '../components/UnsupportedPart.vue'
+import { usePageTitle } from '../router/title'
 
+usePageTitle(() => 'New campaign')
 const router = useRouter()
 const input = useTemplateRef<HTMLTextAreaElement>('input')
 
@@ -59,12 +61,12 @@ onUnmounted(() => page.abort())
     <p id="brief-length" :class="['length', { problem: tooLong }]">
       {{ length }} / {{ MAX_BRIEF_LENGTH }} characters<template v-if="tooLong">, {{ length - MAX_BRIEF_LENGTH }} too many</template>
     </p>
-    <button type="submit" class="button" :disabled="waiting">Create draft</button>
+    <button type="submit" class="button main" :disabled="waiting">Create draft</button>
     <p role="status">{{ waiting ? 'Reading the brief… This can take up to 40 seconds.' : '' }}</p>
   </form>
 
   <p v-if="result?.status === 'failed'" class="problem" role="alert">{{ result.message }}</p>
-  <section v-else-if="result?.status === 'no_audience'" class="card parts" role="alert">
+  <section v-else-if="result?.status === 'no_audience'" class="card" role="alert">
     <h2>No audience found, so nothing was saved</h2>
     <p v-if="result.fallback">{{ result.fallback }}</p>
     <p v-if="result.unsupported.length === 0">
@@ -84,7 +86,5 @@ textarea { width: 100%; margin-top: 0.25rem; resize: vertical; }
 textarea:read-only { color: var(--muted); }
 .length { margin: 0.25rem 0 0.75rem; font-size: 0.875rem; }
 .length:not(.problem) { color: var(--muted); }
-.parts { padding: 1rem; }
-h2 { margin: 0 0 0.25rem; font-size: 1.125rem; }
 ul { margin: 0; padding: 0; list-style: none; }
 </style>

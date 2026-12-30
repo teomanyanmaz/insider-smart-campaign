@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { fetchHealth, type Health, type State } from '../api/health'
+import { usePageTitle } from '../router/title'
 
+usePageTitle(() => 'System status')
 const REFRESH_MS = 5000
 const labels: Record<State, string> = {
   ok: 'Working',

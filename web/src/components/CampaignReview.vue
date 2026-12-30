@@ -61,11 +61,9 @@ function reload() {
 </template>
 
 <style scoped>
-section.card { padding: 1rem; }
-h2 { margin: 0 0 0.25rem; font-size: 1.125rem; }
 h3 { margin: 0.75rem 0 0.25rem; font-size: 1rem; }
 p { margin: 0 0 0.5rem; }
 ul { margin: 0 0 0.5rem; padding-left: 1.25rem; }
 li { overflow-wrap: anywhere; }
-.note { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.note { margin: 0; }
 </style>

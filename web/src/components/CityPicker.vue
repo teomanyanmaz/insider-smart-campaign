@@ -85,7 +85,7 @@ function remove(city: string) {
   padding: 0.5rem 0.75rem;
   overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: 0.375rem;
+  border-radius: 0.25rem;
 }
 .list p { grid-column: 1 / -1; margin: 0; color: var(--muted); }
 .city { padding: 0.125rem 0; }

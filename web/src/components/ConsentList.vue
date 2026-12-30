@@ -158,10 +158,7 @@ onUnmounted(() => page.abort())
 </template>
 
 <style scoped>
-section.card { min-width: 0; padding: 1rem; }
-h2 { margin: 0 0 0.25rem; font-size: 1.125rem; }
 p { margin: 0 0 0.5rem; }
-.note { font-size: 0.875rem; color: var(--muted); }
 ul { margin: 0 0 0.75rem; padding: 0; list-style: none; }
 li { display: grid; gap: 0.375rem; padding: 0.75rem 0; border-top: 1px solid var(--line); }
 .name { font-weight: 600; }

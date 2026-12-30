@@ -30,7 +30,6 @@ const now = (status: MessageStatus) =>
 
 <style scoped>
 p { margin: 0.5rem 0 0; }
-.note { font-size: 0.875rem; color: var(--muted); }
 ul { margin: 0; padding: 0; list-style: none; }
 li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.25rem 0.75rem; padding: 0.5rem 0; border-top: 1px solid var(--line); }
 strong { display: block; font-weight: 600; }

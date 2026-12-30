@@ -58,8 +58,6 @@ const channels = computed(() => {
 </template>
 
 <style scoped>
-section.card { padding: 1rem; }
-h2 { margin: 0 0 0.25rem; font-size: 1.125rem; }
 p { margin: 0; }
 .channel { margin-top: 1rem; }
 .old { opacity: 0.45; }
@@ -70,5 +68,4 @@ dl { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin: 0; font-size:
 dl > div { display: flex; gap: 0.375rem; }
 dt { color: var(--muted); }
 dd { margin: 0; font-weight: 600; }
-.note { font-size: 0.875rem; color: var(--muted); }
 </style>
