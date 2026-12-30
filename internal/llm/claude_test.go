@@ -128,6 +128,14 @@ func apiError(status int, kind, code string, headers ...string) http.HandlerFunc
 	}
 }
 
+// lowBalance is what the API really answers when the account has no credit.
+func lowBalance(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	_ = json.NewEncoder(w).Encode(fields{"type": "error", "error": fields{"type": "invalid_request_error",
+		"message": "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}})
+}
+
 // breaksOff ends the connection in the middle of an answer.
 func breaksOff(text string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
@@ -269,6 +277,7 @@ func TestFailedCallsToClaude(t *testing.T) {
 		{"key rejected", []http.HandlerFunc{apiError(401, "authentication_error", "")}, campaign.FallbackKeyRejected},
 		{"key not allowed", []http.HandlerFunc{apiError(403, "permission_error", "")}, campaign.FallbackKeyRejected},
 		{"no credit", []http.HandlerFunc{apiError(402, "billing_error", "")}, campaign.FallbackNoCredit},
+		{"balance too low", []http.HandlerFunc{lowBalance}, campaign.FallbackNoCredit},
 		{"request refused", []http.HandlerFunc{apiError(400, "invalid_request_error", "")}, campaign.FallbackFailed},
 		{"unknown model", []http.HandlerFunc{apiError(404, "not_found_error", "")}, campaign.FallbackFailed},
 	} {
@@ -280,7 +289,7 @@ func TestFailedCallsToClaude(t *testing.T) {
 			}
 		} else if failed, ok := errors.AsType[*campaign.CallError](err); !ok || failed.Reason != tt.want {
 			t.Errorf("%s: err = %v, want %q", tt.name, err, tt.want)
-		} else if strings.Contains(err.Error(), "secret details") || strings.Contains(err.Error(), testKey) {
+		} else if strings.Contains(err.Error(), "secret details") || strings.Contains(err.Error(), "credit balance") || strings.Contains(err.Error(), testKey) {
 			t.Errorf("%s: the error says too much: %v", tt.name, err)
 		} else if tt.want != campaign.FallbackUnreachable && !strings.Contains(err.Error(), fmt.Sprintf("req_%d", len(tt.handlers))) {
 			t.Errorf("%s: the error has no request ID: %v", tt.name, err)

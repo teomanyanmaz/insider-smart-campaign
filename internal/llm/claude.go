@@ -225,8 +225,9 @@ func newFailedCall(err error) *failedCall {
 	case status == http.StatusUnauthorized, status == http.StatusForbidden,
 		kind == anthropic.ErrorTypeAuthenticationError, kind == anthropic.ErrorTypePermissionError:
 		failed.reason, failed.final = campaign.FallbackKeyRejected, true
-	case status == http.StatusPaymentRequired, kind == anthropic.ErrorTypeBillingError, isSpendLimit(answer):
+	case status == http.StatusPaymentRequired, kind == anthropic.ErrorTypeBillingError, isSpendLimit(answer), isLowBalance(answer):
 		failed.reason, failed.final = campaign.FallbackNoCredit, true
+		failed.err = fmt.Errorf("%w: no credit left", failed.err) // The status alone doesn't tell.
 	case status == http.StatusTooManyRequests, kind == anthropic.ErrorTypeRateLimitError:
 		// Without a time, asking again would only add to the load.
 		failed.reason, failed.final = campaign.FallbackBusy, failed.asked == nil
@@ -250,6 +251,13 @@ func isSpendLimit(answer *anthropic.Error) bool {
 		return true
 	}
 	return false
+}
+
+// isLowBalance finds an account without credit. The API answers with the status
+// and type of a bad request, so only the message tells them apart. If its words
+// change, the marketer gets the general message instead.
+func isLowBalance(answer *anthropic.Error) bool {
+	return answer.StatusCode == http.StatusBadRequest && strings.Contains(answer.Error(), "credit balance is too low")
 }
 
 // retryAfter reads the Retry-After header, which holds seconds or a date. It
