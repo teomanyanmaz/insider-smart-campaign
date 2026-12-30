@@ -1,0 +1,104 @@
+> okay the case is kinda complete, bonuses are missing mostly, but i want one final check if we satisfy all the necessities of the BRIEF.md
+
+● I'll start with the brief and the project's own documents, then check each requirement against the code.
+
+  · Ran: Read the case brief
+  · Ran: Read README and status
+  · Ran: Read decisions, audit and list tracked files
+  · Ran: Read the rest of decisions, audit and file list
+  · Ran: Read the compose files, Makefile and Claude config
+  · Ran: Read the eval report and session exports state
+  · Ran: Show failed eval briefs and session exports state
+  · Ran: Read the Claude config files
+  · Ran: Read the plan
+  · Ran: Check Docker and running containers
+  · Ran: Clone the last commit into a clean folder and run make test there
+      ⎿ Command running in background with ID: bwy8dabh9. Output is being written to: C:\Users\user\AppData\Local\Temp\claude\57fb4ff3c2ff046f\9383d6f5-b4df-4725-ada8-7…
+        Session cwd remains d:\user\insider-project\insider-campaign; directory changes made by the backgrounded command do not apply to subsequent commands.
+  · Ran: Read the prompt and the dispatcher
+  · Ran: Read the queue and approval SQL
+  · Ran: Read the provider client, retry logic and mock provider
+  · Ran: Scan the session exports for keys and personal details
+  · Ran: Check what the committed and pushed exports contain
+  · Ran: Scan new exports for names and check where bonuses are mentioned
+  · Ran: Read the plan details
+  · Ran: List tests and read routes, AI choice and approval rules
+  · Ran: Read the plan's design details
+  · Ran: Find outdated plan lines, injection docs, and whether the repo is public
+  · Ran: See how far the test run is
+
+○ The code matches the brief so far, though some docs are outdated and the session logs on GitHub have a privacy problem. `make test` is running in a clean clone, and I'm checking the web app and the outdated plan lines before starting the app for the full flow.
+
+  · Ran: Check the web routes, pages and the end of the plan
+  · Ran: Read the browser test, Dockerfile and count eval briefs
+  · Ran: Check the pushed branches and search all commits for API keys
+  · Ran: See which eval briefs failed and whether the report is current
+  · Ran: Wait for the test run and show its end
+  ◦ Background command "Clone the last commit into a clean folder and run make test there" completed (exit code 0)
+
+● `make test` passed in a clean clone in about 3.5 minutes. Now I'll start a separate copy of the app from that clone, with no `.env`, and run the browser test too.
+
+  · Ran: Start a separate fresh copy of the app and create the example campaign
+  · Ran: Read the request formats of the API
+
+○ The copy I started was built from your working folder with your `.env`, because changing into the clone failed. I still need to confirm that `make test` actually ran in the clone.
+
+  · Ran: Check where the test run really happened
+  · Ran: Check the wrongly started copy for AI calls, then remove only that copy
+
+○ `make test` passed only in your working folder, not in a clean clone, since Git refused to clone from that drive; I've removed the wrongly started copy and am now cloning from GitHub as a reviewer would.
+
+  · Ran: Clone from GitHub and build the app, tests and browser test side by side (failed)
+      ⎿ PreToolUse:Bash hook error: [node "${CLAUDE_PROJECT_DIR}/.claude/hooks/protect-env.mjs" || exit 2]: Blocked: it names an .env file. Don't work around this. Use …
+  · Ran: Read the approval and consent API and check the two newest exports
+
+○ The hook blocked my command because it named the env file, which a fresh clone can't contain, so I'm dropping that check. I'll confirm whether the API uses the mock AI from its startup log.
+
+  · Ran: Clone from GitHub and build the app, tests and browser test side by side
+
+○ The clone builds to the same images as your working folder, so the earlier test run covered the committed code. I'm now running the full suite from the clone, web, Go, browser and the example brief.
+
+  · Ran: Write the live-run script and read the provider table
+  · Ran: Read the consent and live endpoints
+  · Ran: Run web tests, Go tests, browser test and the live example flow side by side from the clone
+  · Ran: Check for uncommitted code and read the plan's Claude section
+
+● Everything passed from a real clone, without an env file or API key. Last check: whether the live run left duplicates or went over the rate limit.
+
+  · Ran: Check for duplicates and the send rate, then remove the test copy
+  · Ran: Find where the email is in pushed history
+
+● HEAD changed while I was working: another session seems to have committed. I'll check the current state so the report isn't outdated.
+
+  · Ran: Check what changed since the start of this session
+
+● Yes, every requirement in BRIEF.md is met, and no code changes are needed. I'd fix three documentation gaps before you submit.
+
+  ## What I ran
+  I used a fresh clone from GitHub, with no `.env` or API key. The two commits pushed since then only change session logs and STATUS.md.
+
+  | Check | Result |
+  |---|---|
+  | Web tests, Go tests, browser test | All pass |
+  | `make test` | Passes in your working folder; in the clone I ran its two parts separately |
+  | Startup with `docker compose` | Works, using the mock AI |
+  | Example brief from the case | 223 people matched, 319 messages delivered |
+  | 10 approvals at the same moment | One set of messages, no duplicates |
+  | Consent withdrawn after approval | That email was skipped |
+  | Provider errors and dropped connections | All retried and delivered |
+  | Rate limit with 2 workers | At most 97 per second per channel |
+
+  I didn't call the real Claude API. The evidence for that is your committed eval report: 51 of 51 safety checks and 38 of 42 others passed.
+
+  ## Fix before submitting
+  1. **README doesn't list the missing bonuses.** The brief asks you to state what you left out. Add to "Limitations": "Not built: scheduled sending, A/B variants, choosing the language per user, and a CI pipeline."
+  2. **Prompt injection is only explained in docs/PLAN.md.** The brief explicitly asks how you handle it, and README and DECISIONS.md never mention it by name. I'd add a short entry to DECISIONS.md that links to the plan's table.
+  3. **docs/PLAN.md is out of date in places.** The brief marks down outdated docs.
+     - It still describes "Refresh dates" and building an audience by hand as coming, but STATUS.md says they're not part of this version.
+     - It says "about 25" eval briefs, but there are 31.
+
+  ## Good to know
+  - **Old session logs:** the current ones are clean. Earlier versions in the public Git history still contain your email and the name of an unrelated project. Your email is also the author of every commit, so I wouldn't rewrite history for this. I found no Anthropic API keys in any commit.
+  - **Missing sessions:** the brief asks for all of them. This one and the one that cleaned the logs aren't in `ai-sessions/`.
+
+  Should I make these three changes to README.md, DECISIONS.md and docs/PLAN.md?

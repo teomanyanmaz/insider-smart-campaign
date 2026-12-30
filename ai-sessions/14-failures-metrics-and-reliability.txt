@@ -167,6 +167,9 @@
         ok insider-campaign/internal/store 16.214s
         ok insider-campaign/internal/testdb 2.016s
         ok insider-campaign/migrations 1.532s
+
+○ All tests pass; I'm recording two decisions, then running the reviewer and a real-app check in parallel using a separate project name and port so your stopped containers are untouched.
+
   · Ran: Add the two 8a decisions and list changes
   · Started subagent code-reviewer: Review step 8a changes
   · Ran: Check host names and briefs against the built app in a separate project
@@ -249,6 +252,9 @@
 
   · Read b5f288cf-e1fe-4904-8a7a-2177542c8720/tool-results/bwr3ybtet.txt
   · Ran: Read progress tests and attempt usages
+
+○ The design keeps the existing function signatures, so only the two tests you approved (TestOutcome and the 429 line) will change. I'm updating STATUS.md, the migration and the code first.
+
   · Ran: Update STATUS.md and plan, add the migration
   · Write internal/provider/failure.go
   · Ran: No-op note in the scratchpad
@@ -486,6 +492,9 @@
         FAIL
         == unchanged
         ok insider-campaign/internal/dispatch 57.311s
+
+○ Each breaking change makes its matching test fail while the unchanged code passes three runs in a row. One test caught only one message, which looks like luck, so I'm raising its drop rate.
+
   · Edit internal/dispatch/crash_test.go
   · Edit internal/dispatch/crash_test.go
   · Ran: Show the compose file and the running containers
@@ -553,6 +562,9 @@
     - Project risks: 8c doesn't change the sending, consent or rate limit logic.
 
   ◦ Agent "Review step 8c changes" finished
+
+○ The review turned up nothing in the production code but four issues in my new crash tests, which I've confirmed and am fixing now, alongside a real-app check with a killed worker.
+
   · Edit internal/dispatch/crash_test.go
   · Edit internal/dispatch/crash_test.go
   · Edit internal/dispatch/crash_test.go
@@ -569,7 +581,13 @@
 ● The refusal was correct: my test brief had words the mock AI doesn't know. I'm rerunning the check with a brief it understands.
 
   · Ran: Send a campaign, kill one worker during it, and compare metrics with the deliveries
+
+○ The kill fell during a pause when no worker held a message, so that run didn't test the crash; I'm rerunning it with pauses off, alongside the full suites.
+
   · Ran: Kill a worker while it is sending, and run all tests at the same time
+
+○ This time the crash was real, and each person still got their message once despite 20 requests lost with the killed worker. Next I'll break the code again for the two adjusted tests, remove the check project, and record the decisions.
+
   · Ran: Remove the check project, recheck the adjusted tests against broken code, and record the decisions
       ⎿ - Whether to add login or other bonuses, after the core works.
 
@@ -745,6 +763,9 @@
   · Edit web/src/components/SendRate.vue
   · Edit web/src/components/SendRate.vue
   · Ran: Wait for the end of the campaign and check who got a message
+
+○ The withdrawn consent worked: that person got only the SMS, while the other 3,963 emails and 3,397 SMS all went out. I'm writing up the design and decisions while the review runs.
+
   · Ran: Add the 8d routes to the plan and the new decisions
 
 ◆ Report from subagent:
@@ -819,6 +840,9 @@
     - **Weakened tests:** none. The stream tests and shared fixtures were only extended, and the moved `overview` fixture keeps the same `last_approved_at`.
 
   ◦ Agent "Review step 8d changes" finished
+
+○ The review raised six points; five are confirmed and I'm fixing them now, while I measure the sixth (the cost of counting every second).
+
   · Edit web/src/components/ConsentList.vue
   · Edit web/src/components/ConsentList.vue
   · Edit web/src/components/ConsentList.vue

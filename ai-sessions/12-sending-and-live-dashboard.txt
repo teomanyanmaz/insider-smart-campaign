@@ -153,6 +153,9 @@
 ● The file has the key only once, so the warning was a stale editor state. Now the tests.
 
   · Ran: Check compose.yml and run the Go tests in Docker
+
+○ All Go tests pass; I'm now running the web tests, a check for hidden retries and redirects, and the real service in a separate throwaway Compose project, with the code reviewer alongside.
+
   · Ran: Run web tests, test-quality checks and the real mock provider in parallel
       ⎿ real 0m0.393s
         user 0m0.015s
@@ -160,6 +163,9 @@
         Volume step7a-check_db-data Removed
         Network step7a-check_default Removed
   · Started subagent code-reviewer: Review step 7a changes
+
+○ The service checks out: 100 of 150 SMS went through, 50 hit a 429, and a repeated key was delivered once. One test was too weak and still passed with redirects on, so I'm adding coverage for both a 307 and a 302.
+
   · Edit internal/provider/client_test.go
   · Edit internal/provider/client_test.go
   · Ran: Check that the improved test catches redirects
@@ -269,8 +275,14 @@
   · Write internal/dispatch/message_test.go
   · Write internal/dispatch/dispatcher_test.go
   · Ran: Run the Go and web tests side by side
+
+○ Dispatcher tests pass; the three store failures were bugs in my test setup, which I'm fixing by limiting the updates to the leased message before rerunning the full suite and a real Compose campaign with one worker killed.
+
   · Ran: Fix test setup, then run all Go tests next to a real all-users campaign with a killed worker
   · Started subagent code-reviewer: Review step 7b changes
+
+○ All tests pass and the real run looks right, with each message delivered once despite a killed worker. But no message needed a retry, which suggests the crash case may not have been tested, so I'm repeating it with both workers killed.
+
   · Ran: Kill both workers mid-send in a throwaway project and inspect the recovery
   · Ran: Repeat the crash check with a valid brief
 
@@ -294,6 +306,9 @@
         FAIL
         [This command modified 6 files you've previously read: internal\dispatch\dispatcher_test.go, internal\store\queue_test.go, internal\provider\client.go, internal…
   ◦ Agent "Review step 7b changes" finished
+
+○ All tests pass and each new one fails when its protection is removed. Since the slot code changed, I'm rerunning the all-users test, this time restarting the mock provider midway and counting any 429s.
+
   · Ran: Send to all users in a throwaway project while the provider restarts
 
 ● **7b is built: approved campaigns are now really sent, by two workers sharing the limit.** All Go tests and 272 web tests pass. 7a is committed as `a5bb7a5`; 7b isn't committed yet.
@@ -376,6 +391,9 @@
   · Read internal/httpapi/server.go
   · Read cmd/api/main.go
   · Read internal/httpapi/stream.go
+
+○ An existing test says `GET /api/campaigns` is not allowed, so I'm putting the list under `/api/dashboard` instead of changing that test. I'm also giving one test's positional `Campaigns{…}` literal field names so it compiles, leaving its expectations as they are.
+
   · Ran: Save the real send time, add the index and wire the new routes
   · Write internal/dispatch/progress.go
   · Write internal/store/progress.go
@@ -384,8 +402,14 @@
   · Write internal/store/progress_test.go
   · Write internal/httpapi/live_test.go
   · Ran: Format the code and run all Go tests
+
+○ I'll add field names to the positional `Campaigns` constructions in the tests, then run the review and a live stream test in parallel.
+
   · Ran: Run all Go tests next to a real campaign watched through both live streams
   · Started subagent code-reviewer: Review step 7c changes
+
+○ The real run is holding steady at 89–91/s, down from 113 before, and the campaign stream ends on its own. One test still builds `Campaigns` by position, so I'm fixing that and then running the full suite.
+
   · Ran: Fix the last literal and run all Go tests
 
 ● All Go tests pass now. I'm waiting for the code review, then I'll check its findings and report.
@@ -467,6 +491,9 @@
         Isolate 13 workers spawned · ~2.12s startup each (spawn + environment, per file)
         at least ~385ms faster with isolate: false — reuses workers across files instead of one per file
         exit 1
+
+○ The Go tests pass, and the 7 web failures come from my new tests expecting spaces the test browser doesn't add; I'm fixing those checks and will start the app in a throwaway project to look at the pages.
+
   · Ran: Fix the text comparison in the new tests, run the web checks and start a throwaway app
   · Started subagent code-reviewer: Review step 7d changes
 

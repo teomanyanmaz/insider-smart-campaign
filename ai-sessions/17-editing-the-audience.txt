@@ -153,6 +153,9 @@
   · Read internal/httpapi/stream_test.go
   · Read migrations/migrations_test.go
   · Ran: sed -n 20,50p internal/store/audience_test.go; sed -n 168,186p internal/store/audience_test.go; grep -n "campaign.Draft" internal/httpapi/*_test.go | …
+
+○ `MarshalJSON` rejects empty rules, which would break older streaming tests, so I'm switching the field to `omitzero`; only the `TestCampaignResponses` update you approved is needed.
+
   · Edit internal/httpapi/campaign.go
   · Edit internal/httpapi/campaign_test.go
   · Edit internal/httpapi/campaign_test.go
@@ -480,6 +483,9 @@
     - **Weakened tests:** none. No existing test file was changed, and the shared fixture only gained `rule` and `rule_edited`.
 
   ◦ Agent "Review audience editing part 3" finished
+
+○ The browser check passed and the counts match my SQL, so I'm fixing all five of the reviewer's findings, which I've confirmed against the code.
+
   · Ran: cat > "C:/Users/user/AppData/Local/Temp/claude/s/021945887785/scratchpad/noop.txt" <<<''; grep -n "ChangeResult" -B2 -A6 web/src/api/campaign.ts | hea…
   · Edit web/src/components/AudienceEditor.vue
   · Edit web/src/components/AudienceEditor.vue

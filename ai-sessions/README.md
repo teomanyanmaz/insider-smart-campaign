@@ -25,9 +25,11 @@ The Claude Code sessions for this project, in order.
 | 19 * | 30 Dec | Full flow test, UI improvements and last risk audit (step 9) |
 | 20 * | 30 Dec | Setting up a security scan in a separate clone, during session 19 |
 | 21 * | 30 Dec | The security scan of the whole repository |
+| 22 * | 30 Dec | Cleaning and adding these sessions, and a final check against the case brief |
+| 23 * | 30 Dec | A second, separate check against the case brief, during session 22 |
 
 Files without a mark come from `/export`.
 
-\* Made with a script from Claude Code's own session log. `/export` leaves out everything before the last automatic summary, so long sessions would have lost most of the conversation. These files have every message from the user, Claude's replies, its questions with the answers, reports sent back by subagents, and one line per tool call. File contents, code changes and most command output are left out.
+\* Made with a script from Claude Code's own session log. `/export` leaves out everything before the last automatic summary, so long sessions would have lost most of the conversation. These files have every message from the user, Claude's replies and progress updates (marked ○), its questions with the answers, reports sent back by subagents, and one line per tool call. File contents, code changes and most command output are left out.
 
-The Windows username, folder names containing it and the name of an unrelated project were replaced. The session that cleaned these exports is not included.
+The Windows username, folder names containing it and the name of an unrelated project were replaced. Session 22 ends just before its own file was finished.

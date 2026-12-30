@@ -19,6 +19,8 @@
   · Searched: **/*.{md,rst,txt,adoc}
   · Ran: List files outside git internals and installed packages
 
+○ The scan will cover about 215 files at medium effort, but git refuses this folder, so patch suggestions would be lost unless you trust the owner and run the git safe.directory command in your own terminal first. Shall I start anyway without git history?
+
 ● Question to the user: This scan may take a while and may use a significant number of tokens. You will need to leave Claude Code open while the scan completes. Are you sure you want to continue?
   - Yes: Start the scan now.
   - No: Stop here; nothing is created or started.
@@ -42,6 +44,9 @@
 
   · Ran: Record what is being scanned
   · Workflow
+
+○ The medium-effort scan is running over the whole repo and can take tens of minutes to over an hour, with findings only appearing after the verification panel finishes. Please leave the checkout untouched until it completes, since git history isn't readable here and the report won't name any commit.
+
   · Ran: Wait for the scan to progress
   · Ran: Wait for the scan to progress
   · Ran: Wait for the scan to progress
@@ -101,6 +106,8 @@
   ◦ Dynamic workflow "Claude Security plugin scan pipeline: inventory, research and sweep over a codebase, or a review of one change; then an adversarial panel and a code-computed tally" completed
 
 > okay are you able to continue where you left off?, can check if you would use all my 5hr usage because you did in like 20 mins and i dont want that
+
+○ The scan's completed results are saved, and I'm holding off on starting any more agents until I can tell you what continuing would cost. Meanwhile I'm reading the plugin's setup for the `/usage` fixes.
 
   · Ran: Save the scan's finished results locally
   · Ran: List what the plugin loads and its agents' models
@@ -217,6 +224,9 @@
   · Read CLAUDE-SECURITY-20261230-132745/.claude-security-run/scan-meta.json
   · Write C:/Users/user/AppData/Local/Temp/claude/s/119519391324/scratchpad/budget.py
   · Workflow
+
+○ The scan is rerunning on the nine remaining candidates, and I'll stop it if its token use reaches half the first run's. Please leave the checkout untouched until it finishes.
+
   · Ran: Wait for the scan to progress
   · Ran: Check the scan's token use against the limit
   · Ran: Wait for the scan to progress

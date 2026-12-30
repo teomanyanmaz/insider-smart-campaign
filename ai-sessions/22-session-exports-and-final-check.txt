@@ -1,0 +1,397 @@
+> okay audit and tests are ok, i removed the old session folders, lets add all the raw sessions of this project with personal information redacted including this one to the ai-session folder this is what the case wants so do it according to it.
+
+  · Ran: Read the brief and old session README (failed)
+      ⎿ PreToolUse:Bash hook error: [node "${CLAUDE_PROJECT_DIR}/.claude/hooks/protect-env.mjs" || exit 2]: Blocked: a search through all files also reads .env. Don't w…
+  · Ran: List raw session files for this project
+  · Ran: Read the brief, old session README and references
+  · Ran: List top-level session transcripts
+
+● The brief wants every session, with API keys and personal information removed. First I'll check what each session is and what sensitive data it holds.
+
+  · Ran: Summarize each session's dates, prompts and titles (failed)
+      ⎿ Permission for this action was denied by the Claude Code auto mode classifier. Reason: [No rule named] No rule or reason came with this block. The user may be a…
+  · Ran: List side files and git identity
+
+● The check blocked that overview, which also read session folders outside this project. I'll limit it to this project's own folder, which is what you asked for.
+
+  · Ran: Summarize this project's sessions only
+
+● 20 sessions, all in order. Next, a scan for sensitive data, with secrets masked in the output.
+
+  · Ran: Scan project sessions for secrets and personal data, masked
+
+○ No real API keys turned up, only test keys, but your name, email, account IDs, paths and GitHub username are still present. I'm checking your earlier cleaned exports and the gitignored brief for less obvious leaks next.
+
+  · Ran: Compare earlier cleaned exports to the raw sessions
+  · Ran: Look for paths, ids and other private details in sessions
+
+○ Your earlier exports set the conventions (`user` for usernames, zeroed account IDs, email and assignment brief removed), and I'm following them. I'll check the unusual record types and your prompts for personal remarks before writing the cleaner.
+
+  · Ran: Inspect unusual record types and sizes
+  · Ran: Print the user's prompts to check for personal remarks
+
+● Your prompts contain nothing personal, but the logs mention unrelated projects on your machine (from Docker and plugin listings). I'll find all of those before cleaning, processing files in parallel.
+
+  · Ran: Find mentions of unrelated projects in parallel
+  · Ran: Check repo docs for session and brief mentions
+
+● That scan was slow because one of my patterns backtracks badly on embedded screenshots. I'll stop it and rerun a version that skips image data and uses bounded patterns.
+
+  · TaskStop
+  · Ran: Find mentions of unrelated projects quickly
+
+● Fast now, and it found four unrelated project names to redact. I'll write the cleaner next. Output goes to the scratchpad first, so nothing reaches the repo until it passes verification.
+
+  · Ran: Clean all sessions into the scratchpad and verify the result
+
+○ Everything checks out, with only regex fragments and placeholder addresses left. I'm adding an index README, copying everything into the repo, and rerunning this session last.
+
+  · Ran: Add cleaned sessions and index to the repo, then verify
+
+● Written for: the Insider case reviewers (`ai-sessions/README.md`).
+
+  All 20 sessions from this project folder, including this one, are now in [ai-sessions/](ai-sessions/) as raw logs, along with their subagent logs. Nothing is committed yet. The folder is 126 MB and the largest file is 14 MB, so it fits GitHub's file limit.
+
+  **Removed:**
+  - Your name, email, Windows username and account IDs
+  - The names of unrelated projects that showed up in Docker and plugin listings
+  - The case brief text, as in your earlier exports, because `docs/BRIEF.md` is gitignored
+  - Screenshots, because they can't be searched for personal information
+  - The encrypted signatures on Claude's thinking
+
+  **Checked:** a scan of the final files found none of those details left and no real API keys, only fake test ones. No log lines were lost in the 19 finished sessions.
+
+  **Good to know:**
+  - **GitHub username:** `teomanyanmaz` is still in the logs, because it's part of the repo link in your README.
+  - **Git history:** your email is still in old commits, both as the author and in the earlier session 2 and 3 exports.
+  - **This session:** its log stops just before my last messages. I can refresh it right before the commit.
+  - **Format:** the case mentions `/export`, which gives readable text. These are the raw logs you asked for, so they are harder to read. I replaced your old folder README with an index of what each session was about.
+
+  **Your call:** two other folders also have sessions that look related, and I left them out:
+  - `insider-smart-campaign`: one session from 24 December
+  - `scan-clone`: two sessions from 30 December, probably the security scan
+
+  The case asks for all sessions, so I'd include both. I haven't read them; an automated check blocked a command that covered them.
+
+  Want me to clean and add the sessions from the `insider-smart-campaign` and `scan-clone` folders, then commit `ai-sessions/`?
+
+> insider smart campaign was a false start, so ignore that, you can add scan-clone, should we still include the expots aswell?
+
+● I'll add scan-clone now. First I'll check what it holds, since it hasn't been scanned for personal data yet.
+
+  · Ran: Summarize and scan the scan-clone sessions, secrets masked
+
+● Only fake keys here too. One prompt acts on a `/usage` report though, which could list things outside this project, so I'll check that.
+
+  · Ran: Check scan-clone sessions for content unrelated to the project
+
+● It's all about this project's security scan, so I'll clean it with the same rules, verify it and update the index.
+
+  · Ran: Clean, verify and add the scan sessions, and update the index
+
+● Two things don't add up: the folder shows 642 MB when I expected about 200, and a few image fragments survived. I'll check both before calling this done.
+
+  · Ran: Check the folder size and the leftover image fragments (failed)
+      ⎿ PreToolUse:Bash hook error: [node "${CLAUDE_PROJECT_DIR}/.claude/hooks/protect-env.mjs" || exit 2]: Blocked: a search through all files also reads .env. Don't w…
+  · Searched: .{0,60}iVBORw0KGgo[A-Za-z0-9+/]{100,400}.{0,60}
+  · Ran: Measure the real and allocated folder size
+
+○ Both fragments are harmless: the real size is 202 MB, and the 642 figure was disk block overhead. I'll remove the cut-off headers so the README is accurate, then refresh the log and run the final check.
+
+  · Ran: Remove image fragments, refresh this session, verify in four parallel parts
+
+● The two `scan-clone` sessions are added and cleaned with the same rules, and `insider-smart-campaign` is left out. The final check over all 22 sessions found none of your personal details and no real API keys. Nothing is committed yet.
+
+  **Should we include the exports as well? Yes, I'd add them.** The case names `/export` specifically, and reviewers want to see how you approached the problem and checked the AI's output. That's hard to follow in raw logs, while an export reads like a conversation.
+
+  I can't run `/export` myself, so there are two ways:
+  1. **I generate them (my pick):** I'd make one readable `session.md` per session from the cleaned logs, with your messages, Claude's replies and short lines for the tool calls. Personal details are already removed, but these wouldn't be literal `/export` files, and the README would say so.
+  2. **You run `/export`:** you'd do this in each of the 22 sessions, then I'd clean the files. They'd be exact exports, but it's much more work for you.
+
+  **Size:** `ai-sessions/` is now 202 MB, and 76 MB of that is the security scan, mostly its 217 subagent logs. The largest file is 14 MB, so GitHub will accept it, but cloning will be slower. I'd keep it all, since you wanted the raw logs.
+
+  [ai-sessions/README.md](ai-sessions/README.md) now lists the scan sessions too. It doesn't mention the false start; I'd add one line saying that session was left out, because the case asks for all sessions.
+
+  Want me to generate the readable `session.md` files, add the false-start line to the `ai-sessions` README, and then commit `ai-sessions/`?
+
+> hmm ill do the exports, but i suppose raw sessions are not needed so lets remove them for space, and ill export the sessions
+
+● I'll remove them. Your original logs in `~/.claude` stay untouched, so these copies can be recreated. First I'll make sure the folders hold only files I added, in case you've already saved an export there.
+
+  · Ran: Remove the raw copies if the folders hold only files I added
+
+● The raw copies are gone, and only `README.md` is left in `ai-sessions/`. Your originals are safe: 20 sessions for this project and 2 for `scan-clone`.
+
+  **To export each session**, open a terminal in the project folder and run `claude --resume <id>`. Inside the session, type `/export ai-sessions/session-01.txt`, changing the number each time.
+
+  | File | Session ID |
+  |---|---|
+  | session-01 | `0c99b2d4-0869-48fb-99eb-6ea89cc58007` |
+  | session-02 | `9d8922c1-95e0-433f-97a9-8358b1eb9c52` |
+  | session-03 | `6d2c3c5f-24ad-46b4-ae4f-5bf90422d37a` |
+  | session-04 | `c6289b18-5ac0-4ed2-b836-537e99ffa912` |
+  | session-05 | `34d0617e-8aeb-4aa9-ad67-ffcf783dcc82` |
+  | session-06 | `2f26b954-3d48-44b3-9c4f-c1987eedb1d6` |
+  | session-07 | `b895b49e-a502-44fb-ab0c-066d0ead9617` |
+  | session-08 | `3ac2b22d-ab3b-4e64-aa3a-095d60d65a6d` |
+  | session-09 | `27f14c5c-1ea4-4b4c-95b7-35aeb67676a3` |
+  | session-10 | `a10bd927-d93e-4d18-8bb5-b55bbb61f16d` |
+  | session-11 | `423a6048-11f2-455f-a660-8018fecee828` |
+  | session-12 | `30552a83-1eb0-4f48-a87c-03112e70b7e1` |
+  | session-13 | `4cc85c4b-852e-4a6e-9886-1019eb9753a9` |
+  | session-14 | `b5f288cf-e1fe-4904-8a7a-2177542c8720` |
+  | session-15 | `5c5a3a68-4864-4681-8699-8531ab2d49b2` |
+  | session-16 | `d00c61dc-b062-4695-8845-7cf22d1c694b` |
+  | session-17 | `dae984ae-5252-4a85-86d3-f3ad29bf6ed7` |
+  | session-18 | `749b3a9b-439d-48bf-b639-3c09de01c70c` |
+  | session-19 | `04b71926-33a4-4102-b95e-80d915dfa58a` |
+  | session-20 (this one, do it last) | `efac82eb-1c55-432d-9d54-16fb3a220b2a` |
+
+  For the two security scan sessions, run the command from the `scan-clone` folder and move the files here afterwards:
+
+  | File | Session ID |
+  |---|---|
+  | security-scan-1 | `7b522597-eb20-4ba5-bc61-06e887949254` |
+  | security-scan-2 | `96938da4-75e9-4be2-87a8-3b6bebe061bf` |
+
+  **Don't commit the exports yet**, because they'll still contain your personal details. Tell me when they're in the folder. I'll clean and check them, then update the README, which still describes the raw logs.
+
+> exports are in the folder, clean and check them i didnt add this one yet. and maybe adding this does not make sense because all the info is in this session no? lets do the others and rename them appropriately so its easy to read and well decide later for this
+
+  · Ran: List the exports and scan them for personal details
+
+○ Personal details are few (your Windows username in paths and one unrelated project name; no emails or keys), but some exports look incomplete, such as the step 8 export starting at "commit this" at only 4 KB. I'm checking that against the original logs while I clean and rename.
+
+  · Ran: Back up, clean, rename and verify exports, and compare them to the full logs
+
+● Cleaned and renamed, with one wrapped path left to fix. The README still describes the raw logs, so I'll correct it in the same step.
+
+  · Ran: Fix the last path, update the README and verify
+  · Ran: Fix the path split across two lines and recheck all files
+
+● The 19 exports are cleaned, checked and renamed by step, for example `01-ground-rules-plan-and-skeleton.txt` and `09-approval.txt`. No personal details or API keys are left, including where a path was split across two lines. The folder is now about 1 MB. Nothing is committed yet.
+
+  **Problem: 8 of the 19 exports only have the end of the session.** Long sessions get summarized along the way, and `/export` drops everything before the last summary. These are your main build sessions, so the planning and your decisions are mostly missing:
+
+  | Export | Your messages included |
+  |---|---|
+  | 04 brief to segment | 1 of 15 |
+  | 08 mock review and message texts | 5 of 17 |
+  | 09 approval | 1 of 10 |
+  | 12 sending and dashboard | 1 of 9 |
+  | 14 failures and reliability | 2 of 12 |
+  | 16 real Claude API | 8 of 14 |
+  | 17 editing the audience | 1 of 6 |
+  | 19 full flow test and UI | 7 of 17 |
+
+  The full conversations are still in your original logs. I'd generate complete, readable versions of these 8 from there, cleaned the same way, and replace the partial ones. The README would say which files were made that way. The reviewers want to see how you approached the problem, and that is the part that's missing.
+
+  **This session:** I agree with leaving it out. It's only about cleaning the exports, and it lists the details we removed. The case does ask for all sessions, so the README says it isn't included.
+
+  **Security scan:** its two exports aren't in the folder. Either export them from `scan-clone`, or I can generate them the same way.
+
+  I also rewrote [ai-sessions/README.md](ai-sessions/README.md) to match the exports and mark the 8 partial ones. Your uncleaned originals are backed up outside the repo, in `C:\Users\user\AppData\Local\Temp\claude\s\511263281245\scratchpad\exports-original`.
+
+  Want me to generate full versions of those 8 sessions and the two security scan sessions from your original logs, and replace the partial files?
+
+> yes, generate the full versions and replace the partial ones
+
+● I'll build them from the cleaned copies of your logs still in my scratchpad, in the same style as the `/export` files, starting with a look at that style.
+
+  · Ran: Look at the export style and the record kinds in the logs
+  · Ran: Generate the full sessions, then check them for personal details and readability
+      ⎿ 498- - **Not covered by tests:** "the numbers in the list follow the stream" answers the reload immediately, so it never sees the state in between.
+        499- - **Solution:** keep the last live numbers in the row, before the early return:
+        500- ```ts
+        501- watch(overview, (now) => {
+        502- for (const c of campaigns.value) c.progress = sending.value.get(c.id) ?? c.progress
+
+● Every message is now included. One name match is left to identify, then I'll update the README.
+
+  · Ran: Update the README and identify the last name match
+
+● Written for: the Insider case reviewers.
+
+  The 8 partial exports are now full versions, and I added the two security scan sessions. `ai-sessions/` has 21 readable sessions plus the README, a little over 1 MB in total. Nothing is committed yet.
+
+  - **Complete:** all your messages are in each of the 8 sessions, for example 10 of 10 in the approval session, up from 1.
+  - **Clean:** no personal details or API keys were found in any file. The only trace of your name is your GitHub username in the repo link, which is public in your README anyway.
+  - **What they show:** your messages, Claude's replies, questions with your answers, subagent reports and one line per tool call. File contents and code changes are left out to keep them readable.
+  - **README:** it marks the 10 files made from the logs and explains why they aren't `/export` files. It also says this cleaning session isn't included.
+
+  `STATUS.md` still lists the audit and session exports as next steps. Since you said the audit and tests are OK, I'd remove this line:
+
+  ```diff
+  - - Step 9: Last `/risk-audit`, session exports.
+  ```
+
+  Before committing, skim one of the new files, such as [ai-sessions/09-approval.txt](ai-sessions/09-approval.txt), to check that you're happy with how it reads.
+
+  Want me to remove that line from `STATUS.md`, then commit it together with `ai-sessions/` to master and push to GitHub?
+
+> yes, update STATUS.md, commit and push
+
+  · Ran: Read STATUS.md and check the branch against GitHub
+  · Ran: Update STATUS.md, check staged files, commit and push
+      ⎿ To https://github.com/teomanyanmaz/insider-smart-campaign.git
+        1929b08..444586e master -> master
+        ## master...origin/master
+        444586e replaced the session logs with cleaned exports of all sessions and updated the status
+        26 files changed, 13513 insertions(+), 2514 deletions(-)
+
+● Committed and pushed to master as `444586e`. It holds the 21 cleaned sessions with their README and the `STATUS.md` update, and removes the old raw logs. I checked the staged files for personal details one last time and found none.
+
+  - **`STATUS.md`:** "Next" would have been empty, so I put "None." there. Step 9 isn't in the "Done" list yet. If you consider it finished, I can add `- Step 9: Testing, UI improvements, risk audit and session exports.`
+  - **Old commits:** earlier versions of the session 2 and 3 logs, which contain your email, are still in the Git history. Your email is also the author address on every commit, so I'd leave the history alone; rewriting it the day before the deadline is riskier than it's worth.
+
+> yes, add step 9 to done, commit and push
+
+  · Ran: Add step 9 to the done list, commit and push
+      ⎿ None.
+        STATUS.md
+        444586e..d05a494 master -> master
+        ## master...origin/master
+        d05a494 marked step 9 as done in the status
+
+● Step 9 is now under "Done" in `STATUS.md`, committed and pushed to master as `d05a494`. Your local copy and GitHub match, with nothing left uncommitted.
+
+> do a final check of the repo against docs/BRIEF.md
+
+● I'll check each requirement against the real repo. That includes a fresh clone from GitHub with no `.env`, since that's what the reviewers will run.
+
+  · Ran: Read README, Makefile, compose file and file list
+  · Ran: Read decisions and audit findings
+  · Ran: Clone the pushed repo fresh and check what Docker is running
+
+○ Another test run, a browser test and an `insider-final-check` copy of this project, started about a minute ago, are not mine, so I'm leaving them alone. Since `make test` uses fixed container names and could shut them down, I'll first find out where they came from.
+
+  · Ran: See where the other running copies come from
+  · ListAgents
+  · Ran: Check links, file references, unsafe patterns and secrets in the fresh clone (failed)
+      ⎿ PreToolUse:Bash hook error: [node "${CLAUDE_PROJECT_DIR}/.claude/hooks/protect-env.mjs" || exit 2]: Blocked: it names an .env file. Don't work around this. Use …
+  · Ran: Map critical requirements to tests and routes
+
+○ Another session of yours is running a BRIEF.md coverage check on the same files, so I'll run mine from a separate clone under different names and port, and hold my test suite until theirs finishes to avoid skewing the timing tests.
+
+  · Ran: Check links, file references, unsafe patterns and history in the clone
+  · Ran: Start the fresh clone with no settings file, under its own name and port
+  · Ran: Read the API's request shapes for a live run
+
+○ The clone takes one command and no settings file, about 18 seconds with cached images. I'm next running the full flow against the database to check the hard rules, once I have the table layout and know whether the other session's tests have finished.
+
+  · Ran: Read the database layout and check whether the other tests finished
+  · Ran: Run the whole flow live on my copy and check the hard rules in its database
+
+○ Every test passes, but I'm checking two numbers: the skipped person shows one attempt, and my audience count of 227 doesn't match the app's 223. I'll also look for duplicates on the provider's side.
+
+  · Ran: Explain the skipped attempt and the audience difference
+
+○ The 223 count matches the app's 30×24-hour window, and the attempt looks like it came before consent was withdrawn, so I'll verify that with 60 people and exact times. The other session's tests are finished, so I can run make test and the browser test in parallel now.
+
+  · Ran: Run make test, the browser test and the consent check in parallel on my copy
+      ⎿ exit 0
+        ==== browser
+        1 passed (49.5s)
+        exit 0
+        Shell cwd was reset to d:\user\insider-project\insider-campaign
+
+● `make test` (409 web tests and all Go packages) and the browser test pass. My consent script failed before it tested anything, because it got no draft back. I'll look at why and rerun it.
+
+  · Ran: See why the draft failed, then rerun the consent check
+
+○ Consent checks out: all 60 withdrawn people got no requests afterward, and the one early attempt came before I withdrew. I'm comparing the docs against the brief next, then removing my test copy.
+
+  · Ran: Check what the docs explain and remove my test copy
+  · Ran: Remove my test images and count the eval briefs
+
+● The project meets the brief's core requirements and is ready to submit. I found no bugs, only three small gaps in the docs, and two of those cover things the brief explicitly asks for.
+
+  I tested a fresh clone from GitHub with no `.env`, using the mock AI. I didn't rerun real Claude; the proof for that is your saved eval report.
+
+  | Brief asks for | Result |
+  |---|---|
+  | Starts with one command | ✅ Everything came up healthy, with 5,000 users |
+  | `make test` with only Docker | ✅ All Go packages and 409 web tests pass; the browser test passes too |
+  | Brief to audience | ✅ 223 people for the case example, same as my own SQL |
+  | Streaming and length limits | ✅ Texts arrive in pieces, and both limits hold |
+  | Human approval | ✅ Nothing is queued before it; unsupported parts block it |
+  | No duplicates | ✅ 6 approvals at once queued one set of 7,361 messages |
+  | Consent withdrawn after approval | ✅ 60 of 60 people skipped |
+  | 100 per second per channel | ✅ Highest was 93, with 2 workers |
+  | Errors, 429s and dropped connections | ✅ All occurred; at my last check 9 of 7,361 messages were still waiting to be retried |
+  | Metrics and health checks | ✅ Work |
+  | Secrets and links | ✅ No keys or `.env` in the Git history, no broken links in the docs |
+
+  **Gaps to fix**
+  1. **README, Limitations:** it doesn't say the bonus features were left out. The brief asks you to state this clearly. I'd add: "Scheduled sending, A/B variants, content in each user's language and a CI pipeline are not built. We focused on the core flow."
+  2. **DECISIONS.md:** the brief asks how you handle prompt injection, but only `docs/PLAN.md` explains it. I'd add a short entry: the brief is passed as marked data, Claude has no tools or user data, and code checks everything it returns.
+  3. **`docs/PLAN.md`:** it says "about 25" eval briefs, but there are 31.
+
+  **Also worth knowing:** the mock AI rejected "Send an SMS to all users about our spring collection" because it doesn't know the word "spring". The README already covers this limitation, so I'd leave it.
+
+  Your running app wasn't touched, and I removed my test copy's containers and images.
+
+  Want me to make these three doc changes, then commit and push them to master?
+
+> yes, make the three doc changes, commit and push
+
+  · Ran: Check the injection claims in the code and make the three doc changes
+
+● The code matches these claims: the brief is sent as JSON data that Claude is told never to follow. Committing and pushing now.
+
+  · Ran: Commit the three doc changes and push
+      ⎿ README.md
+        docs/PLAN.md
+        d05a494..903fc69 master -> master
+        ## master...origin/master
+        903fc69 listed the bonus features that are not built, explained prompt injection in the decisions and corrected the number of eval briefs
+
+● The three doc changes are committed and pushed to master as `903fc69`:
+
+  - **`README.md`:** Limitations now starts by saying that scheduled sending, A/B variants, content in each user's language and a CI pipeline are not built.
+  - **`DECISIONS.md`:** there's a new entry on prompt injection under "AI". It includes one reason to check: that we don't try to detect bad briefs, because a filter for suspicious words is easy to get around. I wrote that reason myself, so make sure you agree with it, since reviewers may ask.
+  - **`docs/PLAN.md`:** the number of eval briefs is now 31.
+
+  Only docs changed, so the test results from the final check still apply. The gaps I found are closed, and GitHub matches your local copy.
+
+  Before you submit, open the repo link in a private browser window to make sure the reviewers can access it. The deadline is tomorrow, 31 December.
+
+> okay add this specific session summary to ai sessions too with the redacting of course
+
+● I'll make it in the same readable format as the other long sessions and clean it with the same rules.
+
+  · Ran: Generate and clean this session's readable file, update the index and check it
+
+○ Some shorter replies are missing from the output file, though the README says all replies are included and the other 10 files came from the same script, so I'm tracking down the cause.
+
+  · Ran: Find where the missing replies are in the log
+
+● Those replies aren't stored as normal replies in the log. Some "thinking" entries do contain readable text, so I'll check whether they're there.
+
+  · Ran: Look at the readable text inside the thinking entries
+
+○ The generated files skipped Claude's short progress updates because those are stored separately. I'm adding them back, since they show how results were checked, and will confirm that nothing else in the files changes.
+
+  · Ran: Add the progress updates, recheck all files and confirm nothing was lost
+  · Ran: Correct the note about where session 22 ends
+
+● This session is now in the folder as [22-session-exports-and-final-check.txt](ai-sessions/22-session-exports-and-final-check.txt) (25 KB), and it's listed in the README. It's in the same readable format as the other long sessions. A check of all 22 files found no personal details, API keys or case brief text. Nothing is committed yet.
+
+  **I also fixed a mistake of mine.** The files I generated earlier were missing Claude's short progress updates, although the README said all replies were included. I added about 100 of them, marked ○, to 9 of those files. Nothing else in them changed. They're useful for the reviewers because they show how results were checked along the way.
+
+  **Before you commit:**
+  - **Your email:** this session says that your email is in old commits. It doesn't show the address, but it does tell readers where to look. It's also the author address on your commits, so this reveals nothing new.
+  - **One session is missing:** "BRIEF.md requirements coverage" was still running during my final check, and it isn't in the folder. The case asks for all sessions, so I'd add it the same way once it's finished.
+
+  Want me to add the "BRIEF.md requirements coverage" session too, then commit `ai-sessions/` and push it to master?
+
+> yes, add that session too, commit and push
+
+● First I'll find that session's log and check that it has finished.
+
+  · ListAgents
+  · Ran: Find sessions that aren't in the folder yet and see whether they finished
+
+● It finished at 20:06, so I'll add it as number 23, refresh this session's file, check everything, then commit and push.
+
+  · Ran: Add the coverage session, refresh this one and check all files

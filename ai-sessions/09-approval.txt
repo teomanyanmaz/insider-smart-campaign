@@ -311,6 +311,9 @@
         [2m Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m207 passed[39m[22m[90m (208)[39m
         [2m Start at [22m 13:05:09
         [2m Duration [22m 5.77s[2m (environment 42%, tests 31%, transform 20%, import 6%)[22m
+
+○ My new test failed only because it writes to a read-only field, which a browser would block; I'll confirm nothing gets sent, then run the page against a real database.
+
   · Edit web/src/components/CampaignTexts.test.ts
   · Ran: Rerun web checks and start a separate trial app on port 8096
       ⎿ Container step6-try-db-1 Healthy
@@ -331,6 +334,9 @@
   · playwright__browser_run_code_unsafe
   · Read C:/Users/user/AppData/Local/Temp/claude/s/205668568226/scratchpad/approved.png
   · Ran: Read the browser console log and check for stray files
+
+○ The flow works end to end against the real database, with all four saves refused and the late edit still available to copy. "1 of 1 still open" shows up only because I approved via SQL, which skipped the blockers, so I'm moving the late edits to the top of the Texts card next.
+
   · playwright__browser_close
   · Ran: Remove the trial app, its data and my log file
 
@@ -395,6 +401,9 @@
   · Ran: Read the audience code and who uses it
   · Ran: Read the campaign page state, plan changes and related tests
   · Ran: Read length tests, reasons and fields
+
+○ 6a is committed. I'm checking two facts in a throwaway copy before I trust the 6b plan: which existing tests break under "count again after every change," and whether one query can return everything.
+
   · Ran: Try the single query and always counting again in a throwaway copy
 
 ● Part 6a is committed (`e319e0a`). The plan for 6b holds, with four changes I'd make. I tried the uncertain parts in a throwaway copy; no 6b code is written.
@@ -555,6 +564,9 @@
 ● The 153-characters-plus-name SMS should have been blocked for long names, unless it wasn't saved or no name is over 7 letters. I'll check that directly.
 
   · Ran: Inspect the saved draft in the trial app
+
+○ The longest name in that audience is "Hüseyin", which gives exactly 160, so I'm adding one more character and testing the cases that need changed trial data, then a second tab.
+
   · Ran: Prepare an approved and an old campaign in the trial database
   · Ran: Show how tests mark a campaign approved
   · playwright__browser_run_code_unsafe
@@ -584,6 +596,9 @@
         ok insider-campaign/internal/store 6.887s
         ok insider-campaign/internal/testdb 1.533s
         ok insider-campaign/migrations 1.267s
+
+○ My first fix broke three existing tests by adding a request after each failed save, so I'm switching to removing the old check and offering "Check again" instead.
+
   · Edit web/src/views/CampaignView.vue
   · Edit web/src/views/CampaignView.vue
   · Edit web/src/views/CampaignView.vue
@@ -645,6 +660,9 @@
   · Ran: Read the design part of the plan
   · Ran: Read the API errors, timeouts and text filling
   · Ran: Read status, decisions, migration code and seeding
+
+○ The plan mostly holds, but three points need checking first: the AI-generated audience query could write inside its transaction, names flow into email subjects, and the approved page still counts live data. I'll verify these in code and test the first one in a throwaway database.
+
   · Ran: Read how names are filled in and cleaned
   · Ran: Find tests and page code that depend on approved numbers
   · Ran: Read the case brief on approval and order of work
@@ -759,6 +777,9 @@
         ok insider-campaign/internal/store 9.621s
         ok insider-campaign/internal/httpapi 2.952s
         ok insider-campaign/migrations 1.202s
+
+○ All tests pass, race detector included. Since the first run was clean, I'm breaking six things on purpose in a throwaway copy to confirm the tests catch real mistakes, and the docs updates go in alongside.
+
   · Ran: Update docs, and check the tests catch deliberate mistakes in a copy
       ⎿ caught infos not in the fingerprint: --- FAIL: TestANewWarningStopsTheApprovalOnce
         caught audience query can write: --- FAIL: TestTheAudienceQueryOfAnApprovalOnlyReads
@@ -915,6 +936,9 @@
   · Edit web/src/testing/campaign.ts
   · Edit web/src/views/CampaignView.test.ts
   · Edit web/src/views/CampaignView.test.ts
+
+○ A second exact comparison in 6c, TestApprovedNumbersOfAChannelWithoutMessages, also needs the approval time, which wasn't in the approved table, so I'm leaving it for now and will raise it with you at the end. Next I'm writing the new page tests.
+
   · Write web/src/components/CampaignApproval.test.ts
   · Write web/src/components/CampaignMessages.test.ts
   · Edit internal/httpapi/approval_test.go
@@ -981,6 +1005,9 @@
   · Edit web/src/components/CampaignApproval.test.ts
   · Edit web/src/components/CampaignApproval.test.ts
   · Ran: Run lint, typecheck, web tests and Go tests
+
+○ Lint, typecheck and 266 web tests pass; the only failure is the known Go test. I'm verifying the one-line fix in throwaway containers next, and checking that the new tests fail without the fixes.
+
   · Ran: Verify the test fix and the new tests in throwaway containers, then show the state
       ⎿ 7:> **In development:** right now you can build an audience by hand on the **Audience** page and see how many fake users it reaches. Writing, approving and send…
         8-

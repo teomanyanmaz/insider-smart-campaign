@@ -434,6 +434,9 @@
         --- PASS: TestProbeHeaders (0.01s)
         PASS
         ok insider-campaign/internal/llm 0.163s
+
+○ The SDK sends the key correctly, using Bearer auth rather than X-Api-Key, so my new test was checking the wrong header. I'm fixing the test and removing the probe next.
+
   · Edit internal/llm/claude_test.go
   · Edit internal/llm/claude_test.go
   · Ran: Remove my probe, check formatting and rerun the local tests
@@ -477,6 +480,9 @@
   · Ran: Build and run the web and Go tests in Docker at the same time
   · Edit web/src/components/CampaignTexts.test.ts
   · Edit DECISIONS.md
+
+○ One check I wrote had a flaw: the campaign already held a mock text, so the "unknown AI" label never got stored, and I'm moving that check earlier. I'm also re-reading DECISIONS.md, since it changed on disk after I last looked.
+
   · Edit internal/store/campaign_texts_test.go
   · Edit internal/store/campaign_texts_test.go
   · Ran: Show the decisions change, running containers and the compose setup
@@ -614,6 +620,9 @@
         ?? compose.eval.yml
         ?? evals/
         ?? internal/eval/
+
+○ The pipeline runs end to end now, and one test still fails because my "perfect" answer puts the link in the subject. I'm fixing that and checking whether the mock's failures are its mistakes or mine.
+
   · Edit internal/eval/eval_test.go
   · Ran: Show the formatting issue and the mock report
 
@@ -735,8 +744,14 @@
 
   ◦ Background command "Run the evals on all briefs once" completed (exit code 0)
   · Ran: Show the eval run's output
+
+○ The key was accepted, but every request returns a 400 with no reason given, so I'm checking the client next.
+
   · Ran: Show the Claude client, prompt and eval program
   · Ran: Show client tests, fallback and eval compose file
+
+○ The key works and requests reach me, but our error omits my explanation on purpose, so I'm temporarily adding it to the log and rerunning.
+
   · Read internal/llm/claude.go
   · Edit internal/llm/claude.go
   · Ran: Run the evals again and show Claude's reason for refusing the requests
@@ -745,6 +760,9 @@
         briefs.json
         evals.go
         report-mock.md
+
+○ The Anthropic account is out of credit, not the key, and the app wrongly reports a low balance as a generic error. I'm removing the temporary line and fixing that message.
+
   · Edit internal/llm/claude.go
   · Edit internal/llm/claude.go
   · Edit internal/llm/claude.go
@@ -858,9 +876,15 @@
 
   ◦ Background command "Run the evals with Claude on all briefs once" completed (exit code 0)
   · Ran: Show the run's output and Claude's report
+
+○ Claude passed 28 of 30 checks and runs fast, at about 1.5 s per brief and 2.4 s per text. It found two failures and some weak texts the checks missed, and it's now looking at how long names can get before fixing the prompt.
+
   · Ran: Look up name lengths, limits, the failed briefs and the 5d plan
   · Read internal/llm/prompt.go
   · Ran: Show the long test names
+
+○ Two gaps are in our prompt, not Claude's mistakes: the `everyone` test names run up to 47 characters, more than "stay under 50" leaves room for, and `without-consent` doesn't narrow the audience. I'll fix both and the weak texts too.
+
   · Edit internal/llm/prompt.go
   · Edit internal/llm/prompt.go
   · Edit internal/llm/prompt.go
