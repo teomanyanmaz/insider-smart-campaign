@@ -67,7 +67,7 @@ Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed 
 - Users and carts count only up to `as_of`, so nobody drops out because time passed.
 - Purchases are checked until approval, but a purchase after `as_of` can only remove someone, never add them. So "abandoned cart", "not purchased" and upper limits on orders or spending see new purchases. "Purchased" and lower limits stop at `as_of`.
 - Consent always uses the current value. A recipient needs both consent and an address for the channel.
-- The UI shows "Data as of …", warns after 24 hours, and suggests a new draft. After step 8, "Refresh dates" moves the window and recalculates the audience for review.
+- The UI shows "Data as of …", warns after 24 hours, and suggests a new draft. Not built in this version: "Refresh dates", which would move the window and recalculate the audience for review.
 - Trade-off: someone who buys between approval and sending still gets the message, because the audience is fixed at approval.
 
 **Channels**
@@ -192,7 +192,7 @@ The order is 1, 2, 3, 4, 6, 7, 8, 5, editing the audience, 9. Step 5 was moved o
 - Crash and multi-worker tests, metrics. One test fails if the lease time that must be left before a request is shorter than the early check, the request timeout and the database time together
 - Dashboard failures, retries, paused channels, consent list, and a graph of the send rate over the last 60 seconds
 
-**After step 8:** "Refresh dates" on a draft older than 24 hours.
+**Not built in this version:** "Refresh dates" on a draft older than 24 hours.
 
 **5. Claude and evals**. *See: an eval report.*
 - Key protection: Claude Code can't read `.env`, and `ANTHROPIC_API_KEY` is in `.env.example`
@@ -200,9 +200,9 @@ The order is 1, 2, 3, 4, 6, 7, 8, 5, editing the audience, 9. Step 5 was moved o
 - Eval set and `make eval`
 - A run with the real API, and its report
 
-**After step 5: editing the audience.** *See: a brief without an audience becoming a usable campaign.*
+**After step 5: editing the audience.** *See: the rule of a draft changed on its page.*
 - The rule of a draft can be edited on its page. See "Editing the audience: details"
-- Building the audience by hand: a brief without a usable rule is saved as a draft with no rule, and its page opens the rule editor from `/audience`. No rule never means everyone: the draft shows no counts and can't be approved until a valid rule is saved. Its date windows count from when the brief was submitted, and unsupported items still need "Continue without this"
+- Not built in this version: building the audience by hand. The design was: a brief without a usable rule is saved as a draft with no rule, and its page opens the rule editor from `/audience`. No rule never means everyone: the draft shows no counts and can't be approved until a valid rule is saved. Its date windows count from when the brief was submitted, and unsupported items still need "Continue without this"
 - Changing the rule of a draft comes first, because it is smaller and helps more often
 
 **9. Finish**. *See: a fresh clone running with one command.*
@@ -364,7 +364,7 @@ Built in five parts, each reviewed and committed separately, with its tests.
 **4. Campaign drafts**
 - The `campaigns` table holds the brief, `as_of`, rule, channels and whether they came from the brief, unsupported items, AI source (`mock` or `claude`), status, version and creation time. Step 4 adds the content.
 - `as_of` is read from the database clock before the AI is called. No transaction is open during the call.
-- A draft is saved only when the AI returns a usable rule. After step 5, a valid answer without a rule is saved too, so that the audience can be built by hand. A failed AI call never saves anything.
+- A draft is saved only when the AI returns a usable rule. Not built in this version: saving a valid answer without a rule too, so that the audience can be built by hand. A failed AI call never saves anything.
 - Stored rules are validated again each time they are read. If a rule is no longer valid, for example because a field was removed, the answer is a 500 that tells the marketer to create a new draft from the brief. The details only go to the log.
 - If the browser disconnects during the AI call, the call stops, nothing is saved and the slot is freed. The brief still counts toward the cap, because tokens may have been used.
 - Changing the brief creates a new draft with a new `as_of`. The old one is not changed.
