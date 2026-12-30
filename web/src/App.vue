@@ -8,6 +8,7 @@
       <RouterLink to="/campaigns/new" class="new">New campaign</RouterLink>
       <RouterLink to="/campaigns">Dashboard</RouterLink>
       <RouterLink to="/audience">Audience</RouterLink>
+      <RouterLink to="/consent">Consent</RouterLink>
       <RouterLink to="/status" class="last">System status</RouterLink>
     </nav>
   </header>

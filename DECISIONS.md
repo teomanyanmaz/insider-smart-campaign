@@ -192,3 +192,5 @@ Decided while building step 9.
 
 - **The app is called Edge campaign, but the folder, Go module, Docker project and repository keep their names.** Docker names the database volume after the project, so a new name would leave everyone's data behind. The trade-off is two names, and only people who read the code see the old one.
 - **The menu is on the left, with "System status" at the bottom.** People who only write campaigns rarely need the status. On a phone the menu is above the page, because beside it there is no room.
+- **The dashboard only shows what is being sent, the send rate and the campaigns.** Totals and failures are one click away in "Delivery details", with the number of retries and failures next to it, so nobody misses a problem. Everything on one page was complete, but nobody knew where to look.
+- **Consent has its own page.** It is a list to work with, not something to watch. The dashboard links to it while messages are being sent, because then it matters most. The trade-off is one more click during a campaign.

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import type { Overview } from '../api/dashboard'
 import { channelNames, count } from '../campaign/format'
 import RequestGraph from './RequestGraph.vue'
@@ -18,18 +18,12 @@ const quiet = computed(() => channels.every((channel) =>
   // The rate is a bit newer than the graph.
   props.overview.per_second[channel] === 0 &&
   props.overview.channels[channel].seconds.every(({ requests }) => requests === 0)))
-
-const showTable = ref(false)
-// The newest first, because that is what somebody looks for.
-const table = computed(() => props.overview.channels.sms.seconds.map((sms, i, all) => ({
-  ago: all.length + 1 - i, sms, email: props.overview.channels.email.seconds[i],
-})).reverse())
 </script>
 
 <template>
   <div>
     <div class="channels">
-      <div v-for="channel in channels" :key="channel" :class="['channel', `channel-${channel}`]">
+      <div v-for="channel in channels" :key="channel" :class="`channel-${channel}`">
         <!-- Next to each other, so that a short pause doesn't move the graph. -->
         <div class="numbers">
           <dl :data-test="`rate-${channel}`">
@@ -48,48 +42,18 @@ const table = computed(() => props.overview.channels.sms.seconds.map((sms, i, al
       </div>
     </div>
     <p v-if="quiet" class="note" data-test="quiet">There were no requests in the last minute.</p>
-    <p v-else class="legend note">
-      Requests per second:
-      <span><i class="key sms" /><i class="key email" /> Accepted</span>
-      <span><i class="key failed" /> Failed</span>
-    </p>
-    <!-- Also when it is quiet, so that an open table doesn't close by itself. -->
-    <details @toggle="showTable = ($event.target as HTMLDetailsElement).open">
-      <summary>Show the graphs as a table</summary>
-      <div v-if="showTable" class="scroll" tabindex="0" role="region" aria-label="Requests per second as a table">
-        <table>
-          <thead>
-            <tr><th scope="col">Seconds ago</th><th scope="col">SMS</th><th scope="col">SMS failed</th><th scope="col">Email</th><th scope="col">Email failed</th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in table" :key="row.ago">
-              <th scope="row">{{ row.ago }}</th>
-              <td>{{ row.sms.requests }}</td><td>{{ row.sms.failed }}</td>
-              <td>{{ row.email?.requests }}</td><td>{{ row.email?.failed }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </details>
+    <p v-else class="note"><i class="key" />Failed requests, which count toward the limit (dashed line) too</p>
   </div>
 </template>
 
 <style scoped>
-.channels { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1.25rem 2rem; margin: 0.75rem 0; }
-.channel { min-width: 0; }
-dl { margin: 0; }
+.channels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem 2.25rem; }
+.channels > * { min-width: 0; }
+.numbers { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 0.75rem; min-height: 2rem; }
+dl { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.75rem; margin: 0; }
 dt { font-weight: 600; }
 dd { margin: 0; }
-.rate { font-size: 2rem; font-weight: 650; line-height: 1.2; }
-.numbers { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
-dl { flex: none; }
-.legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin: 0 0 0.5rem; }
-.key { display: inline-block; width: 0.625rem; height: 0.625rem; }
-.key.sms { background: var(--sms); }
-.key.email { background: var(--email); }
-.key.failed { background: var(--failed); }
-summary { cursor: pointer; font-size: 0.875rem; }
-.scroll { max-height: 16rem; overflow: auto; }
-table { width: 100%; margin-top: 0.5rem; border-collapse: collapse; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
-th, td { padding: 0.25rem 0.5rem; text-align: right; border-top: 1px solid var(--line); }
+.rate { font-size: 1.375rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+p.note { margin: 0.5rem 0 0; }
+.key { display: inline-block; width: 0.625rem; height: 0.625rem; margin-right: 0.375rem; background: var(--failed); }
 </style>

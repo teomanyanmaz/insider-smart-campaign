@@ -2,6 +2,7 @@ import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, expect, test } from 'vitest'
 import type { Overview } from '../api/dashboard'
 import { activity, overview, words } from '../testing/campaign'
+import RequestTable from './RequestTable.vue'
 import SendRate from './SendRate.vue'
 
 enableAutoUnmount(afterEach)
@@ -60,7 +61,9 @@ test('says that nothing happened instead of showing two empty graphs', () => {
 })
 
 test('the same numbers are in a table, the newest first', async () => {
-  const page = show(activity({ seconds: [{ requests: 90, failed: 4 }, { requests: 7, failed: 0 }] }))
+  const sms = activity({ seconds: [{ requests: 90, failed: 4 }, { requests: 7, failed: 0 }] })
+  const channels = (changes = {}) => (overview({ channels: { sms, email: activity(), ...changes } }) as Overview).channels
+  const page = mount(RequestTable, { props: { channels: channels() } })
   expect(page.find('table').exists()).toBe(false)
   const details = page.get('details')
   ;(details.element as HTMLDetailsElement).open = true
@@ -69,8 +72,8 @@ test('the same numbers are in a table, the newest first', async () => {
   expect(rows).toHaveLength(60)
   expect(rows.slice(0, 2)).toEqual(['2 7 0 0 0', '3 90 4 0 0'])
 
-  await page.setProps({ overview: overview() as Overview })
-  expect(page.find('svg').exists()).toBe(false)
+  await page.setProps({ channels: channels({ sms: activity() }) })
+  expect(words(page.get('tbody tr'))).toBe('2 0 0 0 0')
   expect((page.get('details').element as HTMLDetailsElement).open).toBe(true) // It doesn't close by itself.
 })
 

@@ -63,6 +63,7 @@ label { font-size: 0.875rem; }
   border-radius: 0.5rem;
   cursor: pointer;
 }
+a.button { display: inline-flex; align-items: center; justify-content: center; }
 .button:hover { background: var(--sand); border-color: var(--text); }
 /* The one thing to do next on a page. */
 .button.main { font-weight: 600; color: var(--card); background: var(--accent); border-color: var(--accent); }

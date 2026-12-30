@@ -36,6 +36,7 @@ test('from a brief to sent messages, with a consent withdrawn in between', async
   // The last person in the queue still has time to say no.
   await page.getByRole('link', { name: 'Dashboard' }).click()
   await expect(page.getByTestId('sending')).toContainText('Send an SMS and email to all users')
+  await page.getByRole('link', { name: 'Withdraw a consent' }).click()
   const waiting = page.getByTestId('person').filter({ hasText: 'Message in the queue' }).first()
   const withdraw = waiting.getByRole('button', { name: /^Withdraw/ }).first()
   // "Withdraw SMS for Ebru Koç". The list can change, so the person is found by name afterwards.

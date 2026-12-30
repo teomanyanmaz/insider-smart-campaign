@@ -45,9 +45,9 @@ test('shows the rate per channel and all campaigns', async () => {
   expect(rate(page, 'sms')).toBe('SMS 88 per second Limit 100')
   expect(rate(page, 'email')).toBe('Email 0 per second Limit 100')
   expect(rows(page)).toEqual([
-    expect.stringMatching(/^Brief 9 Sending SMS and Email · Approved 29 Dec 2026,? 13:00 1,203 of 3,400 sent$/),
-    expect.stringMatching(/^Brief 8 Draft Email · Created 29 Dec 2026,? 00:30$/),
-    expect.stringMatching(/^Brief 7 Finished SMS · Approved 29 Dec 2026,? 13:00 9 of 10 sent$/),
+    expect.stringMatching(/^Brief 9 Sending SMS and email Approved 29 Dec 2026,? 13:00 1,203 of 3,400 sent$/),
+    expect.stringMatching(/^Brief 8 Draft Email Created 29 Dec 2026,? 00:30$/),
+    expect.stringMatching(/^Brief 7 Finished SMS Approved 29 Dec 2026,? 13:00 9 of 10 sent$/),
   ])
 })
 
@@ -73,11 +73,23 @@ test('shows first what is being sent, with the progress of each channel', async 
   expect(document.activeElement?.textContent).toBe('Being sent now') // The link that had the focus is gone.
 })
 
-test('has a button for a new campaign above the list', async () => {
+test('leads to the consents only while something is being sent', async () => {
+  server(list([approved(9, progress({ queued: 6 }))]))
+  const page = await visit('/campaigns')
+  await liveStreams[0]!.update(overview({ sending: [{ campaign_id: 9, progress: progress({ queued: 6 }) }] }))
+  const link = page.get<HTMLElement>('main a[href="/consent"]')
+  expect(link.text()).toBe('Withdraw a consent')
+  link.element.focus()
+  await liveStreams[0]!.update(overview())
+  expect(page.find('main a[href="/consent"]').exists()).toBe(false)
+  expect(document.activeElement?.textContent).toBe('Being sent now')
+})
+
+test('the menu has the button for a new campaign, and a cut off brief can be read in full', async () => {
   server(list([draft(1)]))
   const page = await visit('/campaigns')
-  const links = page.findAll('main a').filter((a) => a.attributes('href') === '/campaigns/new')
-  expect(links.map((a) => a.text())).toEqual(['New campaign'])
+  expect(page.get('nav a[href="/campaigns/new"]').text()).toBe('New campaign')
+  expect(page.get('[data-test=campaign] a').attributes('title')).toBe('Brief 1')
 })
 
 test('a click opens the campaign', async () => {

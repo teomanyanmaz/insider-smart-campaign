@@ -143,7 +143,7 @@ Tests use a mock LLM that returns malicious output on purpose, so they check our
 
 **Dashboard and monitoring**
 - SSE sends status counts, send rate and recent failures every second. It reconnects by itself.
-- A small user list allows withdrawing consent and giving it back, to demonstrate the mid-campaign case. See "Step 8 details".
+- A small user list on its own page, `/consent`, allows withdrawing consent and giving it back, to demonstrate the mid-campaign case. See "Step 8 details".
 - `/healthz`, `/readyz` and `/metrics`.
 
 ## Build order
@@ -566,6 +566,7 @@ Approved on 2026-12-29. Built in four parts, each reviewed and committed separat
 - The consent list shows people whose message is still waiting, the last ones in the queue first, because the example brief is sent in about 3 seconds. When nothing is queued, it shows all users. Addresses are masked.
 - All of it is in the existing live stream, except the consent list, which loads on its own.
 - The consent list loads again when sending starts, but not while somebody uses it.
+- Changed in step 9: the consent list is at `/consent`, and the dashboard links to it while something is being sent. Totals, recent failures and the graph as a table are in "Delivery details", which is closed at first. The campaign list shows 10 and scrolls.
 
 | Request | Result |
 |---|---|

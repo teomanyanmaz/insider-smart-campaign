@@ -22,5 +22,9 @@ const all = computed(() => total(props.counts))
 <style scoped>
 .line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 0.75rem; font-variant-numeric: tabular-nums; }
 label { font-size: inherit; font-weight: 600; }
-progress { display: block; width: 100%; height: 0.75rem; margin: 0.25rem 0 0.5rem; accent-color: var(--channel); }
+progress { display: block; width: 100%; height: 0.625rem; margin: 0.25rem 0 0.5rem; overflow: hidden; appearance: none; background: var(--sand); border: 0; border-radius: 1rem; }
+/* The browsers don't share one name for the two parts of the bar. */
+progress::-webkit-progress-bar { background: var(--sand); }
+progress::-webkit-progress-value { background: var(--channel); }
+progress::-moz-progress-bar { background: var(--channel); }
 </style>

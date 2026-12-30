@@ -19,6 +19,7 @@ test.each([
   ['/campaigns/7', 'Campaign draft 7'],
   ['/campaigns/8', 'Approved campaign 8'],
   ['/audience', 'Audience'],
+  ['/consent', 'Consent'],
   ['/status', 'System status'],
   ['/nothing-here', 'Page not found'],
 ])('the browser tab of %s is named after the page', async (path, name) => {

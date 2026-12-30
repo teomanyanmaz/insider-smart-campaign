@@ -112,53 +112,57 @@ onUnmounted(() => page.abort())
 </script>
 
 <template>
-  <section ref="section" class="card" aria-labelledby="consent-title" :aria-busy="busy">
+  <section ref="section" aria-labelledby="consent-title" :aria-busy="busy">
     <div class="line">
-      <h2 id="consent-title" ref="title" tabindex="-1">Consent</h2>
+      <h1 id="consent-title" ref="title" tabindex="-1">Consent</h1>
       <button v-if="loaded" type="button" class="button" :aria-disabled="busy" @click="refresh">Refresh</button>
     </div>
-    <p class="note">Consent is checked again right before each message is sent.</p>
-    <p v-if="!loaded && !problem" role="status">Loading the people…</p>
-    <template v-if="loaded">
-      <p role="status" data-test="consent-status">{{ people.length === 0 ? 'There are no users.' : description }}</p>
-      <ul v-if="people.length > 0">
-        <li v-for="person in people" :key="person.id" ref="items" tabindex="-1" data-test="person">
-          <span class="name">{{ person.name }}</span>
-          <div v-for="channel in (['sms', 'email'] as const)" :key="channel" class="line" :data-test="channel">
-            <template v-if="person[channel].address">
-              <span>
-                {{ channelNames[channel] }} to {{ person[channel].address }}
-                <span v-if="person[channel].waiting && sending !== false" class="badge active">Message in the queue</span>
-              </span>
-              <span class="line">
-                <span :class="['badge', person[channel].allowed ? 'ok' : 'unknown']">{{ person[channel].allowed ? 'Allowed' : 'Not allowed' }}</span>
-                <button type="button" class="button" :aria-disabled="busy" @click="change(person, channel)">
-                  {{ person[channel].allowed ? 'Withdraw' : 'Allow' }}
-                  <span class="visually-hidden">{{ channelNames[channel] }} for {{ person.name }}</span>
-                </button>
-              </span>
-            </template>
-            <span v-else class="note">{{ channel === 'sms' ? 'No phone number' : 'No email address' }}</span>
-          </div>
-        </li>
-      </ul>
-    </template>
-    <p v-if="saveProblem" role="alert" class="problem">{{ saveProblem }}</p>
-    <div v-if="problem" role="alert">
-      <p class="problem">{{ problem }}</p>
-      <button ref="tryAgain" type="button" class="button" @click="retry">Try again</button>
+    <p class="note intro">Consent is checked again right before each message is sent.</p>
+    <div class="card">
+      <p v-if="!loaded && !problem" role="status">Loading the people…</p>
+      <template v-if="loaded">
+        <p role="status" data-test="consent-status">{{ people.length === 0 ? 'There are no users.' : description }}</p>
+        <ul v-if="people.length > 0">
+          <li v-for="person in people" :key="person.id" ref="items" tabindex="-1" data-test="person">
+            <span class="name">{{ person.name }}</span>
+            <div v-for="channel in (['sms', 'email'] as const)" :key="channel" class="line" :data-test="channel">
+              <template v-if="person[channel].address">
+                <span>
+                  {{ channelNames[channel] }} to {{ person[channel].address }}
+                  <span v-if="person[channel].waiting && sending !== false" class="badge active">Message in the queue</span>
+                </span>
+                <span class="line">
+                  <span :class="['badge', person[channel].allowed ? 'ok' : 'unknown']">{{ person[channel].allowed ? 'Allowed' : 'Not allowed' }}</span>
+                  <button type="button" class="button" :aria-disabled="busy" @click="change(person, channel)">
+                    {{ person[channel].allowed ? 'Withdraw' : 'Allow' }}
+                    <span class="visually-hidden">{{ channelNames[channel] }} for {{ person.name }}</span>
+                  </button>
+                </span>
+              </template>
+              <span v-else class="note">{{ channel === 'sms' ? 'No phone number' : 'No email address' }}</span>
+            </div>
+          </li>
+        </ul>
+      </template>
+      <p v-if="saveProblem" role="alert" class="problem">{{ saveProblem }}</p>
+      <div v-if="problem" role="alert">
+        <p class="problem">{{ problem }}</p>
+        <button ref="tryAgain" type="button" class="button" @click="retry">Try again</button>
+      </div>
+      <button v-else-if="waiting" type="button" class="button" :aria-disabled="busy" @click="showAll">Show all users</button>
+      <button
+        v-else-if="next !== null" ref="showMore" type="button" class="button" :aria-disabled="busy" @click="more"
+      >
+        Show more people
+      </button>
     </div>
-    <button v-else-if="waiting" type="button" class="button" :aria-disabled="busy" @click="showAll">Show all users</button>
-    <button
-      v-else-if="next !== null" ref="showMore" type="button" class="button" :aria-disabled="busy" @click="more"
-    >
-      Show more people
-    </button>
   </section>
 </template>
 
 <style scoped>
-p { margin: 0 0 0.5rem; }
+h1 { margin: 0; }
+p { margin: 0 0 0.75rem; }
+.intro { margin: 0.25rem 0 1rem; }
 ul {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));

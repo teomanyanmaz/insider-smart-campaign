@@ -14,7 +14,7 @@ const props = defineProps<{
 const WIDTH = 4 // Of one second, with the gap to the next one.
 const HEIGHT = 100
 
-// Always up to the limit, so that both channels can be compared. The rest is room for its label.
+// Always up to the limit, so that both channels can be compared. The rest keeps the line away from the edge.
 const top = computed(() => Math.max(props.limit * 1.25, ...props.seconds.map(({ requests }) => requests)))
 const y = (requests: number) => HEIGHT - (requests / top.value) * HEIGHT
 
@@ -44,36 +44,33 @@ const readout = computed(() => {
 
 <template>
   <figure>
-    <div class="plot">
-      <svg
-        :viewBox="`0 0 ${seconds.length * WIDTH} ${HEIGHT}`" preserveAspectRatio="none" role="img"
-        :aria-label="`${name} requests per second. Last minute: ${lastMinute}`" @pointerleave="pointed = null"
-      >
-        <g v-for="(bar, i) in bars" :key="i" :class="{ pointed: pointed === i }" @pointerenter="pointed = i">
-          <!-- The whole height reacts, because most bars are thin or short. -->
-          <rect class="target" :x="bar.x" y="0" :width="WIDTH" :height="HEIGHT" />
-          <rect class="accepted" :x="bar.x" :width="WIDTH - 1" v-bind="bar.accepted" />
-          <rect class="failed" :x="bar.x" :width="WIDTH - 1" v-bind="bar.failed" />
-        </g>
-        <line class="limit" x1="0" :x2="seconds.length * WIDTH" :y1="y(limit)" :y2="y(limit)" />
-      </svg>
-      <span class="limit-name" aria-hidden="true">Limit {{ count(limit) }}</span>
-    </div>
-    <div class="axis" aria-hidden="true"><span>1 minute ago</span><span>Now</span></div>
+    <svg
+      :viewBox="`0 0 ${seconds.length * WIDTH} ${HEIGHT}`" preserveAspectRatio="none" role="img"
+      :aria-label="`${name} requests per second. Last minute: ${lastMinute}`" @pointerleave="pointed = null"
+    >
+      <g v-for="(bar, i) in bars" :key="i" :class="{ pointed: pointed === i }" @pointerenter="pointed = i">
+        <!-- The whole height reacts, because most bars are thin or short. -->
+        <rect class="target" :x="bar.x" y="0" :width="WIDTH" :height="HEIGHT" />
+        <rect class="accepted" :x="bar.x" :width="WIDTH - 1" v-bind="bar.accepted" />
+        <rect class="failed" :x="bar.x" :width="WIDTH - 1" v-bind="bar.failed" />
+      </g>
+      <line class="limit" x1="0" :x2="seconds.length * WIDTH" :y1="y(limit)" :y2="y(limit)" />
+    </svg>
+    <span class="axis" aria-hidden="true">1 minute ago</span>
     <figcaption data-test="readout">{{ readout }}</figcaption>
+    <span class="axis" aria-hidden="true">Now</span>
   </figure>
 </template>
 
 <style scoped>
-figure { margin: 0.75rem 0 0; font-size: 0.875rem; }
-.plot { position: relative; }
-svg { display: block; width: 100%; height: 6.25rem; border-bottom: 1px solid var(--control); }
+/* The numbers are between the two ends of the axis. */
+figure { display: grid; grid-template-columns: auto 1fr auto; gap: 0.25rem 0.75rem; align-items: baseline; margin: 0.25rem 0 0; font-size: 0.875rem; }
+svg { display: block; grid-column: 1 / -1; width: 100%; height: 4rem; border-bottom: 1px solid var(--control); }
 .target { fill: transparent; }
 .pointed .target { fill: var(--line); }
 .accepted { fill: var(--channel); }
 .failed { fill: var(--failed); }
 .limit { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; pointer-events: none; }
-.limit-name { position: absolute; top: 0; right: 0; font-size: 0.75rem; line-height: 1.25rem; color: var(--muted); pointer-events: none; }
-.axis { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); }
-figcaption { font-variant-numeric: tabular-nums; }
+.axis { font-size: 0.75rem; color: var(--muted); }
+figcaption { text-align: center; font-variant-numeric: tabular-nums; }
 </style>
