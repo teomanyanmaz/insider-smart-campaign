@@ -533,6 +533,7 @@ Approved on 2026-12-29. Built in four parts, each reviewed and committed separat
 - The message list loads again when sending ends, and has a "Refresh" button.
 - `EventSource` gives up after an error status, so the page has its own retry. Old numbers are marked as outdated.
 - Hidden tabs and finished campaigns close their stream, because browsers allow about 6 connections per site.
+- Changed in step 9: on a wide screen SMS and email are cards next to each other, and the approval is a bar at the bottom that is always in view. After approval the messages are next to the texts and scroll in their own card. In the rule editor the counts are next to the conditions, and the list of cities opens below its search.
 
 **Final check:** an automated test from brief to sent, then the example brief in the browser.
 

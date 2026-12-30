@@ -140,28 +140,37 @@ onUnmounted(() => {
   <p v-else-if="!options" role="status">Loading fields…</p>
   <template v-else>
     <p>Choose who should get the campaign. Users must match every condition.</p>
-    <div class="conditions">
-      <ConditionRow
-        v-for="(draft, index) in drafts" :key="draft.id" v-model="drafts[index]!"
-        :fields="options.fields" :cities="options.cities" :periods="options.periods" :position="index + 1"
-        :alone="drafts.length === 1" :problem="problemAt(index)" @remove="remove(draft.id)"
-      />
+    <div class="editor">
+      <div class="conditions">
+        <ConditionRow
+          v-for="(draft, index) in drafts" :key="draft.id" v-model="drafts[index]!"
+          :fields="options.fields" :cities="options.cities" :periods="options.periods" :position="index + 1"
+          :alone="drafts.length === 1" :problem="problemAt(index)" @remove="remove(draft.id)"
+        />
+        <div class="add">
+          <button
+            ref="addButton" type="button" class="button" :disabled="cannotAdd !== undefined"
+            aria-describedby="cannot-add" @click="add"
+          >
+            Add condition
+          </button>
+          <span id="cannot-add">{{ cannotAdd }}</span>
+        </div>
+      </div>
+      <AudienceCounts class="result" :waiting="waiting" :result="result" :updating="updating" @retry="retry" />
     </div>
-    <div class="add">
-      <button
-        ref="addButton" type="button" class="button" :disabled="cannotAdd !== undefined"
-        aria-describedby="cannot-add" @click="add"
-      >
-        Add condition
-      </button>
-      <span id="cannot-add">{{ cannotAdd }}</span>
-    </div>
-    <AudienceCounts :waiting="waiting" :result="result" :updating="updating" @retry="retry" />
   </template>
 </template>
 
 <style scoped>
-.conditions { display: grid; gap: 0.75rem; }
-.add { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin: 0.75rem 0 1.5rem; }
+p { margin: 0 0 1rem; }
+.editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.125rem; align-items: start; }
+.conditions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+.add { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+/* The counts stay next to the condition that changes them. */
+@media (min-width: 70rem) {
+  .editor { grid-template-columns: minmax(0, 1fr) 24rem; }
+  .result { position: sticky; top: 1.75rem; }
+}
 .add span { color: var(--muted); }
 </style>

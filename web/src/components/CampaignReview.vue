@@ -78,6 +78,7 @@ li { overflow-wrap: anywhere; }
   section {
     position: sticky;
     bottom: 1rem;
+    z-index: 2; /* Above the open list of cities. */
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     padding-block: 0.875rem;

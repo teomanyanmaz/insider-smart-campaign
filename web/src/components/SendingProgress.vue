@@ -41,19 +41,21 @@ const channels = computed(() => {
   <section class="card" aria-labelledby="sending-title">
     <h2 id="sending-title">Sending</h2>
     <p role="status" data-test="sending-status">{{ status }}</p>
-    <div v-for="item in channels" :key="item.channel" :class="['channel', { old: lost }]" data-test="sending-channel">
-      <ChannelProgress :channel="item.channel" :counts="item.counts" />
-      <dl v-if="item.others.length > 0">
-        <div v-for="other in item.others" :key="other.name"><dt>{{ other.name }}</dt><dd>{{ other.count }}</dd></div>
-      </dl>
-      <p v-if="item.time" class="note">{{ item.time }}</p>
+    <div class="channels">
+      <div v-for="item in channels" :key="item.channel" :class="{ old: lost }" data-test="sending-channel">
+        <ChannelProgress :channel="item.channel" :counts="item.counts" />
+        <dl v-if="item.others.length > 0">
+          <div v-for="other in item.others" :key="other.name"><dt>{{ other.name }}</dt><dd>{{ other.count }}</dd></div>
+        </dl>
+        <p v-if="item.time" class="note">{{ item.time }}</p>
+      </div>
     </div>
   </section>
 </template>
 
 <style scoped>
 p { margin: 0; }
-.channel { margin-top: 1rem; }
+.channels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0.75rem 2.25rem; margin-top: 0.5rem; }
 .old { opacity: 0.45; }
 dl { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin: 0; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 dl > div { display: flex; gap: 0.375rem; }

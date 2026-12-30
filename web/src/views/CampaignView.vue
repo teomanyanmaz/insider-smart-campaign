@@ -267,10 +267,12 @@ onUnmounted(() => {
     </div>
   </div>
   <p v-else-if="!campaign" role="status">Loading the campaign…</p>
-  <!-- Not a grid, because the review could then only stick inside its own row. -->
-  <div v-else class="sections">
+  <!-- A draft isn't a grid, because the review could then only stick inside its own row. -->
+  <div v-else :class="approved ? 'approved' : 'draft'">
     <!-- First, because everything else is no longer changing. -->
-    <SendingProgress v-if="approved" :key="campaign.id" :campaign-id="campaign.id" @finished="sendingFinished = true" />
+    <SendingProgress
+      v-if="approved" :key="campaign.id" class="wide" :campaign-id="campaign.id" @finished="sendingFinished = true"
+    />
 
     <div :class="['content', { editing: editorOpen }]">
       <div class="column">
@@ -403,13 +405,16 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.sections > * + * { margin-top: 1.125rem; }
-.content, .column { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.125rem; }
+.draft > * + * { margin-top: 1.125rem; }
+.approved, .content, .column { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.125rem; }
 .column { grid-template-rows: 1fr; } /* The brief is as high as the audience next to it. */
 .card.open { background: var(--warn-tint); border-color: var(--warn-line); }
 @media (min-width: 60rem) {
-  .content { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .approved, .content { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wide, .editing > * { grid-column: 1 / -1; }
+  /* The messages take the place next to the texts. */
+  .approved .content { display: contents; }
+  .approved .content .wide { grid-column: auto; }
 }
 p { margin: 0 0 0.5rem; }
 p.card { margin: 0; }

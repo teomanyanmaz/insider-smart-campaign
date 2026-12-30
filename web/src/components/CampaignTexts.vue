@@ -235,6 +235,7 @@ const emailName = computed(() => names.value.email || fallback.value)
 const withoutName = ref(false)
 // Stays while the names load again after a save, because it may have the focus.
 const canSwitch = computed(() => {
+  if (approved.value) return false // The messages below show what each person gets.
   if (props.lengths) return !!(names.value.sms || names.value.email)
   const { sms, email } = props.campaign.texts
   return [sms, email.subject, email.body].some((text) => text.includes(VARIABLE))
@@ -340,7 +341,7 @@ onUnmounted(() => {
             <p v-if="smsParts > 1" class="note" data-test="sms-parts">
               Costs up to {{ smsParts }} SMS per person. Letters such as “ş” and “ğ” raise this number.
             </p>
-            <div v-if="texts.sms && !writing" class="preview" data-test="sms-preview">
+            <div v-if="texts.sms && !writing && !approved" class="preview" data-test="sms-preview">
               <h4>{{ previewTitle(previewNames.sms) }}</h4>
               <p class="bubble">{{ preview.sms }}</p>
             </div>
@@ -372,7 +373,7 @@ onUnmounted(() => {
               :model-value="texts.email.body" :readonly="locked" :problems="problemsOf('body')"
               @update:model-value="edit('body', $event)"
             />
-            <div v-if="hasText(texts, 'email') && !writing" class="preview" data-test="email-preview">
+            <div v-if="hasText(texts, 'email') && !writing && !approved" class="preview" data-test="email-preview">
               <h4>{{ previewTitle(previewNames.email) }}</h4>
               <div class="mail">
                 <p class="subject">{{ preview.subject }}</p>

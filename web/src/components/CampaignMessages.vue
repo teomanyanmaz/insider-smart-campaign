@@ -82,33 +82,42 @@ onUnmounted(() => page.abort())
       <button v-if="messages.length > 0" type="button" class="button" :aria-disabled="loading" @click="load(true)">Refresh</button>
     </div>
     <p role="status" data-test="messages-status">{{ status }}</p>
-    <ul v-if="messages.length > 0">
-      <li v-for="message in messages" :key="message.id" ref="items" tabindex="-1" data-test="message">
-        <div class="line">
-          <span class="to">{{ channelNames[message.channel] }} to {{ message.address }}</span>
-          <span :class="['badge', messageStatuses[message.status].look]">{{ messageStatuses[message.status].name }}</span>
-        </div>
-        <p v-if="message.channel === 'sms'" class="text">{{ message.body }}</p>
-        <details v-else>
-          <summary>{{ message.subject }}</summary>
-          <p class="text">{{ message.body }}</p>
-        </details>
-      </li>
-    </ul>
-    <div v-if="problem" role="alert">
-      <p class="problem">{{ problem }}</p>
-      <button ref="tryAgain" type="button" class="button" @click="retry">Try again</button>
+    <!-- Focusable, because a list of SMS has nothing else to scroll it from the keyboard. -->
+    <div class="scroll" tabindex="0" role="region" aria-labelledby="messages-title">
+      <ul v-if="messages.length > 0">
+        <li v-for="message in messages" :key="message.id" ref="items" tabindex="-1" data-test="message">
+          <div class="line">
+            <span class="to">{{ channelNames[message.channel] }} to {{ message.address }}</span>
+            <span :class="['badge', messageStatuses[message.status].look]">{{ messageStatuses[message.status].name }}</span>
+          </div>
+          <p v-if="message.channel === 'sms'" class="text">{{ message.body }}</p>
+          <details v-else>
+            <summary>{{ message.subject }}</summary>
+            <p class="text">{{ message.body }}</p>
+          </details>
+        </li>
+      </ul>
+      <div v-if="problem" role="alert">
+        <p class="problem">{{ problem }}</p>
+        <button ref="tryAgain" type="button" class="button" @click="retry">Try again</button>
+      </div>
+      <button
+        v-else-if="next !== null" ref="showMore" type="button" class="button" :aria-disabled="loading" @click="load()"
+      >
+        Show more
+      </button>
     </div>
-    <button
-      v-else-if="next !== null" ref="showMore" type="button" class="button" :aria-disabled="loading" @click="load()"
-    >
-      Show more
-    </button>
   </section>
 </template>
 
 <style scoped>
 p { margin: 0 0 0.5rem; }
+/* The list scrolls inside its card, so that the page stays short. On a phone it is part of the page. */
+@media (min-width: 60rem) {
+  section { align-self: start; }
+  .scroll { max-height: 42rem; margin-inline: -1.25rem; padding-inline: 1.25rem; overflow-y: auto; }
+  .scroll:focus-visible { outline-offset: -3px; }
+}
 ul { margin: 0 0 0.75rem; padding: 0; list-style: none; }
 li { padding: 0.75rem 0; border-top: 1px solid var(--line); }
 .line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 0.75rem; }
