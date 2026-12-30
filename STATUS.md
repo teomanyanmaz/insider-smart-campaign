@@ -18,6 +18,7 @@ The whole flow works, and the UI was redesigned as Edge campaign. All tests pass
 - Step 7: Sending and basic dashboard.
 - Step 8: Reliability.
 - Editing the audience: changing the rule of a draft.
+- Step 9: Testing, UI improvements, risk audit and session exports.
 
 ## Next
 None.
