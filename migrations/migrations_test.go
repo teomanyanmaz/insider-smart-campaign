@@ -85,4 +85,14 @@ func TestOldDraftsGetEmptyTexts(t *testing.T) {
 	if named != "" || written != "mock" {
 		t.Errorf("texts from %q without a text and %q with one", named, written)
 	}
+
+	// Until now nobody could change a rule.
+	migrate("00011_rule_edited.sql")
+	var edited int
+	if err := tx.QueryRow(t.Context(), "SELECT count(*) FROM campaigns WHERE rule_edited").Scan(&edited); err != nil {
+		t.Fatal(err)
+	}
+	if edited != 0 {
+		t.Errorf("%d old rules count as edited", edited)
+	}
 }

@@ -12,6 +12,7 @@ import (
 
 	"insider-campaign/internal/campaign"
 	"insider-campaign/internal/content"
+	"insider-campaign/internal/segment"
 	"insider-campaign/internal/testdb"
 )
 
@@ -30,6 +31,13 @@ var everySave = map[string]func(ctx context.Context, db *Store, id int64) (campa
 	},
 	"continue without": func(ctx context.Context, db *Store, id int64) (campaign.Draft, error) {
 		return db.SetIgnored(ctx, id, 0, true)
+	},
+	"rule": func(ctx context.Context, db *Store, id int64) (campaign.Draft, error) {
+		rule, err := segment.Parse([]byte(inVan))
+		if err != nil {
+			return campaign.Draft{}, err
+		}
+		return db.SetRule(ctx, id, 2, rule)
 	},
 	"AI texts": func(ctx context.Context, db *Store, id int64) (campaign.Draft, error) {
 		return db.FillTexts(ctx, id, content.Texts{SMS: "ai", Fallback: "ai"}, campaign.Author{Source: campaign.SourceMock})
@@ -74,6 +82,16 @@ func TestAnApprovedCampaignIsFinal(t *testing.T) {
 		},
 		"the same channels": func() (campaign.Draft, error) {
 			return db.SetChannels(t.Context(), saved.ID, 3, approved.Channels)
+		},
+		"a rule with the newest version": func() (campaign.Draft, error) {
+			return db.SetRule(t.Context(), saved.ID, 3, parse(t, inVan))
+		},
+		"the same rule": func() (campaign.Draft, error) {
+			return db.SetRule(t.Context(), saved.ID, 3, approved.Rule)
+		},
+		"a preview": func() (campaign.Draft, error) {
+			_, err := db.PreviewRule(t.Context(), saved.ID, parse(t, inVan))
+			return campaign.Draft{}, err
 		},
 		"the same choice": func() (campaign.Draft, error) {
 			return db.SetIgnored(t.Context(), saved.ID, 0, false)

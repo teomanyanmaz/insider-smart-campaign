@@ -65,27 +65,53 @@ func handleSegmentFields(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, segmentFields{segment.Fields, segment.Cities, segment.Periods, segment.MaxConditions})
 }
 
+// readRule reads a request that is only a rule. It answers the request itself
+// when it returns false.
+func readRule(w http.ResponseWriter, r *http.Request) (segment.Rule, bool) {
+	body, err := readBody(w, r, segment.MaxRuleBytes)
+	if err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			writeError(w, http.StatusRequestEntityTooLarge, "the rule is too large")
+			return segment.Rule{}, false
+		}
+		writeError(w, http.StatusBadRequest, "could not read the request")
+		return segment.Rule{}, false
+	}
+	return parseRule(w, body)
+}
+
+// parseRule answers the request itself when it returns false. It is only for
+// rules from the browser: a stored rule that is no longer valid is an error of
+// ours, and must not look like the marketer's mistake.
+func parseRule(w http.ResponseWriter, data []byte) (segment.Rule, bool) {
+	rule, err := segment.Parse(data)
+	if invalid, ok := errors.AsType[*segment.InvalidError](err); ok {
+		writeJSON(w, http.StatusUnprocessableEntity, invalidRule{"the rule is not valid", invalid.Problems})
+		return segment.Rule{}, false
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "the request is not a segment rule")
+		return segment.Rule{}, false
+	}
+	return rule, true
+}
+
+func newAudiencePreview(rule segment.Rule, audience store.Audience) audiencePreview {
+	return audiencePreview{
+		Description:  rule.Describe(audience.AsOf),
+		AsOf:         audience.AsOf,
+		TotalUsers:   audience.TotalUsers,
+		MatchedUsers: audience.MatchedUsers,
+		Recipients:   recipients{SMS: audience.SMS, Email: audience.Email},
+	}
+}
+
 func handleSegmentPreview(audiences AudienceCounter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		body, err := readBody(w, r, segment.MaxRuleBytes)
-		if err != nil {
-			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-				writeError(w, http.StatusRequestEntityTooLarge, "the rule is too large")
-				return
-			}
-			writeError(w, http.StatusBadRequest, "could not read the request")
+		rule, ok := readRule(w, r)
+		if !ok {
 			return
 		}
-		rule, err := segment.Parse(body)
-		if invalid, ok := errors.AsType[*segment.InvalidError](err); ok {
-			writeJSON(w, http.StatusUnprocessableEntity, invalidRule{"the rule is not valid", invalid.Problems})
-			return
-		}
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "the request is not a segment rule")
-			return
-		}
-
 		audience, err := audiences.PreviewAudience(r.Context(), rule)
 		if r.Context().Err() != nil {
 			return // The browser gave up, so nobody reads the answer.
@@ -99,12 +125,6 @@ func handleSegmentPreview(audiences AudienceCounter) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "could not count the audience")
 			return
 		}
-		writeJSON(w, http.StatusOK, audiencePreview{
-			Description:  rule.Describe(audience.AsOf),
-			AsOf:         audience.AsOf,
-			TotalUsers:   audience.TotalUsers,
-			MatchedUsers: audience.MatchedUsers,
-			Recipients:   recipients{SMS: audience.SMS, Email: audience.Email},
-		})
+		writeJSON(w, http.StatusOK, newAudiencePreview(rule, audience))
 	}
 }

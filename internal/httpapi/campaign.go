@@ -12,6 +12,7 @@ import (
 
 	"insider-campaign/internal/campaign"
 	"insider-campaign/internal/content"
+	"insider-campaign/internal/segment"
 	"insider-campaign/internal/store"
 )
 
@@ -35,6 +36,8 @@ type CampaignStore interface {
 	SetIgnored(ctx context.Context, id int64, index int32, ignored bool) (campaign.Draft, error)
 	SaveTexts(ctx context.Context, id int64, version int32, texts content.Texts) (campaign.Draft, error)
 	SetChannels(ctx context.Context, id int64, version int32, channels []campaign.Channel) (campaign.Draft, error)
+	SetRule(ctx context.Context, id int64, version int32, rule segment.Rule) (campaign.Draft, error)
+	PreviewRule(ctx context.Context, id int64, rule segment.Rule) (store.Audience, error)
 	Approve(ctx context.Context, id int64, approval campaign.Approval) (campaign.Draft, store.MeasuredAudience, error)
 	Messages(ctx context.Context, id int64, after string) (messages []store.SavedMessage, more bool, err error)
 }
@@ -49,10 +52,15 @@ type Campaigns struct {
 }
 
 type campaignResponse struct {
-	ID             int64                   `json:"id"`
-	Brief          string                  `json:"brief"`
-	AsOf           time.Time               `json:"as_of"`
-	Description    []string                `json:"description"`
+	ID          int64     `json:"id"`
+	Brief       string    `json:"brief"`
+	AsOf        time.Time `json:"as_of"`
+	Description []string  `json:"description"`
+	// Rule is never missing for a saved campaign. An empty rule can't be written,
+	// so that it is never read as "everyone".
+	Rule segment.Rule `json:"rule,omitzero"`
+	// RuleEdited is true once the marketer changed the rule that the AI chose.
+	RuleEdited     bool                    `json:"rule_edited"`
 	Channels       []campaign.Channel      `json:"channels"`
 	ChannelsSource campaign.ChannelsSource `json:"channels_source"`
 	Unsupported    []itemResponse          `json:"unsupported"`
@@ -159,6 +167,8 @@ func newCampaignResponse(d campaign.Draft) campaignResponse {
 		Brief:          d.Brief,
 		AsOf:           d.AsOf,
 		Description:    d.Rule.Describe(d.AsOf),
+		Rule:           d.Rule,
+		RuleEdited:     d.RuleEdited,
 		Channels:       d.Channels,
 		ChannelsSource: d.ChannelsSource,
 		Unsupported:    items,

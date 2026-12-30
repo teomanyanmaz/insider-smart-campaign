@@ -183,6 +183,11 @@ func (d Draft) Review(reach Reach, sameBrief int64) Review {
 			block("%s", message)
 		}
 	}
+	sendsText := slices.Contains(toSend.Channels, ChannelSMS) && d.Texts.HasSMS() ||
+		slices.Contains(toSend.Channels, ChannelEmail) && d.Texts.HasEmail()
+	if d.RuleEdited && sendsText {
+		inform("You changed the audience. Check that the texts still fit, for example if they mention a cart.")
+	}
 	smsLength, subjectLength := d.Texts.Measure(reach.Names())
 	for _, part := range []struct {
 		name     string
@@ -198,7 +203,7 @@ func (d Draft) Review(reach Reach, sameBrief int64) Review {
 	review.Broad = len(reach.People)*100 > reach.TotalUsers*broadPercent
 	if reach.CountedAt.Sub(d.AsOf) > oldAfter {
 		inform("The dates count from more than 24 hours ago, so newer customers and carts are not included. " +
-			"For newer dates, make a new draft with “Edit brief”. Your text edits are not copied to it.")
+			"For newer dates, make a new draft with “Edit brief”. Your edits to the audience and the texts are not copied to it.")
 	}
 	if sameBrief != 0 {
 		review.Infos = append(review.Infos, Info{"The same brief was already approved in the last 7 days.", sameBrief})

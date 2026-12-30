@@ -201,7 +201,7 @@ The order is 1, 2, 3, 4, 6, 7, 8, 5, editing the audience, 9. Step 5 was moved o
 - A run with the real API, and its report
 
 **After step 5: editing the audience.** *See: a brief without an audience becoming a usable campaign.*
-- The rule of a draft can be edited on its page
+- The rule of a draft can be edited on its page. See "Editing the audience: details"
 - Building the audience by hand: a brief without a usable rule is saved as a draft with no rule, and its page opens the rule editor from `/audience`. No rule never means everyone: the draft shows no counts and can't be approved until a valid rule is saved. Its date windows count from when the brief was submitted, and unsupported items still need "Continue without this"
 - Changing the rule of a draft comes first, because it is smaller and helps more often
 
@@ -634,6 +634,40 @@ Approved on 2026-12-30. Built in four parts, each reviewed and committed separat
 - Propose the updates to README.md and STATUS.md.
 
 **Final check:** the example brief in the browser with Claude, then with a wrong key, then without `.env`.
+
+## Editing the audience: details
+Approved on 2026-12-30. This is only the first part, changing the rule of a draft. Built in three parts, each reviewed and committed separately, with its tests.
+
+**Done when:** a draft's conditions can be changed, added and removed on its page, with the new counts visible before saving, and the draft can then be approved. Every approval check works with the edited rule.
+
+**Not in this part:** building an audience by hand when the AI finds none, and "Refresh dates".
+
+**1. Backend**
+- `campaigns` gets `rule_edited`, which is true once the marketer changed the rule. The AI's own rule is not kept.
+- The campaign response gets `rule` and `rule_edited`.
+
+| Request | Result |
+|---|---|
+| `PUT /api/campaigns/{id}/rule` with `{version, rule}` | Saves the rule like the other edits. 409 if the draft changed in the meantime or is approved. 422 with the problem for each condition |
+| `POST /api/campaigns/{id}/audience` with `{conditions}` | The counts of a rule that isn't saved yet, like `/api/segment/preview` but from the draft's own `as_of`. 409 for an approved campaign |
+
+- Saving never changes `as_of`, so all dates still count from when the brief was submitted. "Yesterday" on a draft that is three days old is the day before the brief.
+- Unsupported items and the choices about them stay as they are. We can't know whether an edited rule covers "loyal customers".
+- After an edit, the review says "You changed the audience. Check that the texts still fit" if a text will be sent. It doesn't block. It also shows for texts that were written after the edit, and so covers an edit made while the AI was writing.
+- The review's message about old dates says that audience edits are not copied to a new draft either.
+- Approval needs no new checks, because it reads and validates the stored rule again.
+
+**2. Rule editor as a component**
+- `RuleEditor.vue` is taken out of `AudienceView.vue`. It gets the first conditions and a function that counts. `/audience` works as before.
+
+**3. Draft page**
+- "Change audience" replaces the counts with the editor, with "Save audience" and "Cancel". The page says who changed the rule.
+- The editor can't be opened while the AI writes, and the AI can't be started while it is open.
+- Unsaved audience changes block approval and warn before leaving. Unsaved texts are kept when the audience is saved, and the other way round.
+- If only something else changed in another tab, the page saves again by itself. If the rule changed, the edit stays on screen and the marketer can load the newest one.
+- If the campaign was approved meanwhile, the editor closes and the page says that the edit was not saved.
+- After a save, the old counts are never shown as the counts of the new rule.
+- "Counted without" becomes "The AI couldn't use", because the edited rule may cover those parts.
 
 ## Verification
 `make test` runs everything in Docker with no API key:

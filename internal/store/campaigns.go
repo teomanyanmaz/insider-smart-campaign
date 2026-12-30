@@ -17,7 +17,7 @@ import (
 const (
 	campaignTimeout = 5 * time.Second
 	campaignColumns = `id, brief, as_of, rule, channels, channels_source, unsupported, ai_source, status, version, created_at,
-	sms_text, email_subject, email_body, first_name_fallback, ai_fallback, texts_source, texts_fallback`
+	sms_text, email_subject, email_body, first_name_fallback, ai_fallback, texts_source, texts_fallback, rule_edited`
 )
 
 // storedItem is the JSON of an unsupported part of the brief.
@@ -220,6 +220,41 @@ func (s *Store) SetChannels(ctx context.Context, id int64, version int32, chosen
 		`version = $2 OR `+same, version, channels, campaign.ChannelsMarketer)
 }
 
+// SetRule saves the audience the marketer built, like SaveTexts. The dates keep
+// counting from the brief, so as_of stays. Saving the rule that is already there
+// doesn't make it the marketer's.
+func (s *Store) SetRule(ctx context.Context, id int64, version int32, rule segment.Rule) (campaign.Draft, error) {
+	data, err := json.Marshal(rule)
+	if err != nil {
+		return campaign.Draft{}, fmt.Errorf("save rule: %w", err)
+	}
+	const same = `rule = $3::jsonb`
+	return s.updateDraft(ctx, id, campaign.ErrChanged, `
+    rule = $3::jsonb,
+    rule_edited = rule_edited OR NOT (`+same+`),
+    version = version + CASE WHEN `+same+` THEN 0 ELSE 1 END`,
+		`version = $2 OR `+same, version, data)
+}
+
+// PreviewRule counts who a draft would reach with another rule. It counts from
+// the date of the draft, so the numbers stay the same when the rule is saved.
+func (s *Store) PreviewRule(ctx context.Context, id int64, rule segment.Rule) (Audience, error) {
+	ctx, cancel := context.WithTimeout(ctx, campaignTimeout+2*s.audienceTimeout)
+	defer cancel()
+	draft, err := s.ReadDraft(ctx, id)
+	if err != nil {
+		return Audience{}, err
+	}
+	if draft.Status != campaign.StatusDraft {
+		return Audience{}, fmt.Errorf("preview campaign %d: %w", id, campaign.ErrApproved)
+	}
+	audience, err := s.CountAudience(ctx, rule, draft.AsOf)
+	if err != nil {
+		return Audience{}, fmt.Errorf("preview campaign %d: %w", id, err)
+	}
+	return audience, nil
+}
+
 // updateDraft changes a campaign if it is still a draft and the condition
 // holds. Every change goes through here, so none can forget that an approved
 // campaign is final. The values start at $2. When an existing draft doesn't
@@ -258,7 +293,7 @@ func scanCampaign(row pgx.Row) (campaign.Draft, error) {
 	err := row.Scan(&d.ID, &d.Brief, &d.AsOf, &rule, &d.Channels, &d.ChannelsSource, &unsupported,
 		&d.Source, &d.Status, &d.Version, &d.CreatedAt,
 		&d.Texts.SMS, &d.Texts.Email.Subject, &d.Texts.Email.Body, &d.Texts.Fallback,
-		&d.Fallback, &d.TextsBy.Source, &d.TextsBy.Fallback)
+		&d.Fallback, &d.TextsBy.Source, &d.TextsBy.Fallback, &d.RuleEdited)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return campaign.Draft{}, campaign.ErrNotFound
 	}

@@ -188,6 +188,35 @@ func TestReviewMentionsOldDatesAndTheSameBrief(t *testing.T) {
 	}
 }
 
+// Texts for the old audience can still fit, so this never blocks.
+func TestReviewMentionsAnEditedAudience(t *testing.T) {
+	const info = "You changed the audience. Check that the texts still fit, for example if they mention a cart."
+	onlySMS := content.Texts{SMS: "Merhaba"}
+	for _, tt := range []struct {
+		name     string
+		edited   bool
+		texts    content.Texts
+		channels []Channel
+		reach    Reach
+		want     bool
+	}{
+		{"edited", true, written, both, reachOf(person(1, nil)), true},
+		{"not edited", false, written, both, reachOf(person(1, nil)), false},
+		{"no text yet", true, content.Texts{}, both, reachOf(person(1, nil)), false},
+		{"only one text", true, onlySMS, both, reachOf(person(1, nil)), true},
+		{"a text that isn't selected", true, onlySMS, []Channel{ChannelEmail}, reachOf(person(1, nil)), false},
+		{"a text that nobody gets", true, onlySMS, both, reachOf(person(1, noPhone)), false},
+		{"nobody matches", true, written, both, reachOf(), false},
+	} {
+		draft := readyDraft(tt.channels...)
+		draft.Texts, draft.RuleEdited = tt.texts, tt.edited
+		got := draft.Review(tt.reach, 0)
+		if slices.Contains(infoTexts(got), info) != tt.want || slices.Contains(got.Blockers, info) {
+			t.Errorf("%s: infos %q, blockers %q", tt.name, infoTexts(got), got.Blockers)
+		}
+	}
+}
+
 func TestFingerprint(t *testing.T) {
 	base := []Person{person(1, nil), person(2, nil)}
 	first := func(change func(*Person)) []Person { return []Person{person(1, change), person(2, nil)} }

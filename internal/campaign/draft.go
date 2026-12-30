@@ -92,7 +92,9 @@ type Draft struct {
 	Status    Status
 	Version   int // Goes up with every change.
 	CreatedAt time.Time
-	Texts     content.Texts // Empty until they are written.
+	// RuleEdited means that the marketer changed the rule that the AI chose.
+	RuleEdited bool
+	Texts      content.Texts // Empty until they are written.
 	// TextsBy is the AI that wrote the texts. Empty when no AI did.
 	TextsBy Author
 }

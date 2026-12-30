@@ -267,6 +267,10 @@ func TestAChangeAfterLookingStopsTheApproval(t *testing.T) {
 			_, err := db.SetChannels(t.Context(), d.ID, int32(d.Version), []campaign.Channel{campaign.ChannelSMS})
 			return err
 		}, campaign.ErrChanged},
+		{"rule", func(d campaign.Draft) error {
+			_, err := db.SetRule(t.Context(), d.ID, int32(d.Version), parse(t, rule("city", "in", `["Ankara"]`)))
+			return err
+		}, campaign.ErrChanged},
 	} {
 		draft := readyFor(t, db, inVan)
 		approval := seen(t, db, draft.ID)

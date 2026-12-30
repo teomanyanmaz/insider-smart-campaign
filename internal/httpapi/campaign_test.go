@@ -62,6 +62,18 @@ func (f *fakeCampaigns) SetChannels(_ context.Context, id int64, version int32, 
 	return f.draft, f.err
 }
 
+func (f *fakeCampaigns) SetRule(_ context.Context, id int64, version int32, rule segment.Rule) (campaign.Draft, error) {
+	f.calls = append(f.calls, fmt.Sprintf("rule %d v%d %q", id, version, rule.Describe(f.draft.AsOf)))
+	return f.draft, f.err
+}
+
+func (f *fakeCampaigns) PreviewRule(_ context.Context, id int64, rule segment.Rule) (store.Audience, error) {
+	f.calls = append(f.calls, fmt.Sprintf("preview %d %q", id, rule.Describe(f.draft.AsOf)))
+	audience := f.audience.Audience
+	audience.AsOf = f.draft.AsOf
+	return audience, f.err
+}
+
 func (f *fakeCampaigns) Approve(_ context.Context, id int64, a campaign.Approval) (campaign.Draft, store.MeasuredAudience, error) {
 	confirmed := "nothing"
 	if a.Confirmed != nil {
@@ -100,10 +112,11 @@ func TestCampaignResponses(t *testing.T) {
 			ChannelsSource: campaign.ChannelsDefault,
 			Source:         campaign.SourceMock,
 		},
-		ID: 7, Status: campaign.StatusDraft, Version: 2, CreatedAt: time.Date(2026, 11, 30, 21, 31, 0, 0, time.UTC),
+		ID: 7, Status: campaign.StatusDraft, Version: 2, CreatedAt: time.Date(2026, 11, 30, 21, 31, 0, 0, time.UTC), RuleEdited: true,
 	}
 	common := func(unsupported string) string {
 		return `{"id":7,"brief":"kadın","as_of":"2026-11-30T21:30:00Z","description":["Ordered last month (1–30 November 2026)"],` +
+			`"rule":{"conditions":[{"field":"purchased","op":"during","value":{"period":"last_month"}}]},"rule_edited":true,` +
 			`"channels":["email"],"channels_source":"default","unsupported":[` + unsupported + `],` +
 			`"ai_source":"mock","status":"draft","version":2,"created_at":"2026-11-30T21:31:00Z"`
 	}
@@ -146,6 +159,13 @@ func TestCampaignResponses(t *testing.T) {
 			`save 7 v1 {"" {"" ""} ""}`},
 		{"PUT", "/api/campaigns/7/channels", `{"version": 2, "channels": ["sms", "email"]}`, draft, 200, fields(item) + `}`,
 			`channels 7 v2 ["sms" "email"]`},
+		{"PUT", "/api/campaigns/7/rule", `{"version": 2, "rule": ` + istanbul + `}`, draft, 200, fields(item) + `}`,
+			`rule 7 v2 ["Lives in İstanbul"]`},
+		// The dates in the description are the draft's, not today's.
+		{"POST", "/api/campaigns/7/audience", `{"conditions": [{"field": "purchased", "op": "during", "value": {"period": "this_month"}}]}`, draft, 200,
+			`{"description":["Ordered this month (1 December 2026, so far)"],"as_of":"2026-11-30T21:30:00Z",` +
+				`"total_users":50,"matched_users":9,"recipients":{"sms":4,"email":5}}`,
+			`preview 7 ["Ordered this month (1 December 2026, so far)"]`},
 		{"PUT", "/api/campaigns/7/unsupported/0", `{"ignored": true}`, draft, 200, fields(item) + `}`, "set 7/0 true"},
 		{"PUT", "/api/campaigns/7/unsupported/3", `{"ignored": false}`, draft, 200, fields(item) + `}`, "set 7/3 false"},
 	}
@@ -286,6 +306,8 @@ func TestConflictsHaveACode(t *testing.T) {
 		{"PUT", "/api/campaigns/7/content", `{"version": 1, "texts": {"sms": "", "email": {"subject": "", "body": ""}, "first_name_fallback": ""}}`},
 		{"PUT", "/api/campaigns/7/channels", `{"version": 1, "channels": ["sms"]}`},
 		{"PUT", "/api/campaigns/7/unsupported/0", `{"ignored": true}`},
+		{"PUT", "/api/campaigns/7/rule", `{"version": 1, "rule": ` + istanbul + `}`},
+		{"POST", "/api/campaigns/7/audience", istanbul},
 		{"POST", "/api/campaigns/7/content", `{"channels": ["sms"]}`},
 	}
 	for err, want := range map[error]string{
@@ -306,6 +328,7 @@ func TestConflictsHaveACode(t *testing.T) {
 
 func TestInvalidCampaignRequestsStopEarly(t *testing.T) {
 	const item, texts, channels = "/api/campaigns/7/unsupported/0", "/api/campaigns/7/content", "/api/campaigns/7/channels"
+	const setRule, audience = "/api/campaigns/7/rule", "/api/campaigns/7/audience"
 	const allTexts = `{"sms": "", "email": {"subject": "", "body": ""}, "first_name_fallback": ""}`
 	tests := []struct {
 		name, method, target, body string
@@ -355,12 +378,65 @@ func TestInvalidCampaignRequestsStopEarly(t *testing.T) {
 		{"channel source from the browser", "PUT", channels, `{"version": 1, "channels": ["sms"], "channels_source": "brief"}`, 400},
 		{"channels of no campaign", "PUT", "/api/campaigns/new/channels", `{"version": 1, "channels": ["sms"]}`, 404},
 		{"wrong method on channels", "POST", channels, `{"version": 1, "channels": ["sms"]}`, 405},
+
+		{"rule without a version", "PUT", setRule, `{"rule": ` + istanbul + `}`, 400},
+		{"no rule", "PUT", setRule, `{"version": 1}`, 400},
+		{"null rule", "PUT", setRule, `{"version": 1, "rule": null}`, 422},
+		{"rule as text", "PUT", setRule, `{"version": 1, "rule": "all"}`, 400},
+		{"rule with SQL", "PUT", setRule, `{"version": 1, "rule": {"conditions": [], "sql": "1=1"}}`, 400},
+		{"rule without conditions", "PUT", setRule, `{"version": 1, "rule": {"conditions": []}}`, 422},
+		{"as_of with the rule", "PUT", setRule, `{"version": 1, "as_of": "2020-01-01T00:00:00Z", "rule": ` + istanbul + `}`, 400},
+		{"rule_edited from the browser", "PUT", setRule, `{"version": 1, "rule_edited": false, "rule": ` + istanbul + `}`, 400},
+		{"rule of no campaign", "PUT", "/api/campaigns/new/rule", `{"version": 1, "rule": ` + istanbul + `}`, 404},
+		{"wrong method on the rule", "POST", setRule, `{"version": 1, "rule": ` + istanbul + `}`, 405},
+
+		{"preview without conditions", "POST", audience, `{"conditions": []}`, 422},
+		{"preview from another date", "POST", audience, `{"conditions": [], "as_of": "2020-01-01T00:00:00Z"}`, 400},
+		{"preview too large", "POST", audience, strings.Repeat(" ", segment.MaxRuleBytes+1), 413},
+		{"preview for no campaign", "POST", "/api/campaigns/new/audience", istanbul, 404},
+		{"wrong method on the preview", "GET", audience, ``, 405},
 	}
 	for _, tt := range tests {
 		fake := &fakeCampaigns{}
 		rec := sendTo(Campaigns{Drafter: fake, Writer: fake, Store: fake}, tt.method, tt.target, tt.body)
 		if rec.Code != tt.status || !strings.Contains(rec.Body.String(), `"error"`) || len(fake.calls) > 0 {
 			t.Errorf("%s: got %d %s after %q, want %d and no calls", tt.name, rec.Code, rec.Body, fake.calls, tt.status)
+		}
+	}
+}
+
+func TestRuleErrors(t *testing.T) {
+	const consent = `{"conditions": [` +
+		`{"field": "city", "op": "in", "value": ["İstanbul"]}, {"field": "sms_consent", "op": "is", "value": false}]}`
+	invalid := `{"error":"the rule is not valid","problems":[{"condition":1,"message":"Unknown field \"sms_consent\"."}]}`
+	// Something stored is broken, and not the rule in the request. The error is of
+	// the same type as for an invalid rule, but this one isn't the marketer's mistake.
+	_, stored := segment.Parse([]byte(consent))
+	unusable := fmt.Errorf("read campaign 7: %w: %w", campaign.ErrUnusable, stored)
+	for _, tt := range []struct {
+		name, rule string
+		err        error
+		status     int
+		want       string
+	}{
+		{"invalid condition", consent, nil, 422, invalid},
+		{"the stored campaign is broken", istanbul, unusable, 500, `create a new one from the brief`},
+		{"unknown campaign", istanbul, campaign.ErrNotFound, 404, `not found`},
+		{"slow count", istanbul, store.ErrTooSlow, 503, `try again`},
+		{"database error", istanbul, errors.New("secret-host refused"), 500, `something went wrong`},
+	} {
+		for _, route := range []struct{ method, target, body string }{
+			{"PUT", "/api/campaigns/7/rule", `{"version": 1, "rule": ` + tt.rule + `}`},
+			{"POST", "/api/campaigns/7/audience", tt.rule},
+		} {
+			fake := &fakeCampaigns{err: tt.err}
+			rec := sendTo(Campaigns{Drafter: fake, Writer: fake, Store: fake}, route.method, route.target, route.body)
+			if rec.Code != tt.status || !strings.Contains(rec.Body.String(), tt.want) || strings.Contains(rec.Body.String(), "secret-host") {
+				t.Errorf("%s, %s: got %d %s, want %d with %s", tt.name, route.target, rec.Code, rec.Body, tt.status, tt.want)
+			}
+			if (len(fake.calls) > 0) != (tt.err != nil) {
+				t.Errorf("%s, %s: called %q", tt.name, route.target, fake.calls)
+			}
 		}
 	}
 }
