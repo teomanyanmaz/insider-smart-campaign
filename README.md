@@ -42,7 +42,7 @@ Go to **http://127.0.0.1:8080** in your browser. The **New campaign** page opens
 1. On **New campaign**, choose the example "Send an SMS and email to all users…" and click **Create draft**.
 2. Check who it reaches and read the texts. You can change both.
 3. At the bottom, type the number of messages and click **Approve**. You only type the number when more than half of all users match.
-4. Watch the sending on the campaign page or the **Dashboard**. It takes about a minute and a half.
+4. Watch the sending on the campaign page or the **Dashboard**. Most messages are sent within a minute and a half. A few that fail are retried, which can take some minutes longer.
 5. Meanwhile, open **Consent** and withdraw someone's consent. If their message hasn't been sent yet, they don't get it.
 
 The example "Email women over 30…" shows what happens when a brief asks for something the app has no data about.
