@@ -637,6 +637,43 @@ test('uses the replacement text when no real name is known', async () => {
   expect(preview).toContain('Merhaba değerli müşterimiz, sepetin bekliyor.')
 })
 
+test('can preview the texts for someone without a first name, but still counts the longest one', async () => {
+  server({ [open]: () => reply(200, written()) })
+  const page = await visit('/campaigns/7')
+  const previews = () => ['sms', 'email'].map((channel) => page.get(`[data-test=${channel}-preview]`).text())
+  const length = page.get('[data-test=sms-length]').text()
+  expect(previews()[0]).toContain('Merhaba Muhammed')
+  expect(previews()[1]).toContain('Merhaba Alexandra')
+
+  const box = page.findAll('label').find((l) => l.text() === 'Preview for someone without a first name')!.get('input')
+  await box.setValue(true)
+  for (const preview of previews()) {
+    expect(preview).toContain('Preview without a first name')
+    expect(preview).toContain('Merhaba dostum')
+  }
+  expect(page.get('[data-test=sms-length]').text()).toBe(length)
+
+  await box.setValue(false)
+  expect(previews()[0]).toContain('Merhaba Muhammed')
+})
+
+test('the choice of the preview stays while the names load again after a save', async () => {
+  const again = later()
+  const reads = [reply(200, written()), again.promise]
+  server({ [open]: () => reads.shift()!, [save]: () => reply(200, savedAs({ texts: { ...texts, sms: 'Selam {{first_name}}!' } })) })
+  const page = await visit('/campaigns/7')
+  const choice = () => page.findAll('label').find((l) => l.text() === 'Preview for someone without a first name')!.get('input').element
+  await page.get('#sms').setValue('Selam {{first_name}}!')
+  choice().click()
+  choice().focus()
+  await saveTexts(page)
+  expect(status(page)).toBe('Saved.')
+  expect([choice().checked, document.activeElement === choice()]).toEqual([true, true])
+  again.answer(reply(200, written({ version: 3, texts: { ...texts, sms: 'Selam {{first_name}}!' } })))
+  await flushPromises()
+  expect([choice().checked, document.activeElement === choice()]).toEqual([true, true])
+})
+
 test('counts with the replacement when it is longer than every name on that channel', async () => {
   // Someone without a name gets the SMS, but everyone with an email has a shorter name.
   const long = { ...texts, sms: 'Merhaba {{first_name}}', first_name_fallback: 'değerli müşterimiz' }

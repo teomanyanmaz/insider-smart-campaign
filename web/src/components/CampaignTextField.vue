@@ -36,6 +36,10 @@ const withName = computed(() => props.name && props.modelValue.includes(VARIABLE
       :aria-invalid="tooMany > 0" :aria-describedby="`${id}-notes`"
       @input="$emit('update:modelValue', ($event.target as HTMLInputElement).value)"
     >
+    <!-- Only a picture of the count below it. -->
+    <div v-if="limit !== undefined" class="meter" aria-hidden="true">
+      <div :class="{ over: tooMany > 0 }" :style="{ width: `${Math.min(100, (length / limit) * 100)}%` }" />
+    </div>
     <div :id="`${id}-notes`">
       <p v-if="limit !== undefined" :class="['length', { problem: tooMany > 0 }]" :data-test="`${id}-length`">
         {{ length }} / {{ limit }} characters<template v-if="withName"> with “{{ name }}”</template><template v-if="tooMany > 0">, {{ tooMany }} too many</template>
@@ -54,6 +58,9 @@ const withName = computed(() => props.name && props.modelValue.includes(VARIABLE
 .input { width: 100%; margin-top: 0.25rem; }
 textarea { resize: vertical; }
 .input:read-only { color: var(--muted); }
+.meter { height: 0.25rem; margin-top: 0.375rem; background: var(--line); }
+.meter div { height: 100%; background: var(--channel, var(--accent)); }
+.meter .over { background: var(--danger); }
 p, ul { margin: 0.25rem 0 0; font-size: 0.875rem; }
 ul { padding: 0; list-style: none; overflow-wrap: anywhere; }
 .length:not(.problem) { color: var(--muted); }

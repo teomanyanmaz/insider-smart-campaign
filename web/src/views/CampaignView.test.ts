@@ -45,6 +45,28 @@ test.each([
   expect(page.find('[data-test=mock-note]').exists()).toBe(shown)
 })
 
+test.each([
+  ['no key was set', {}, true],
+  ['Claude failed', { ai_fallback: 'Claude is busy, continuing with the mock AI.' }, false],
+])('blames a missing key only when that is why the mock AI was used: %s', async (_, changes, blamed) => {
+  stubServer(() => reply(200, opened(changes)))
+  const page = await visit('/campaigns/7')
+  expect(page.get('[data-test=mock-note]').text().includes('no API key was set')).toBe(blamed)
+})
+
+test('goes from the brief to the audience, the texts and the approval', async () => {
+  stubServer(() => reply(200, opened({ unsupported: [item('kadın')] })))
+  const page = await visit('/campaigns/7')
+  expect(page.findAll('h2').map((h) => h.text()))
+    .toEqual(['Brief', 'Parts of the brief that can’t be used', 'Who it reaches', 'Texts', 'Before you approve'])
+})
+
+test('doesn’t call a campaign that doesn’t exist a draft', async () => {
+  stubServer(() => reply(404, { error: '' }))
+  const page = await visit('/campaigns/999')
+  expect(page.get('h1').text()).toBe('Campaign not found')
+})
+
 const rejected = 'Anthropic key rejected, continuing with the mock AI.'
 const texts = { sms: 'Merhaba', email: { subject: '', body: '' }, first_name_fallback: '' }
 test.each([
@@ -276,11 +298,14 @@ test('trying again loads the same draft and never makes another', async () => {
   let answer = reply(503, { error: '' })
   const sent = stubServer(() => answer)
   const page = await visit('/campaigns/7')
+  expect(page.get('h1').text()).toBe('Campaign')
   answer = reply(200, opened())
   await button(page, 'Try again').trigger('click')
   expect(page.get('[role=status]').text()).toBe('Loading the campaign…')
+  expect(page.get('h1').text()).toBe('Campaign')
   expect(document.activeElement).toBe(page.get('h1').element)
   await flushPromises()
+  expect(page.get('h1').text()).toBe('Campaign draft')
   expect(page.text()).toContain('1,200 of 5,000 users match.')
   expect(sent.map(({ call }) => call)).toEqual(['GET /api/campaigns/7', 'GET /api/campaigns/7'])
 })

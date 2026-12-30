@@ -32,7 +32,7 @@ test('shows what blocks the approval and what is good to know', async () => {
   const page = await visit('/campaigns/7')
   expect(status(page)).toBe('2 things block the approval.')
   expect(lines(page, 'blockers')).toEqual(['SMS: There is no SMS text yet.', '<b>Subject</b>'])
-  expect(page.get('[data-test=messages]').text()).toBe('This campaign would send 7,361 messages: 3,000 SMS and 4,361 emails.')
+  expect(page.get('[data-test=messages]').text()).toBe('Sends 7,361 messages: 3,000 SMS and 4,361 emails')
   expect(page.find('[data-test=broad]').exists()).toBe(false)
   expect(page.findAll('[data-test=infos] li')[0]!.find('a').exists()).toBe(false)
 
@@ -42,8 +42,8 @@ test('shows what blocks the approval and what is good to know', async () => {
 })
 
 test.each([
-  [{ sms: 0, email: 1 }, 'This campaign would send 1 email.'],
-  [{ sms: 1200, email: 0 }, 'This campaign would send 1,200 SMS.'],
+  [{ sms: 0, email: 1 }, 'Sends 1 email'],
+  [{ sms: 1200, email: 0 }, 'Sends 1,200 SMS'],
   [{ sms: 0, email: 0 }, undefined],
 ])('says how many messages are sent for %o', async (messages, want) => {
   stubServer(() => reply(200, opened({ review: review({ messages }) })))

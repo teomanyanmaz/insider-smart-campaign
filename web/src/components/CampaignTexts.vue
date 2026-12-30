@@ -7,7 +7,7 @@ import {
 } from '../api/campaign'
 import {
   cleanLine, cleanTexts, fill, hasText, lostEdits, MAX_SMS_LENGTH, MAX_SUBJECT_LENGTH, nameIn, readText, sameTexts,
-  withText,
+  VARIABLE, withText,
 } from '../campaign/text'
 import CampaignTextField from './CampaignTextField.vue'
 import ChannelChoice from './ChannelChoice.vue'
@@ -230,12 +230,22 @@ const names = computed(() => {
 const fallback = computed(() => cleanLine(texts.value.first_name_fallback))
 const smsName = computed(() => names.value.sms || fallback.value)
 const emailName = computed(() => names.value.email || fallback.value)
+// Only for the previews. The lengths always count the longest name.
+const withoutName = ref(false)
+// Stays while the names load again after a save, because it may have the focus.
+const canSwitch = computed(() => {
+  if (props.lengths) return !!(names.value.sms || names.value.email)
+  const { sms, email } = props.campaign.texts
+  return [sms, email.subject, email.body].some((text) => text.includes(VARIABLE))
+})
+const previewNames = computed(() => (withoutName.value ? { sms: '', email: '' } : names.value))
 const preview = computed(() => {
   const { sms, email } = texts.value
+  const emailTo = previewNames.value.email || fallback.value
   return {
-    sms: fill(sms, smsName.value),
-    subject: fill(email.subject, emailName.value),
-    body: fill(email.body, emailName.value),
+    sms: fill(sms, previewNames.value.sms || fallback.value),
+    subject: fill(email.subject, emailTo),
+    body: fill(email.body, emailTo),
   }
 })
 const previewTitle = (name?: string) => (name ? `Preview for “${name}”` : 'Preview without a first name')
@@ -303,45 +313,60 @@ onUnmounted(() => {
     </div>
 
     <form novalidate @submit.prevent="save">
-      <section v-if="shown('sms')" aria-labelledby="sms-title">
-        <h3 id="sms-title">SMS</h3>
+      <label v-if="canSwitch" class="switch">
+        <input v-model="withoutName" type="checkbox">
+        Preview for someone without a first name
+      </label>
+
+      <section v-if="shown('sms')" :class="['channel-sms', { unsent: !selected('sms') }]" aria-labelledby="sms-title">
+        <h3 id="sms-title" class="channel-name">SMS</h3>
         <p v-if="!selected('sms')" class="note">Not selected, so this text is kept but not sent.</p>
-        <CampaignTextField
-          id="sms" label="SMS text" :rows="4" :limit="MAX_SMS_LENGTH" :name="smsName"
-          :model-value="texts.sms" :readonly="locked" :problems="problemsOf('sms')"
-          @update:model-value="edit('sms', $event)"
-        />
-        <p v-if="smsParts > 1" class="note" data-test="sms-parts">
-          Costs up to {{ smsParts }} SMS per person. Letters such as “ş” and “ğ” raise this number.
-        </p>
-        <div v-if="texts.sms && !writing" class="preview" data-test="sms-preview">
-          <h4>{{ previewTitle(names.sms) }}</h4>
-          <p>{{ preview.sms }}</p>
+        <div class="pair">
+          <div>
+            <CampaignTextField
+              id="sms" label="SMS text" :rows="4" :limit="MAX_SMS_LENGTH" :name="smsName"
+              :model-value="texts.sms" :readonly="locked" :problems="problemsOf('sms')"
+              @update:model-value="edit('sms', $event)"
+            />
+            <p v-if="smsParts > 1" class="note" data-test="sms-parts">
+              Costs up to {{ smsParts }} SMS per person. Letters such as “ş” and “ğ” raise this number.
+            </p>
+          </div>
+          <div v-if="texts.sms && !writing" class="preview" data-test="sms-preview">
+            <h4>{{ previewTitle(previewNames.sms) }}</h4>
+            <p class="bubble">{{ preview.sms }}</p>
+          </div>
         </div>
       </section>
 
-      <section v-if="shown('email')" aria-labelledby="email-title">
-        <h3 id="email-title">Email</h3>
+      <section v-if="shown('email')" :class="['channel-email', { unsent: !selected('email') }]" aria-labelledby="email-title">
+        <h3 id="email-title" class="channel-name">Email</h3>
         <p v-if="!selected('email')" class="note">Not selected, so this text is kept but not sent.</p>
-        <CampaignTextField
-          id="subject" label="Subject" :limit="MAX_SUBJECT_LENGTH" :name="emailName"
-          :model-value="texts.email.subject" :readonly="locked" :problems="problemsOf('subject')"
-          @update:model-value="edit('subject', $event)"
-        />
-        <CampaignTextField
-          id="body" label="Email text" :rows="9"
-          :model-value="texts.email.body" :readonly="locked" :problems="problemsOf('body')"
-          @update:model-value="edit('body', $event)"
-        />
-        <div v-if="hasText(texts, 'email') && !writing" class="preview" data-test="email-preview">
-          <h4>{{ previewTitle(names.email) }}</h4>
-          <p class="subject">{{ preview.subject }}</p>
-          <p>{{ preview.body }}</p>
+        <div class="pair">
+          <div>
+            <CampaignTextField
+              id="subject" label="Subject" :limit="MAX_SUBJECT_LENGTH" :name="emailName"
+              :model-value="texts.email.subject" :readonly="locked" :problems="problemsOf('subject')"
+              @update:model-value="edit('subject', $event)"
+            />
+            <CampaignTextField
+              id="body" label="Email text" :rows="9"
+              :model-value="texts.email.body" :readonly="locked" :problems="problemsOf('body')"
+              @update:model-value="edit('body', $event)"
+            />
+          </div>
+          <div v-if="hasText(texts, 'email') && !writing" class="preview" data-test="email-preview">
+            <h4>{{ previewTitle(previewNames.email) }}</h4>
+            <div class="mail">
+              <p class="subject">{{ preview.subject }}</p>
+              <p>{{ preview.body }}</p>
+            </div>
+          </div>
         </div>
       </section>
 
       <CampaignTextField
-        id="fallback" label="Replacement for a missing first name"
+        id="fallback" class="fallback" label="Replacement for a missing first name"
         :model-value="texts.first_name_fallback" :readonly="locked" :problems="problemsOf('first_name_fallback')"
         @update:model-value="edit('first_name_fallback', $event)"
       />
@@ -371,12 +396,22 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-h3 { margin: 1.25rem 0 0; font-size: 1rem; }
-h4 { margin: 0; font-size: 0.875rem; font-weight: 400; color: var(--muted); }
+h3 { margin: 1.5rem 0 0; font-size: 1rem; }
+h4 { margin: 0 0 0.25rem; font-size: 0.875rem; font-weight: 400; color: var(--muted); }
+.switch { display: block; margin-top: 0.75rem; }
+/* The text next to what arrives, or below each other when there is no room for both. */
+.pair { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(18rem, 40%)), 1fr)); gap: 0 1.75rem; }
+.pair > * { min-width: 0; }
+.fallback { max-width: 22rem; margin-top: 1.5rem; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin-top: 0.75rem; }
 .note { margin: 0.25rem 0 0; }
-.preview { margin-top: 0.5rem; padding: 0.75rem; background: var(--page); border-radius: 0.25rem; }
-.preview p { margin: 0.25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.preview .subject { font-weight: 600; }
+.preview { margin-top: 0.75rem; }
+.preview p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Only messages have round shapes, so that they stand out as what people get. */
+.bubble, .mail { background: var(--tint); }
+.bubble { width: fit-content; max-width: 21rem; padding: 0.75rem 1rem; border-radius: 1.25rem 1.25rem 1.25rem 0.25rem; }
+.mail { padding: 0.875rem 1rem; border-radius: 0.75rem; }
+.mail .subject { margin-bottom: 0.625rem; padding-bottom: 0.625rem; font-weight: 650; border-bottom: 1px solid var(--line); }
+.unsent .bubble, .unsent .mail { background: none; box-shadow: inset 0 0 0 1px var(--control); }
 .problem { margin: 0.75rem 0 0.5rem; }
 </style>

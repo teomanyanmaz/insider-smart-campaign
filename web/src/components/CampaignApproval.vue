@@ -111,7 +111,8 @@ onUnmounted(() => page.abort())
 
 <style scoped>
 form { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-.input { width: 12rem; margin: 0.25rem 0 0.75rem; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
+.input { width: 100%; margin: 0.25rem 0 0.75rem; }
+.actions { display: grid; gap: 0.5rem; }
+.approve { padding-block: 0.75rem; }
 p { margin: 0.5rem 0 0; }
 </style>

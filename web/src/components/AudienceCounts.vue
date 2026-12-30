@@ -57,10 +57,9 @@ function retry() {
         <li v-for="line in audience.description" :key="line">{{ line }}</li>
       </ul>
       <dl>
-        <div><dt>Total users</dt><dd>{{ count(audience.total_users) }}</dd></div>
         <div><dt>Matched users</dt><dd>{{ count(audience.matched_users) }}</dd></div>
-        <div><dt>SMS recipients</dt><dd>{{ count(audience.recipients.sms) }}</dd></div>
-        <div><dt>Email recipients</dt><dd>{{ count(audience.recipients.email) }}</dd></div>
+        <div class="channel-sms"><dt>SMS recipients</dt><dd>{{ count(audience.recipients.sms) }}</dd></div>
+        <div class="channel-email"><dt>Email recipients</dt><dd>{{ count(audience.recipients.email) }}</dd></div>
       </dl>
       <slot />
       <p class="note">Recipients are matched users who gave consent and have a phone number or email address.</p>
@@ -77,14 +76,8 @@ h3 { margin: 1rem 0 0.25rem; font-size: 0.875rem; }
 .old { opacity: 0.45; }
 .description { margin: 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
 
-dl {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  gap: 0.75rem;
-  margin: 1rem 0;
-}
-dl > div { padding: 0.75rem; background: var(--page); border-radius: 0.25rem; }
+dl { display: flex; flex-wrap: wrap; gap: 0.75rem 2.5rem; margin: 1rem 0; }
 dt { font-size: 0.875rem; color: var(--muted); }
-dd { margin: 0; font-size: 1.5rem; font-weight: 650; }
+dd { margin: 0; font-size: 1.5rem; font-weight: 650; line-height: 1.2; color: var(--channel, inherit); font-variant-numeric: tabular-nums; }
 .note { margin: 0.25rem 0 0; }
 </style>

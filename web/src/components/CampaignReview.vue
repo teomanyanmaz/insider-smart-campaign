@@ -33,13 +33,13 @@ function reload() {
 <template>
   <section class="card" aria-labelledby="review-title" :aria-busy="checking || writing">
     <h2 id="review-title" ref="title" tabindex="-1">Before you approve</h2>
+    <p v-if="total" class="total" data-test="messages">Sends {{ total }}</p>
     <p role="status" data-test="review-status">{{ status }}</p>
     <button v-if="!review && !checking && !writing" type="button" class="button" @click="reload">Check again</button>
     <template v-if="review">
       <ul v-if="review.blockers.length > 0" data-test="blockers">
         <li v-for="blocker in review.blockers" :key="blocker" class="problem">{{ blocker }}</li>
       </ul>
-      <p v-if="total" data-test="messages">This campaign would send {{ total }}.</p>
       <p v-if="review.confirm !== null" data-test="broad">
         More than half of all users match, so you have to type the number of messages to approve it.
       </p>
@@ -63,6 +63,7 @@ function reload() {
 <style scoped>
 h3 { margin: 0.75rem 0 0.25rem; font-size: 1rem; }
 p { margin: 0 0 0.5rem; }
+.total { font-size: 1.1875rem; font-weight: 650; }
 ul { margin: 0 0 0.5rem; padding-left: 1.25rem; }
 li { overflow-wrap: anywhere; }
 .note { margin: 0; }

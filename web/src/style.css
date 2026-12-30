@@ -42,7 +42,7 @@ a { color: var(--accent); }
 .topbar a:hover { color: var(--text); }
 .topbar a.router-link-active { color: var(--text); font-weight: 600; box-shadow: 0 2px 0 var(--accent); }
 
-main { max-width: 60rem; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+main { max-width: 74rem; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
 h1 { margin: 0 0 1.25rem; font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.01em; text-wrap: balance; }
 h2 { margin: 0 0 0.5rem; font-size: 1.25rem; line-height: 1.3; font-weight: 650; }
 .note { font-size: 0.875rem; color: var(--muted); }
@@ -92,6 +92,21 @@ label { font-size: 0.875rem; }
 /* No border also for a fieldset, which has one of its own. */
 .card { min-width: 0; padding: 1.5rem; background: var(--card); border: 0; border-radius: 0.25rem; }
 .card .card { padding: 1rem; border: 1px solid var(--line); }
+/* Several cards that belong together, separated by lines. */
+.sheet { min-width: 0; background: var(--card); border-radius: 0.25rem; }
+.sheet > .card + .card { border-top: 1px solid var(--line); border-radius: 0; }
+
+.channel-sms { --channel: var(--sms); --tint: var(--sms-tint); }
+.channel-email { --channel: var(--email); --tint: var(--email-tint); }
+.channel-name::before {
+  content: '';
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-right: 0.5rem;
+  background: var(--channel);
+}
+
 .status-list { max-width: 28rem; margin: 0; padding: 0; }
 .status-list > div {
   display: flex;

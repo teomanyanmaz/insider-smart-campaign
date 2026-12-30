@@ -43,7 +43,7 @@ const channels = computed(() => {
   <section class="card" aria-labelledby="sending-title">
     <h2 id="sending-title">Sending</h2>
     <p role="status" data-test="sending-status">{{ status }}</p>
-    <div v-for="item in channels" :key="item.channel" :class="['channel', { old: lost }]" data-test="sending-channel">
+    <div v-for="item in channels" :key="item.channel" :class="['channel', `channel-${item.channel}`, { old: lost }]" data-test="sending-channel">
       <div class="line">
         <label :for="`sending-${item.channel}`">{{ channelNames[item.channel] }}</label>
         <span>{{ item.sent }}</span>
@@ -63,7 +63,7 @@ p { margin: 0; }
 .old { opacity: 0.45; }
 .line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 0.75rem; font-variant-numeric: tabular-nums; }
 .line label { font-size: inherit; font-weight: 600; }
-progress { display: block; width: 100%; height: 0.5rem; margin: 0.25rem 0 0.5rem; accent-color: var(--accent); }
+progress { display: block; width: 100%; height: 0.5rem; margin: 0.25rem 0 0.5rem; accent-color: var(--channel); }
 dl { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin: 0; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 dl > div { display: flex; gap: 0.375rem; }
 dt { color: var(--muted); }

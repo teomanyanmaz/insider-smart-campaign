@@ -91,7 +91,7 @@ test('builds the example rule and shows who it reaches', async () => {
     ],
   })
   const text = page.get('[data-test=audience]').text()
-  for (const part of ['Lives in İstanbul', 'Total users5,000', 'Matched users1,200', 'SMS recipients600', 'Email recipients400', 'Data as of 26 Dec 2026']) {
+  for (const part of ['Lives in İstanbul', 'Matched users1,200', 'SMS recipients600', 'Email recipients400', 'Data as of 26 Dec 2026']) {
     expect(text).toContain(part)
   }
 })
