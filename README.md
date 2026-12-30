@@ -97,4 +97,4 @@ The latest results of Claude are in [evals/report.md](evals/report.md).
 ## Limitations
 
 - The mock AI only knows common phrases. It can miss a description of people without telling you, so check the rule and the counts before you approve.
-- There is no login, and the app is meant to run only on your own computer. A malicious website could reach it with a trick called DNS rebinding while it is running.
+- There is no login, and the app is meant to run only on your own computer. It doesn't record who approved a campaign or changed consent. While it is running, a malicious website could use a trick called DNS rebinding to read data, approve campaigns and change consent.

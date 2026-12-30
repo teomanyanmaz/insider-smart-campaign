@@ -109,17 +109,20 @@ func wrongVariables(text string) []string {
 }
 
 // Some programs also accept other dots and emoji in a link, so those count too.
+// Middle dots and wide hyphens can be inside a name. Without them, "ア・shop.com"
+// would look like "shop.com". An ending such as ".कॉम" has vowel signs (\p{M}).
 const (
 	linkDot  = `[.\x{3002}\x{FF0E}\x{FF61}]`
-	linkName = `[\p{L}\p{N}\p{So}\p{Sk}_][\p{L}\p{M}\p{N}\p{So}\p{Sk}_-]*`
+	linkName = `[\p{L}\p{N}\p{So}\p{Sk}_][\p{L}\p{M}\p{N}\p{So}\p{Sk}_\x{B7}\x{30FB}\x{FF65}\x{FF0D}\x{FE63}-]*`
+	linkEnd  = `\p{L}[\p{L}\p{M}]+`
 	linkRest = `[^\s<>"“”'’]*`
 )
 
 // linkPattern finds everything a phone or mail program could make clickable:
 // links with "://", email addresses, bare domains and IP addresses.
 var linkPattern = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://` + linkRest +
-	`|[^\s@<>"“”(),:;]+@(?:` + linkName + linkDot + `)+\p{L}{2,}` +
-	`|(?:` + linkName + linkDot + `)+(?:xn--[a-z0-9-]+|\p{L}{2,})(?::\d+)?(?:[/?#]` + linkRest + `)?` +
+	`|[^\s@<>"“”(),:;]+@(?:` + linkName + linkDot + `)+` + linkEnd +
+	`|(?:` + linkName + linkDot + `)+(?:xn--[a-z0-9-]+|` + linkEnd + `)(?::\d+)?(?:[/?#]` + linkRest + `)?` +
 	`|\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:[/?#]` + linkRest + `)?`)
 
 // anyName stands for the variable in a link. It is made of letters, because a

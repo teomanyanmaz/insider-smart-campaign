@@ -143,3 +143,18 @@ Approved on 2026-12-28.
 - Approval time and behaviour under real parallel load were not measured.
 - DNS rebinding was not tried in a browser.
 - Not every file was opened. The main ones skipped are the mock AI's phrase, group and text files in `internal/llm/`, and some small Vue components and tests.
+
+## Security scan before delivery
+
+On 2026-12-30, the `claude-security` plugin scanned the whole repository at commit `3ca1c81`, at medium effort. It reported one medium and four low findings. Each was then checked in the code or tried on a separate copy of the app.
+
+| Finding | Severity | Result |
+|---|---|---|
+| Another website can reach the API through DNS rebinding (reported twice) | Medium, Low | Same as finding 1. Still accepted. The README now says what such a website could do |
+| Anyone who can reach the port can approve campaigns, because there is no login | Low | Accepted. Only this computer can reach the port, and a login is out of scope |
+| Anyone who can reach the port can change consent, and nothing records who did | Low | Accepted. The consent list is there to show what happens when consent is withdrawn. Listed in the README |
+| The link check missed domains such as "evil.कॉम", and took "ア・shop.com" for "shop.com" | Low | Fixed, with tests |
+
+The scan couldn't read the git history, so all commits were searched for common key formats. None were found.
+
+**Dependencies:** `govulncheck` found nothing, and `npm audit` found nothing in what is shipped. It reports 5 moderate problems in `@vue/test-utils` and the packages it uses. They only run in our tests, and npm's fix would install an older version, so they stay.

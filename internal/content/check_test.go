@@ -98,6 +98,8 @@ func TestLinksFromTheBriefAreAllowed(t *testing.T) {
 		{"mağaza.com.tr:8080/x", "MAĞAZA.com.tr:8080/x"},
 		{"shop.com/?ad={{first_name}}", "https://shop.com/?ad={{first_name}}"},
 		{"shop.com", "👉 shop.com 🛒"},
+		{"shop.com", "・shop.com"},
+		{"mağaza.भारत", "MAĞAZA.भारत"},
 	} {
 		if got := Check(Texts{SMS: tt.text, Fallback: "dostum"}, tt.brief); len(got) > 0 {
 			t.Errorf("brief %q, text %q: got %+v", tt.brief, tt.text, got)
@@ -143,6 +145,16 @@ func TestNewLinksAreFound(t *testing.T) {
 		{"https://shop.com/{{first_name}}", "https://shop.com/{{first_name}}"},
 		{"{{first_name}}.com", "{{first_name}}.com"},
 
+		// Endings that are written with vowel signs, and dots inside a name.
+		{"evil.कॉम/kazan", "evil.कॉम/kazan"},
+		{"evil.भारत", "evil.भारत"},
+		{"kazan@evil.कॉम", "kazan@evil.कॉम"},
+		{"ア・shop.com/indirim", "ア・shop.com/indirim"},
+		{"evil·shop.com/indirim", "evil·shop.com/indirim"},
+		{"ｱ･shop.com/indirim", "ｱ･shop.com/indirim"},       // Browsers read "･" as "・",
+		{"evil－shop.com/indirim", "evil－shop.com/indirim"}, // and these two as "-".
+		{"evil﹣shop.com/indirim", "evil﹣shop.com/indirim"},
+
 		// Not a link, but a phone would make it one.
 		{"Kampanya başladı.Hemen gel", "başladı.Hemen"},
 	} {
@@ -179,7 +191,7 @@ func TestALinkSplitOverTheReplacement(t *testing.T) {
 func TestTextThatIsNotALink(t *testing.T) {
 	for _, text := range []string{
 		"Merhaba. Nasılsın?", "Bitti... hemen gel", "1.000 TL", "3.500TL'ye kadar", "10.30'da", "%12.5", "24.12.2026", "A.Ş. ve T.C.",
-		"Evet!Hayır", "1,5 kg", "Bak: indirim", "ve/veya", "@magaza", "#indirim", "v2.0", "🛒.🎁",
+		"Evet!Hayır", "1,5 kg", "Bak: indirim", "ve/veya", "@magaza", "#indirim", "v2.0", "🛒.🎁", "İzmir·Bursa",
 	} {
 		if got := newLinks(text, ""); len(got) > 0 {
 			t.Errorf("%q: got %q", text, got)

@@ -39,7 +39,7 @@ Design choices, written before implementation.
 ## Audience and test data
 Made while building step 2.
 
-- **Other websites can't change data.** There is no login, so any page open in the same browser could otherwise call the API. We use Go's built-in cross-origin check. CSRF tokens would also work, but need state and extra code in the UI.
+- **Other websites can't change data, except with DNS rebinding.** There is no login, so any page open in the same browser could otherwise call the API. We use Go's built-in cross-origin check. It doesn't stop DNS rebinding, see "Requests to other host names are not rejected". CSRF tokens would also work, but need state and extra code in the UI.
 - **Each Go test package has its own database.** Packages are tested in parallel and would change each other's rows. Running them one by one also works, but gets slower with every package.
 - **Migrations and seed run in their own service before the API starts.** Running them inside the API would mix two jobs, and several copies could run them at once. Migrations only go forward, because local data can be reset by deleting the volume.
 - **All 81 provinces are allowed.** A shorter list is easier to show, but would report real cities as unsupported.
@@ -107,7 +107,7 @@ Decided before building step 4.
 - **"Being written" is kept in memory, like the cap.** It is enough for one API process and disappears with a crash. With several API processes it would have to move to the database. Even then, saving only fills empty texts, so nothing would be overwritten.
 - **Problems are never stored.** They are worked out each time, because names and consent change and an old "fits" could be wrong.
 - **Our Go code counts the characters, not PostgreSQL.** The database returns the different first names in the audience and how many people have each. Counting in SQL sends less data, but it could count some characters differently from what is sent.
-- **Any web or email address a phone could make clickable counts as a link.** That includes "evil.com" without "https", and also "başladı.Hemen" and "👉shop.com". Those only miss a space, and the message says how to fix it. Phone numbers are not checked, so a wrong one can only be caught by the marketer.
+- **Any web or email address a phone could make clickable counts as a link.** That includes "evil.com" without "https", and also "başladı.Hemen" and "👉shop.com". Those only miss a space, and the message says how to fix it. When the space is missing in the brief, as in "indirim·shop.com", a correct "shop.com" in the text is reported too, and the brief has to be fixed. Phone numbers are not checked, so a wrong one can only be caught by the marketer.
 - **Saving only reports a conflict when the texts were changed elsewhere.** If another tab only chose other channels, the page saves again with the newer version by itself. Reporting every newer version is simpler, but would stop the marketer for changes that don't touch their texts. When the texts did change, the edits stay on screen and nothing is overwritten.
 - **Ticking a channel saves right away, but texts need the button.** A tick is one clear choice, like "Continue without this". A text passes through many unfinished versions.
 - **The text of a channel that isn't selected stays visible.** It is marked as "kept but not sent". Hiding it would be tidier, but in the case example nobody would notice that an SMS was written too.
