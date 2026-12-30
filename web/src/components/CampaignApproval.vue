@@ -86,15 +86,15 @@ onUnmounted(() => page.abort())
 
 <template>
   <form novalidate :aria-busy="approving" @submit.prevent="approve">
-    <template v-if="confirm !== null">
-      <label for="confirm">Number of messages</label>
-      <input
-        id="confirm" ref="field" class="input" type="text" inputmode="numeric" autocomplete="off" :value="typed"
-        :readonly="approving" aria-describedby="approve-reason"
-        @input="type(($event.target as HTMLInputElement).value)"
-      >
-    </template>
     <div class="actions">
+      <div v-if="confirm !== null">
+        <label for="confirm">Number of messages</label>
+        <input
+          id="confirm" ref="field" class="input" type="text" inputmode="numeric" autocomplete="off" :value="typed"
+          :readonly="approving" aria-describedby="approve-reason"
+          @input="type(($event.target as HTMLInputElement).value)"
+        >
+      </div>
       <!-- Not disabled, because that would lose the focus. -->
       <button
         ref="submitButton" type="submit" class="button main approve" :aria-disabled="reason !== ''"
@@ -102,17 +102,17 @@ onUnmounted(() => page.abort())
       >
         {{ label }}
       </button>
-      <span id="approve-reason" role="status" data-test="approve-reason">{{ reason }}</span>
     </div>
+    <p id="approve-reason" role="status" data-test="approve-reason">{{ reason }}</p>
     <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     <p id="approve-note" class="note">This is final. An approved campaign can’t be changed or taken back.</p>
   </form>
 </template>
 
 <style scoped>
-form { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-.input { width: 100%; margin: 0.25rem 0 0.75rem; }
-.actions { display: grid; gap: 0.5rem; }
-.approve { padding-block: 0.75rem; }
-p { margin: 0.5rem 0 0; }
+form { max-width: 29rem; }
+.input { width: 10rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem 0.75rem; }
+.approve { flex: 1 0 auto; padding: 0.5625rem 1.25rem; }
+p { margin: 0.25rem 0 0; }
 </style>

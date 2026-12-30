@@ -267,84 +267,88 @@ onUnmounted(() => {
     </div>
   </div>
   <p v-else-if="!campaign" role="status">Loading the campaign…</p>
-  <div v-else :class="['sections', { draft: !approved }]">
+  <!-- Not a grid, because the review could then only stick inside its own row. -->
+  <div v-else class="sections">
     <!-- First, because everything else is no longer changing. -->
     <SendingProgress v-if="approved" :key="campaign.id" :campaign-id="campaign.id" @finished="sendingFinished = true" />
 
-    <div class="sheet">
-      <section class="card" aria-labelledby="brief-title">
-        <h2 id="brief-title">Brief</h2>
-        <p class="brief" data-test="brief">{{ campaign.brief }}</p>
-        <dl>
-          <div>
-            <dt>Channels</dt>
-            <dd data-test="channels">
-              {{ campaign.channels.map((channel) => channelNames[channel]).join(' and ') }}
-              <span class="note">{{ channelsSourceNames[campaign.channels_source] }}</span>
-            </dd>
-          </div>
-          <div>
-            <dt>Audience</dt>
-            <dd data-test="rule-source">{{ campaign.rule_edited ? 'Changed by you' : 'From the brief' }}</dd>
-          </div>
-          <div>
-            <dt>Read by</dt>
-            <dd>
-              <span data-test="source">{{ sourceNames[campaign.ai_source] }}</span>
-              <p v-if="campaign.ai_fallback" class="note" data-test="fallback">{{ campaign.ai_fallback }}</p>
-            </dd>
-          </div>
-          <div v-if="campaign.texts_source">
-            <dt>Texts written by</dt>
-            <dd>
-              <span data-test="texts-source">{{ sourceNames[campaign.texts_source] }}</span>
-              <p v-if="campaign.texts_fallback" class="note" data-test="texts-fallback">{{ campaign.texts_fallback }}</p>
-            </dd>
-          </div>
-        </dl>
-        <p v-if="campaign.ai_source === 'mock' && !approved" class="note" data-test="mock-note">
-          {{ campaign.ai_fallback ? 'The mock AI' : 'The mock AI was used because no API key was set. It' }}
-          can miss a description of people. Check the rule and the counts before you approve.
-        </p>
-        <div class="actions">
-          <button type="button" class="button" aria-describedby="edit-note" @click="editBrief">Edit brief</button>
-          <span id="edit-note" class="note">
-            Makes a new draft. This one stays as it is.
-            <template v-if="campaign.rule_edited">Your changes to the audience are not copied.</template>
-          </span>
-        </div>
-      </section>
-
-      <section v-if="campaign.unsupported.length > 0" class="card" aria-labelledby="unsupported-title">
-        <h2 id="unsupported-title">Parts of the brief that can’t be used</h2>
-        <p role="status">
-          {{ open > 0
-            ? `${open} of ${campaign.unsupported.length} still open. Edit the brief, or continue without them.`
-            : 'You chose to continue without all of them.' }}
-        </p>
-        <ul>
-          <UnsupportedPart
-            v-for="(item, index) in campaign.unsupported" :id="`part-${index}`" :key="index" :part="item"
-            data-test="unsupported"
-          >
-            <div class="actions">
-              <span v-if="item.ignored">Continuing without this.</span>
-              <!-- Not disabled while saving, because that would lose the focus. -->
-              <button
-                v-if="!approved" type="button" class="button" :aria-disabled="saving.has(index)" :aria-describedby="`part-${index}`"
-                @click="choose(index, !item.ignored)"
-              >
-                {{ item.ignored ? 'Undo' : 'Continue without this' }}
-              </button>
+    <div :class="['content', { editing: editorOpen }]">
+      <div class="column">
+        <section class="card" aria-labelledby="brief-title">
+          <h2 id="brief-title">Brief</h2>
+          <p class="brief" data-test="brief">{{ campaign.brief }}</p>
+          <dl>
+            <div>
+              <dt>Channels</dt>
+              <dd data-test="channels">
+                {{ campaign.channels.map((channel) => channelNames[channel]).join(' and ') }}
+                <span class="note">{{ channelsSourceNames[campaign.channels_source] }}</span>
+              </dd>
             </div>
-            <p v-if="problems.has(index) && !approved" class="problem" role="alert">{{ problems.get(index) }}</p>
-          </UnsupportedPart>
-        </ul>
-      </section>
+            <div>
+              <dt>Audience</dt>
+              <dd data-test="rule-source">{{ campaign.rule_edited ? 'Changed by you' : 'From the brief' }}</dd>
+            </div>
+            <div>
+              <dt>Read by</dt>
+              <dd>
+                <span data-test="source">{{ sourceNames[campaign.ai_source] }}</span>
+                <p v-if="campaign.ai_fallback" class="note" data-test="fallback">{{ campaign.ai_fallback }}</p>
+              </dd>
+            </div>
+            <div v-if="campaign.texts_source">
+              <dt>Texts written by</dt>
+              <dd>
+                <span data-test="texts-source">{{ sourceNames[campaign.texts_source] }}</span>
+                <p v-if="campaign.texts_fallback" class="note" data-test="texts-fallback">{{ campaign.texts_fallback }}</p>
+              </dd>
+            </div>
+          </dl>
+          <p v-if="campaign.ai_source === 'mock' && !approved" class="note" data-test="mock-note">
+            {{ campaign.ai_fallback ? 'The mock AI' : 'The mock AI was used because no API key was set. It' }}
+            can miss a description of people. Check the rule and the counts before you approve.
+          </p>
+          <div class="actions">
+            <button type="button" class="button" aria-describedby="edit-note" @click="editBrief">Edit brief</button>
+            <span id="edit-note" class="note">
+              Makes a new draft. This one stays as it is.
+              <template v-if="campaign.rule_edited">Your changes to the audience are not copied.</template>
+            </span>
+          </div>
+        </section>
 
-      <p v-if="audienceLost" class="card problem" role="alert" data-test="audience-lost">
-        This campaign was approved before your changes to the audience were saved, so they are not part of it.
-      </p>
+        <section v-if="campaign.unsupported.length > 0" :class="['card', { open: open > 0 }]" aria-labelledby="unsupported-title">
+          <h2 id="unsupported-title">Parts of the brief that can’t be used</h2>
+          <p role="status">
+            {{ open > 0
+              ? `${open} of ${campaign.unsupported.length} still open. Edit the brief, or continue without them.`
+              : 'You chose to continue without all of them.' }}
+          </p>
+          <ul>
+            <UnsupportedPart
+              v-for="(item, index) in campaign.unsupported" :id="`part-${index}`" :key="index" :part="item"
+              data-test="unsupported"
+            >
+              <div class="actions">
+                <span v-if="item.ignored">Continuing without this.</span>
+                <!-- Not disabled while saving, because that would lose the focus. -->
+                <button
+                  v-if="!approved" type="button" class="button" :aria-disabled="saving.has(index)" :aria-describedby="`part-${index}`"
+                  @click="choose(index, !item.ignored)"
+                >
+                  {{ item.ignored ? 'Undo' : 'Continue without this' }}
+                </button>
+              </div>
+              <p v-if="problems.has(index) && !approved" class="problem" role="alert">{{ problems.get(index) }}</p>
+            </UnsupportedPart>
+          </ul>
+        </section>
+
+        <p v-if="audienceLost" class="card problem" role="alert" data-test="audience-lost">
+          This campaign was approved before your changes to the audience were saved, so they are not part of it.
+        </p>
+      </div>
+
       <AudienceEditor
         v-if="editorOpen && !approved" :key="campaign.id" :campaign="campaign" @edit="audienceEdit = $event"
         @saved="showSavedAudience" @changed="show" @cancel="closeEditor" @reload="measure" @failed="forgetReview"
@@ -376,19 +380,19 @@ onUnmounted(() => {
       </AudienceCounts>
 
       <CampaignTexts
-        :key="campaign.id" :campaign="campaign" :lengths="lengths" :measuring-failed="measuringFailed"
+        :key="campaign.id" class="wide" :campaign="campaign" :lengths="lengths" :measuring-failed="measuringFailed"
         :write-now="writeNow" :changing-audience="editorOpen" @changed="show" @reload="measure" @failed="forgetReview"
         @state="textsState = $event"
       />
     </div>
 
     <CampaignMessages
-      v-if="approved" :key="campaign.id" :campaign-id="campaign.id" :totals="campaign.audience.recipients"
+      v-if="approved" :key="`messages-${campaign.id}`" :campaign-id="campaign.id" :totals="campaign.audience.recipients"
       :finished="sendingFinished"
     />
-    <!-- Last for screen readers and on a phone, next to everything else on a wide screen. -->
+    <!-- Last, but always in view on a wide screen. -->
     <CampaignReview
-      v-else class="rail" :review="review" :checking="isMeasuring" :writing="isWriting" @reload="measure"
+      v-else :review="review" :checking="isMeasuring" :writing="isWriting" @reload="measure"
     >
       <CampaignApproval
         :key="campaign.id" :campaign="{ ...campaign, review }" :checking="isMeasuring" :waiting="waiting"
@@ -399,12 +403,13 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
-.rail { border: 1px solid var(--control); }
+.sections > * + * { margin-top: 1.125rem; }
+.content, .column { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.125rem; }
+.column { grid-template-rows: 1fr; } /* The brief is as high as the audience next to it. */
+.card.open { background: var(--warn-tint); border-color: var(--warn-line); }
 @media (min-width: 60rem) {
-  .sections.draft { grid-template-columns: minmax(0, 1fr) 19rem; align-items: start; }
-  /* Stays in view next to a long draft, and scrolls when a lot blocks the approval. */
-  .rail { position: sticky; top: 1.5rem; max-height: calc(100vh - 3rem); padding: 1.25rem; overflow-y: auto; }
+  .content { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wide, .editing > * { grid-column: 1 / -1; }
 }
 p { margin: 0 0 0.5rem; }
 p.card { margin: 0; }
@@ -413,8 +418,9 @@ p.approval { margin-bottom: 1.25rem; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin-top: 0.75rem; }
 .left-out { overflow-wrap: anywhere; }
 ul { margin: 0; padding: 0; list-style: none; }
-dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: 0.75rem 1.5rem; margin: 1rem 0; }
-dt { font-size: 0.875rem; color: var(--muted); }
+dl { display: grid; gap: 0.125rem; margin: 0.75rem 0; font-size: 0.875rem; }
+dl > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0.75rem; }
+dt { color: var(--muted); }
 dd { margin: 0; }
 p.note { margin: 0.25rem 0 0; }
 </style>

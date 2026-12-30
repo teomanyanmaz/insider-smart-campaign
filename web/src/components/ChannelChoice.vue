@@ -4,23 +4,23 @@ import { setChannels, type Campaign, type Channel } from '../api/campaign'
 
 const props = defineProps<{
   campaign: Campaign
-  /** True while the texts are written or saved, because both change the campaign. */
+  channel: Channel
+  /** True while the texts are written or saved, or the other channel is, because all of these change the campaign. */
   locked: boolean
 }>()
 const emit = defineEmits<{ changed: [campaign: Campaign]; reload: []; failed: []; saving: [now: boolean] }>()
+/** Why the last choice was not saved. Both channels share it, because each can fix what the other one says. */
+const problem = defineModel<string>('problem', { required: true })
 
-const options: { channel: Channel; label: string }[] = [
-  { channel: 'sms', label: 'SMS' },
-  { channel: 'email', label: 'Email' },
-]
+const labels: Record<Channel, string> = { sms: 'Send SMS', email: 'Send email' }
 const saving = ref(false)
 watch(saving, (now) => emit('saving', now))
-const problem = ref('')
 const page = new AbortController()
 
-async function toggle(channel: Channel) {
+async function toggle() {
   if (saving.value || props.locked) return
   const { id, version, channels } = props.campaign
+  const { channel } = props
   const chosen = channels.includes(channel) ? channels.filter((c) => c !== channel) : [...channels, channel]
   if (chosen.length === 0) {
     problem.value = 'A campaign needs at least one channel. Choose the other one first.'
@@ -54,22 +54,19 @@ onUnmounted(() => page.abort())
 
 <template>
   <fieldset :aria-busy="saving">
-    <legend>Send as</legend>
+    <legend class="visually-hidden">Send as</legend>
     <!-- Shows what is saved: the click only asks, and the answer moves the tick. -->
-    <label v-for="{ channel, label } in options" :key="channel">
+    <label>
       <input
         type="checkbox" :checked="campaign.channels.includes(channel)" :aria-disabled="saving || locked"
-        @click.prevent="toggle(channel)"
+        @click.prevent="toggle"
       >
-      {{ label }}
+      {{ labels[channel] }}
     </label>
-    <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
   </fieldset>
 </template>
 
 <style scoped>
-fieldset { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin: 0; padding: 0; border: 0; }
-legend { padding: 0; font-size: 0.875rem; color: var(--muted); }
+fieldset { margin: 0; padding: 0; border: 0; }
 label { font-size: 1rem; }
-p { width: 100%; margin: 0; }
 </style>

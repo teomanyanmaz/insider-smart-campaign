@@ -12,6 +12,8 @@
   --accent: #0c5f55;
   --accent-strong: #084840;
   --danger: #a1231d;
+  --warn-tint: #fbf0d5;
+  --warn-line: #e6cd93;
   --control: #857f6d;
   /* Each channel has the same colour on every page, always next to its name. */
   --sms: #8c2f74;

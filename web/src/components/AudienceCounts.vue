@@ -71,12 +71,12 @@ function retry() {
 </template>
 
 <style scoped>
-h3 { margin: 1rem 0 0.25rem; font-size: 0.875rem; }
+h3 { margin: 0.5rem 0 0.125rem; font-size: 0.875rem; }
 .status { min-height: 1.5rem; margin: 0; }
 .old { opacity: 0.45; }
 .description { margin: 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
 
-dl { display: flex; flex-wrap: wrap; gap: 0.75rem 2.5rem; margin: 1rem 0; }
+dl { display: flex; flex-wrap: wrap; gap: 0.5rem 2.5rem; margin: 0.75rem 0; }
 dt { font-size: 0.875rem; color: var(--muted); }
 dd { margin: 0; font-size: 1.5rem; font-weight: 650; line-height: 1.2; color: var(--channel, inherit); font-variant-numeric: tabular-nums; }
 .note { margin: 0.25rem 0 0; }

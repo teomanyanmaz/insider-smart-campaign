@@ -32,39 +32,64 @@ function reload() {
 
 <template>
   <section class="card" aria-labelledby="review-title" :aria-busy="checking || writing">
-    <h2 id="review-title" ref="title" tabindex="-1">Before you approve</h2>
-    <p v-if="total" class="total" data-test="messages">Sends {{ total }}</p>
-    <p role="status" data-test="review-status">{{ status }}</p>
-    <button v-if="!review && !checking && !writing" type="button" class="button" @click="reload">Check again</button>
-    <template v-if="review">
-      <ul v-if="review.blockers.length > 0" data-test="blockers">
-        <li v-for="blocker in review.blockers" :key="blocker" class="problem">{{ blocker }}</li>
-      </ul>
-      <p v-if="review.confirm !== null" data-test="broad">
-        More than half of all users match, so you have to type the number of messages to approve it.
-      </p>
-      <template v-if="review.infos.length > 0">
-        <h3>Good to know</h3>
-        <ul data-test="infos">
-          <li v-for="info in review.infos" :key="info.message">
-            {{ info.message }}
-            <RouterLink v-if="info.campaign_id !== null" :to="`/campaigns/${info.campaign_id}`">
-              Open campaign {{ info.campaign_id }}
-            </RouterLink>
-          </li>
+    <div class="review">
+      <h2 id="review-title" ref="title" tabindex="-1">Before you approve</h2>
+      <p v-if="total" class="total" data-test="messages">Sends {{ total }}</p>
+      <p role="status" data-test="review-status">{{ status }}</p>
+      <p v-if="review" class="note">Only saved texts are checked.</p>
+      <button v-if="!review && !checking && !writing" type="button" class="button" @click="reload">Check again</button>
+      <template v-if="review">
+        <ul v-if="review.blockers.length > 0" data-test="blockers">
+          <li v-for="blocker in review.blockers" :key="blocker" class="problem">{{ blocker }}</li>
         </ul>
+        <p v-if="review.confirm !== null" class="broad" data-test="broad">
+          More than half of all users match, so you have to type the number of messages to approve it.
+        </p>
+        <template v-if="review.infos.length > 0">
+          <h3>Good to know</h3>
+          <ul data-test="infos">
+            <li v-for="info in review.infos" :key="info.message">
+              {{ info.message }}
+              <RouterLink v-if="info.campaign_id !== null" :to="`/campaigns/${info.campaign_id}`">
+                Open campaign {{ info.campaign_id }}
+              </RouterLink>
+            </li>
+          </ul>
+        </template>
       </template>
-      <p class="note">Only saved texts are checked.</p>
-    </template>
+    </div>
     <slot />
   </section>
 </template>
 
 <style scoped>
-h3 { margin: 0.75rem 0 0.25rem; font-size: 1rem; }
-p { margin: 0 0 0.5rem; }
+section { display: grid; gap: 1rem 2rem; border-color: var(--accent); }
+.review { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.125rem 1rem; }
+h2, h3, ul, .broad { flex-basis: 100%; }
+h2 { margin: 0; font-size: 0.875rem; color: var(--muted); }
+h3 { margin: 0.25rem 0 0; font-size: 0.875rem; }
+p { margin: 0; }
 .total { font-size: 1.1875rem; font-weight: 650; }
-ul { margin: 0 0 0.5rem; padding-left: 1.25rem; }
+ul { margin: 0; padding-left: 1.25rem; }
 li { overflow-wrap: anywhere; }
-.note { margin: 0; }
+
+/* In view next to a long draft. A long list scrolls, so that it never covers the page. */
+@media (min-width: 60rem) and (min-height: 40rem) {
+  section {
+    position: sticky;
+    bottom: 1rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding-block: 0.875rem;
+    box-shadow: 0 0.5rem 1.5rem rgb(31 46 41 / 0.18);
+  }
+  .review { max-height: 9rem; overflow-y: auto; }
+}
+</style>
+
+<style>
+/* What gets the focus or is being typed in stays above the sticky part. */
+@media (min-width: 60rem) and (min-height: 40rem) {
+  html:has(#review-title) { scroll-padding-bottom: 13rem; }
+}
 </style>

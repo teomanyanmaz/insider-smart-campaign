@@ -31,8 +31,8 @@ const field = (page: VueWrapper, id: string) =>
 const values = (page: VueWrapper) => ['sms', 'subject', 'body', 'fallback'].map((id) => field(page, id).value)
 const status = (page: VueWrapper) => page.get('[data-test=texts-status]').text()
 const alerts = (page: VueWrapper) => page.findAll('[role=alert]').map((a) => a.text()).join(' ')
-const box = (page: VueWrapper, name: string) =>
-  page.findAll('fieldset label').find((l) => l.text() === name)!.get('input')
+const box = (page: VueWrapper, name: 'SMS' | 'Email') =>
+  page.findAll('fieldset label').find((l) => l.text() === (name === 'SMS' ? 'Send SMS' : 'Send email'))!.get('input')
 const ticked = (page: VueWrapper) =>
   page.findAll('fieldset input').map((i) => (i.element as HTMLInputElement).checked)
 
@@ -778,6 +778,23 @@ test('adds and removes a channel, and keeps the text', async () => {
   expect(alerts(page)).toContain('at least one channel')
   expect(sent.filter(({ call }) => call === channels)).toHaveLength(2)
   expect(ticked(page)).toEqual([true, false])
+})
+
+test('a channel that is not part of the campaign has a card to add it, until the approval', async () => {
+  const onlySMS = { texts: { ...texts, email: noText }, channels: ['sms'], channels_source: 'brief' }
+  let campaign = written(onlySMS)
+  server({ [open]: () => reply(200, campaign), [channels]: alreadyApproved })
+  const page = await visit('/campaigns/7')
+  expect(page.text()).toContain('This campaign has no email.')
+  await box(page, 'SMS').trigger('click')
+  expect(alerts(page)).toContain('at least one channel')
+  // Each channel can fix what the other one says, so there is only one message.
+  campaign = approved(onlySMS)
+  await box(page, 'Email').trigger('click')
+  await flushPromises()
+  expect(alerts(page)).not.toContain('at least one channel')
+  expect(page.text()).not.toContain('This campaign has no email.')
+  expect(page.find('#email-title').exists()).toBe(false)
 })
 
 test('saves one channel choice at a time, and none while the AI writes', async () => {

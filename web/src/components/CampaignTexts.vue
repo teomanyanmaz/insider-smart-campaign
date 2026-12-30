@@ -63,6 +63,7 @@ const texts = computed(() =>
 const writing = computed(() => streamed.value !== undefined && !approved.value)
 const saving = ref(false)
 const savingChannels = ref(false)
+const channelProblem = ref('')
 const busy = computed(() => writing.value || saving.value)
 const locked = computed(() => busy.value || approved.value)
 const state = computed(() => {
@@ -289,13 +290,16 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="card" aria-labelledby="texts-title" :aria-busy="busy">
-    <h2 id="texts-title" ref="title" tabindex="-1">Texts</h2>
-    <LostEdits v-if="lost.length > 0 && edited" :texts="edited.texts" :fields="lost" @discard="discard" />
-    <ChannelChoice
-      v-if="!approved" :campaign="campaign" :locked="busy" @changed="emit('changed', $event)" @reload="emit('reload')"
-      @failed="emit('failed')" @saving="savingChannels = $event"
-    />
+  <section class="texts" aria-labelledby="texts-title" :aria-busy="busy">
+    <div class="head">
+      <h2 id="texts-title" ref="title" tabindex="-1">Texts</h2>
+      <label v-if="canSwitch">
+        <input v-model="withoutName" type="checkbox">
+        Preview for someone without a first name
+      </label>
+    </div>
+    <LostEdits v-if="lost.length > 0 && edited" class="card" :texts="edited.texts" :fields="lost" @discard="discard" />
+    <p v-if="channelProblem && !approved" class="problem" role="alert">{{ channelProblem }}</p>
 
     <div v-if="missing.length > 0 && !writing && !approved" class="actions">
       <button
@@ -313,16 +317,21 @@ onUnmounted(() => {
     </div>
 
     <form novalidate @submit.prevent="save">
-      <label v-if="canSwitch" class="switch">
-        <input v-model="withoutName" type="checkbox">
-        Preview for someone without a first name
-      </label>
-
-      <section v-if="shown('sms')" :class="['channel-sms', { unsent: !selected('sms') }]" aria-labelledby="sms-title">
-        <h3 id="sms-title" class="channel-name">SMS</h3>
-        <p v-if="!selected('sms')" class="note">Not selected, so this text is kept but not sent.</p>
-        <div class="pair">
-          <div>
+      <div class="messages">
+        <section
+          v-if="!approved || shown('sms')" :class="['card', 'channel-sms', { unsent: !selected('sms'), empty: !shown('sms') }]"
+          aria-labelledby="sms-title"
+        >
+          <header>
+            <h3 id="sms-title" class="channel-name">SMS</h3>
+            <ChannelChoice
+              v-if="!approved" v-model:problem="channelProblem" channel="sms" :campaign="campaign"
+              :locked="busy || savingChannels" @changed="emit('changed', $event)" @reload="emit('reload')"
+              @failed="emit('failed')" @saving="savingChannels = $event"
+            />
+          </header>
+          <template v-if="shown('sms')">
+            <p v-if="!selected('sms')" class="note">Not selected, so this text is kept but not sent.</p>
             <CampaignTextField
               id="sms" label="SMS text" :rows="4" :limit="MAX_SMS_LENGTH" :name="smsName"
               :model-value="texts.sms" :readonly="locked" :problems="problemsOf('sms')"
@@ -331,19 +340,28 @@ onUnmounted(() => {
             <p v-if="smsParts > 1" class="note" data-test="sms-parts">
               Costs up to {{ smsParts }} SMS per person. Letters such as “ş” and “ğ” raise this number.
             </p>
-          </div>
-          <div v-if="texts.sms && !writing" class="preview" data-test="sms-preview">
-            <h4>{{ previewTitle(previewNames.sms) }}</h4>
-            <p class="bubble">{{ preview.sms }}</p>
-          </div>
-        </div>
-      </section>
+            <div v-if="texts.sms && !writing" class="preview" data-test="sms-preview">
+              <h4>{{ previewTitle(previewNames.sms) }}</h4>
+              <p class="bubble">{{ preview.sms }}</p>
+            </div>
+          </template>
+          <p v-else class="note">This campaign has no SMS.</p>
+        </section>
 
-      <section v-if="shown('email')" :class="['channel-email', { unsent: !selected('email') }]" aria-labelledby="email-title">
-        <h3 id="email-title" class="channel-name">Email</h3>
-        <p v-if="!selected('email')" class="note">Not selected, so this text is kept but not sent.</p>
-        <div class="pair">
-          <div>
+        <section
+          v-if="!approved || shown('email')" :class="['card', 'channel-email', { unsent: !selected('email'), empty: !shown('email') }]"
+          aria-labelledby="email-title"
+        >
+          <header>
+            <h3 id="email-title" class="channel-name">Email</h3>
+            <ChannelChoice
+              v-if="!approved" v-model:problem="channelProblem" channel="email" :campaign="campaign"
+              :locked="busy || savingChannels" @changed="emit('changed', $event)" @reload="emit('reload')"
+              @failed="emit('failed')" @saving="savingChannels = $event"
+            />
+          </header>
+          <template v-if="shown('email')">
+            <p v-if="!selected('email')" class="note">Not selected, so this text is kept but not sent.</p>
             <CampaignTextField
               id="subject" label="Subject" :limit="MAX_SUBJECT_LENGTH" :name="emailName"
               :model-value="texts.email.subject" :readonly="locked" :problems="problemsOf('subject')"
@@ -354,30 +372,32 @@ onUnmounted(() => {
               :model-value="texts.email.body" :readonly="locked" :problems="problemsOf('body')"
               @update:model-value="edit('body', $event)"
             />
-          </div>
-          <div v-if="hasText(texts, 'email') && !writing" class="preview" data-test="email-preview">
-            <h4>{{ previewTitle(previewNames.email) }}</h4>
-            <div class="mail">
-              <p class="subject">{{ preview.subject }}</p>
-              <p>{{ preview.body }}</p>
+            <div v-if="hasText(texts, 'email') && !writing" class="preview" data-test="email-preview">
+              <h4>{{ previewTitle(previewNames.email) }}</h4>
+              <div class="mail">
+                <p class="subject">{{ preview.subject }}</p>
+                <p>{{ preview.body }}</p>
+              </div>
             </div>
-          </div>
-        </div>
-      </section>
-
-      <CampaignTextField
-        id="fallback" class="fallback" label="Replacement for a missing first name"
-        :model-value="texts.first_name_fallback" :readonly="locked" :problems="problemsOf('first_name_fallback')"
-        @update:model-value="edit('first_name_fallback', $event)"
-      />
-
-      <div v-if="!approved" class="actions">
-        <button type="submit" class="button" :aria-disabled="busy || !unsaved">Save texts</button>
-        <span role="status" data-test="texts-status">{{ status }}</span>
+          </template>
+          <p v-else class="note">This campaign has no email.</p>
+        </section>
       </div>
-      <p v-if="unsaved && !approved && campaign.problems.length > 0" class="note">
-        Problems are checked again when you save.
-      </p>
+
+      <div class="card save">
+        <CampaignTextField
+          id="fallback" class="fallback" label="Replacement for a missing first name"
+          :model-value="texts.first_name_fallback" :readonly="locked" :problems="problemsOf('first_name_fallback')"
+          @update:model-value="edit('first_name_fallback', $event)"
+        />
+        <div v-if="!approved" class="actions">
+          <button type="submit" class="button" :aria-disabled="busy || !unsaved">Save texts</button>
+          <span role="status" data-test="texts-status">{{ status }}</span>
+        </div>
+        <p v-if="unsaved && !approved && campaign.problems.length > 0" class="note">
+          Problems are checked again when you save.
+        </p>
+      </div>
     </form>
 
     <p v-if="problem && !approved" class="problem" role="alert">{{ problem }}</p>
@@ -396,14 +416,21 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-h3 { margin: 1.5rem 0 0; font-size: 1rem; }
+h2 { margin: 0; }
+h3 { margin: 0; font-size: 1.0625rem; }
 h4 { margin: 0 0 0.25rem; font-size: 0.875rem; font-weight: 400; color: var(--muted); }
-.switch { display: block; margin-top: 0.75rem; }
-/* The text next to what arrives, or below each other when there is no room for both. */
-.pair { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(18rem, 40%)), 1fr)); gap: 0 1.75rem; }
-.pair > * { min-width: 0; }
-.fallback { max-width: 22rem; margin-top: 1.5rem; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin-top: 0.75rem; }
+.head, header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; }
+.texts > .card, .texts > .actions { margin-top: 0.75rem; }
+/* One card per channel, next to each other when there is room for both. */
+.messages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1.125rem; margin-top: 0.75rem; }
+.messages .card { padding-top: 0; overflow: hidden; }
+header { margin: 0 -1.25rem 0.75rem; padding: 0.75rem 1.25rem; background: var(--tint); border-bottom: 1px solid var(--line); }
+.unsent header { background: var(--sand); }
+.empty { align-self: start; }
+.save { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 0.75rem 1.5rem; margin-top: 1.125rem; }
+.save .note { flex-basis: 100%; margin: 0; }
+.fallback { flex: 0 1 22rem; margin: 0; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
 .note { margin: 0.25rem 0 0; }
 .preview { margin-top: 0.75rem; }
 .preview p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

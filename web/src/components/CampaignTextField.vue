@@ -56,7 +56,8 @@ const withName = computed(() => props.name && props.modelValue.includes(VARIABLE
 <style scoped>
 .field { margin-top: 0.75rem; }
 .input { width: 100%; margin-top: 0.25rem; }
-textarea { resize: vertical; }
+/* Grows with its text. Browsers that can't do that use the rows instead. */
+textarea { field-sizing: content; min-height: 6rem; max-height: 30rem; resize: vertical; }
 .input:read-only { color: var(--muted); }
 .meter { height: 0.25rem; margin-top: 0.375rem; background: var(--line); }
 .meter div { height: 100%; background: var(--channel, var(--accent)); }
