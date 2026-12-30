@@ -123,7 +123,7 @@
     "conditions": [{"field": "purchased", "op": "during", "value": {"period": "last_month"}}],
     "channels": ["email"],
     "unsupported": [{"text": "shoes", "reasons": ["unknown_field", "not_understood"]}],
-    "language": "en", "never": ["shoes"]
+    "language": "en", "never": ["your shoes", "your pair", "you bought", "choosing our shoes", "last month"]
   },
   {
     "id": "dont-send-to",

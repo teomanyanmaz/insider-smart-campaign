@@ -4,7 +4,7 @@ A tool for creating SMS and email campaigns with AI. You describe who you want t
 
 No real messages are sent. The users and the SMS/email service are fake.
 
-> **In development:** right now you can write a brief, edit the texts, approve the campaign, and watch it being sent to the fake SMS/email service on a live dashboard. The texts come from a mock AI. The fake service fails now and then on purpose, and failed messages are retried. The dashboard shows this, and you can withdraw a person's consent there while a campaign is being sent.
+> **In development:** right now you can write a brief, edit the texts, approve the campaign, and watch it being sent to the fake SMS/email service on a live dashboard. Claude writes the texts if you add an API key. Without one, a mock AI does. The fake service fails now and then on purpose, and failed messages are retried. The dashboard shows this, and you can withdraw a person's consent there while a campaign is being sent.
 
 ## Start the project
 
@@ -36,6 +36,18 @@ The first start can take a few minutes because Docker downloads what it needs. K
 **4. Open it**
 
 Go to **http://127.0.0.1:8080** in your browser. The **New campaign** page opens. To check the setup, open **System status** in the menu: the API and Database should both say **Working**. Numbers about the sending are at **http://127.0.0.1:8080/metrics**, in the Prometheus format.
+
+## Use Claude (optional)
+
+Without a key, the app uses a mock AI. To use Claude:
+
+1. Create an API key in the [Claude Console](https://platform.claude.com/), and make sure the account has API credit. This is separate from a Claude plan.
+2. Copy `.env.example` to a new file named `.env`, and add your key after `ANTHROPIC_API_KEY=`. Git ignores this file, so the key stays on your computer.
+3. Start the project again with `docker compose up --build`.
+
+If Claude can't be used, for example because the key is wrong or there is no credit left, the app tells you why and continues with the mock AI.
+
+This needs Docker Compose 2.24 or newer, which `docker compose version` shows.
 
 ## Stop the project
 
@@ -71,6 +83,16 @@ docker compose -f compose.test.yml run --build --rm web-test
 docker compose -f compose.test.yml run --build --rm go-test
 docker compose -f compose.test.yml down -v
 ```
+
+## Test the AI
+
+```
+make eval
+```
+
+This gives the AI a list of Turkish and English briefs and compares its answers with the results we expect. With an API key it tests Claude and costs about $0.55 per run. `make eval RUNS=3` tries every brief three times. Without a key it tests the mock AI for free.
+
+The latest results of Claude are in [evals/report.md](evals/report.md).
 
 ## Limitations
 
