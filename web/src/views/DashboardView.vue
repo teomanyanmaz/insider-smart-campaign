@@ -133,7 +133,9 @@ const deliveryNote = computed(() => {
   if (!overview.value) return ''
   const { sms, email } = overview.value.channels
   const retrying = sms.retrying + email.retrying
-  return `${count(retrying)} waiting for a retry, ${count(sms.messages.failed + email.messages.failed)} failed`
+  const unclear = sms.messages.unknown + email.messages.unknown
+  return `${count(retrying)} waiting for a retry, ${count(sms.messages.failed + email.messages.failed)} failed` +
+    (unclear > 0 ? `, ${count(unclear)} may have arrived` : '')
 })
 
 const listStatus = computed(() => {

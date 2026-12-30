@@ -60,7 +60,16 @@ test('shows the list only while somebody chooses', async () => {
   await nextTick()
   expect(open()).toBe(true)
 
-  await ankara.trigger('keydown', { key: 'Escape' })
+  // Without this a mouse closes the list before the click counts.
+  const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+  picker.get('.city').element.dispatchEvent(press)
+  expect(press.defaultPrevented).toBe(true)
+
+  // Without this the browser also empties the search, which opens the list again.
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+  ankara.element.dispatchEvent(escape)
+  await nextTick()
+  expect(escape.defaultPrevented).toBe(true)
   expect(open()).toBe(false)
   expect(document.activeElement).toBe(search.element)
 

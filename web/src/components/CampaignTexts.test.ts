@@ -787,7 +787,8 @@ test('a channel that is not part of the campaign has a card to add it, until the
   const page = await visit('/campaigns/7')
   expect(page.text()).toContain('This campaign has no email.')
   await box(page, 'SMS').trigger('click')
-  expect(alerts(page)).toContain('at least one channel')
+  expect(page.get('[aria-labelledby=sms-title] [role=alert]').text()).toContain('at least one channel')
+  expect(page.find('[aria-labelledby=email-title] [role=alert]').exists()).toBe(false)
   // Each channel can fix what the other one says, so there is only one message.
   campaign = approved(onlySMS)
   await box(page, 'Email').trigger('click')
@@ -808,6 +809,8 @@ test('saves one channel choice at a time, and none while the AI writes', async (
   await stream.send('done', draft({ texts, problems: [], version: 2 }))
   await box(page, 'SMS').trigger('click')
   await box(page, 'SMS').trigger('click')
+  await box(page, 'Email').trigger('click')
+  expect(alerts(page)).toBe('')
   expect(sent.filter(({ call }) => call === channels)).toHaveLength(1)
   expect(ticked(page)).toEqual([false, true]) // Only what is saved is ticked.
   answer(reply(200, savedAs({ channels: ['sms', 'email'], channels_source: 'marketer' })))

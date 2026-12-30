@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId, useTemplateRef, watch } from 'vue'
+import { showFully } from '../scroll'
 
 const props = defineProps<{ cities: string[] }>()
 const chosen = defineModel<string[]>({ required: true })
@@ -9,10 +10,7 @@ const search = ref('')
 const searchInput = useTemplateRef<HTMLInputElement>('searchInput')
 const list = useTemplateRef<HTMLElement>('list')
 const open = ref(false)
-watch(open, (isOpen) => {
-  // The list could open below the window or behind the approval. Tests have no layout, so they can't scroll.
-  if (isOpen && 'scrollIntoView' in HTMLElement.prototype) list.value?.scrollIntoView({ block: 'nearest' })
-}, { flush: 'post' })
+watch(open, (now) => { if (now) showFully(list.value) }, { flush: 'post' })
 
 const found = computed(() => {
   const wanted = simplify(search.value.trim())
@@ -52,7 +50,8 @@ function close() {
       </li>
     </ul>
     <label :for="`${id}-search`">Search cities</label>
-    <div class="search" @focusin="open = true" @focusout="focusLeft" @keydown.esc="close">
+    <!-- Escape would also empty the search, and typing opens the list again. -->
+    <div class="search" @focusin="open = true" @focusout="focusLeft" @keydown.esc.prevent="close">
       <input
         :id="`${id}-search`" ref="searchInput" v-model="search" class="input" type="search" autocomplete="off"
         placeholder="Type or choose…" @input="open = true" @click="open = true"

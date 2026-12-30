@@ -1,3 +1,8 @@
+<script lang="ts">
+/** The channel is the one that was clicked, so that the message can be shown there. */
+export type ChannelProblem = { channel: Channel; message: string }
+</script>
+
 <script setup lang="ts">
 import { onUnmounted, ref, watch } from 'vue'
 import { setChannels, type Campaign, type Channel } from '../api/campaign'
@@ -10,7 +15,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ changed: [campaign: Campaign]; reload: []; failed: []; saving: [now: boolean] }>()
 /** Why the last choice was not saved. Both channels share it, because each can fix what the other one says. */
-const problem = defineModel<string>('problem', { required: true })
+const problem = defineModel<ChannelProblem | undefined>('problem', { required: true })
 
 const labels: Record<Channel, string> = { sms: 'Send SMS', email: 'Send email' }
 const saving = ref(false)
@@ -22,12 +27,13 @@ async function toggle() {
   const { id, version, channels } = props.campaign
   const { channel } = props
   const chosen = channels.includes(channel) ? channels.filter((c) => c !== channel) : [...channels, channel]
+  const refuse = (message: string) => { problem.value = { channel, message } }
   if (chosen.length === 0) {
-    problem.value = 'A campaign needs at least one channel. Choose the other one first.'
+    refuse('A campaign needs at least one channel. Choose the other one first.')
     return
   }
   saving.value = true
-  problem.value = ''
+  problem.value = undefined
   const answer = await setChannels(id, version, chosen, page.signal)
   if (page.signal.aborted) return
   saving.value = false
@@ -36,15 +42,15 @@ async function toggle() {
       emit('changed', answer.campaign)
       break
     case 'changed':
-      problem.value = 'The campaign was changed in the meantime, so this choice was not saved. Check the channels, then choose again.'
+      refuse('The campaign was changed in the meantime, so this choice was not saved. Check the channels, then choose again.')
       emit('reload')
       break
     case 'approved':
-      problem.value = 'This campaign is already approved, so this choice was not saved.'
+      refuse('This campaign is already approved, so this choice was not saved.')
       emit('reload')
       break
     case 'failed':
-      problem.value = answer.message
+      refuse(answer.message)
       emit('failed')
   }
 }

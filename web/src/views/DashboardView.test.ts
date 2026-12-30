@@ -217,6 +217,21 @@ test('says when the live numbers are old, and keeps the list', async () => {
   expect(rows(page)).toHaveLength(1)
 })
 
+test('says what went wrong while the details are closed', async () => {
+  server(list([]))
+  const page = await visit('/campaigns')
+  await liveStreams[0]!.update(overview())
+  const note = () => page.get('[data-test=delivery-note]').text()
+  expect(note()).toBe('0 waiting for a retry, 0 failed')
+  await liveStreams[0]!.update(overview({
+    channels: {
+      sms: activity({ retrying: 1000, messages: { failed: 1, unknown: 2 } }),
+      email: activity({ retrying: 200, messages: { failed: 3, unknown: 1 } }),
+    },
+  }))
+  expect(note()).toBe('1,200 waiting for a retry, 4 failed, 3 may have arrived')
+})
+
 test('shows pauses, retries, totals and failures', async () => {
   server(list([]))
   const page = await visit('/campaigns')

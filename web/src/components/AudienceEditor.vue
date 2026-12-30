@@ -4,6 +4,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { openCampaign, previewRule, setRule, type Campaign, type OpenedCampaign } from '../api/campaign'
 import type { Condition } from '../api/segment'
 import { turkishTime } from '../campaign/format'
+import { vInView } from '../scroll'
 import { sameRule } from '../segment/draft'
 import RuleEditor from './RuleEditor.vue'
 
@@ -151,7 +152,7 @@ onUnmounted(() => {
       <button type="button" class="button" :aria-disabled="saving" @click="cancel">Cancel</button>
       <span id="save-audience-reason" role="status" data-test="save-audience-reason">{{ reason }}</span>
     </div>
-    <p v-if="problem" class="problem" role="alert" data-test="audience-problem">{{ problem }}</p>
+    <p v-if="problem" v-in-view class="problem" role="alert" data-test="audience-problem">{{ problem }}</p>
   </section>
 </template>
 

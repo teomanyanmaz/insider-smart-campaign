@@ -9,8 +9,9 @@ import {
   cleanLine, cleanTexts, fill, hasText, lostEdits, MAX_SMS_LENGTH, MAX_SUBJECT_LENGTH, nameIn, readText, sameTexts,
   VARIABLE, withText,
 } from '../campaign/text'
+import { vInView } from '../scroll'
 import CampaignTextField from './CampaignTextField.vue'
-import ChannelChoice from './ChannelChoice.vue'
+import ChannelChoice, { type ChannelProblem } from './ChannelChoice.vue'
 import LostEdits from './LostEdits.vue'
 
 type TextsState = 'writing' | 'saving' | 'unsaved'
@@ -63,7 +64,7 @@ const texts = computed(() =>
 const writing = computed(() => streamed.value !== undefined && !approved.value)
 const saving = ref(false)
 const savingChannels = ref(false)
-const channelProblem = ref('')
+const channelProblem = ref<ChannelProblem>()
 const busy = computed(() => writing.value || saving.value)
 const locked = computed(() => busy.value || approved.value)
 const state = computed(() => {
@@ -300,7 +301,6 @@ onUnmounted(() => {
       </label>
     </div>
     <LostEdits v-if="lost.length > 0 && edited" class="card" :texts="edited.texts" :fields="lost" @discard="discard" />
-    <p v-if="channelProblem && !approved" class="problem" role="alert">{{ channelProblem }}</p>
 
     <div v-if="missing.length > 0 && !writing && !approved" class="actions">
       <button
@@ -331,6 +331,9 @@ onUnmounted(() => {
               @failed="emit('failed')" @saving="savingChannels = $event"
             />
           </header>
+          <p v-if="channelProblem?.channel === 'sms' && !approved" v-in-view class="problem" role="alert">
+            {{ channelProblem.message }}
+          </p>
           <template v-if="shown('sms')">
             <p v-if="!selected('sms')" class="note">Not selected, so this text is kept but not sent.</p>
             <CampaignTextField
@@ -361,6 +364,9 @@ onUnmounted(() => {
               @failed="emit('failed')" @saving="savingChannels = $event"
             />
           </header>
+          <p v-if="channelProblem?.channel === 'email' && !approved" v-in-view class="problem" role="alert">
+            {{ channelProblem.message }}
+          </p>
           <template v-if="shown('email')">
             <p v-if="!selected('email')" class="note">Not selected, so this text is kept but not sent.</p>
             <CampaignTextField
@@ -401,8 +407,8 @@ onUnmounted(() => {
       </div>
     </form>
 
-    <p v-if="problem && !approved" class="problem" role="alert">{{ problem }}</p>
-    <div v-if="conflict && unsaved && !approved" role="alert">
+    <p v-if="problem && !approved" v-in-view class="problem" role="alert">{{ problem }}</p>
+    <div v-if="conflict && unsaved && !approved" v-in-view role="alert">
       <p class="problem">
         These texts were changed in another tab, so yours are not saved. Copy what you want to keep, then load the
         newest texts.

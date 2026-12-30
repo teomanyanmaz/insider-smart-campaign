@@ -17,8 +17,11 @@ const status = computed(() => {
   if (props.writing) return 'The campaign is checked when the AI has finished writing.'
   if (props.checking) return 'Checking again…'
   if (!props.review) return 'The campaign could not be checked.'
-  const { length } = props.review.blockers
-  if (length === 0) return 'Nothing blocks the approval.'
+  const { blockers: { length }, infos } = props.review
+  if (length === 0) {
+    if (infos.length === 0) return 'Nothing blocks the approval.'
+    return `Nothing blocks the approval, but there ${infos.length === 1 ? 'is 1 thing' : `are ${count(infos.length)} things`} to know.`
+  }
   return length === 1 ? '1 thing blocks the approval.' : `${count(length)} things block the approval.`
 })
 
@@ -32,7 +35,8 @@ function reload() {
 
 <template>
   <section class="card" aria-labelledby="review-title" :aria-busy="checking || writing">
-    <div class="review">
+    <!-- Focusable, because a long list has nothing else to scroll it from the keyboard. -->
+    <div class="review" tabindex="0" role="group" aria-labelledby="review-title">
       <h2 id="review-title" ref="title" tabindex="-1">Before you approve</h2>
       <p v-if="total" class="total" data-test="messages">Sends {{ total }}</p>
       <p role="status" data-test="review-status">{{ status }}</p>
@@ -73,24 +77,24 @@ p { margin: 0; }
 ul { margin: 0; padding-left: 1.25rem; }
 li { overflow-wrap: anywhere; }
 
-/* In view next to a long draft. A long list scrolls, so that it never covers the page. */
-@media (min-width: 60rem) and (min-height: 40rem) {
+/* In view next to a long draft. It has room for the usual warnings, and only a very long list scrolls. */
+@media (min-width: 70rem) and (min-height: 40rem) {
   section {
     position: sticky;
     bottom: 1rem;
     z-index: 2; /* Above the open list of cities. */
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) fit-content(45%);
     align-items: center;
     padding-block: 0.875rem;
     box-shadow: 0 0.5rem 1.5rem rgb(31 46 41 / 0.18);
   }
-  .review { max-height: 9rem; overflow-y: auto; }
+  .review { max-height: 35vh; overflow-y: auto; }
 }
 </style>
 
 <style>
 /* What gets the focus or is being typed in stays above the sticky part. */
-@media (min-width: 60rem) and (min-height: 40rem) {
-  html:has(#review-title) { scroll-padding-bottom: 13rem; }
+@media (min-width: 70rem) and (min-height: 40rem) {
+  html:has(#review-title) { scroll-padding-bottom: calc(35vh + 4rem); }
 }
 </style>

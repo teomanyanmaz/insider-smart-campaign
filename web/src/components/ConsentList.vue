@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import type { Channel } from '../api/campaign'
 import { openPeople, setConsent, type Person } from '../api/people'
 import { channelNames, turkishClock } from '../campaign/format'
@@ -28,6 +28,10 @@ const failedPlace = ref<number | null>(null)
 const saving = ref('')
 const saveProblem = ref('')
 let newest = 0
+/** The last `sending` that was certain. It stays when the connection is lost. */
+let known = props.sending
+/** True until a button moves the focus to the title. Before that, the title only has it from the start. */
+let untouched = true
 
 /** Loads the people who wait for a message, or everybody after a person. 0 starts from the beginning. */
 async function load(after: number | null) {
@@ -63,6 +67,7 @@ const busy = computed(() => loading.value || saving.value !== '')
 /** For the buttons that disappear, so that the focus doesn't get lost with them. */
 function loadFromTitle(after: number | null) {
   if (busy.value) return
+  untouched = false
   title.value?.focus({ preventScroll: true })
   void load(after)
 }
@@ -94,8 +99,13 @@ async function change(person: Person, channel: Channel) {
 
 // When sending starts, the list shows who can still be changed. Not while somebody is
 // using it, because the row under the pointer or the focus would become another person.
-watch(() => props.sending, (now, before) => {
-  if (now && before === false && !saving.value && !section.value?.contains(document.activeElement)) void load(null)
+watch(() => props.sending, (now) => {
+  if (now === undefined) return
+  const started = now && known === false
+  known = now
+  const focused = document.activeElement
+  const inUse = section.value?.contains(focused) && !(untouched && focused === title.value)
+  if (started && !saving.value && !inUse) void load(null)
 })
 
 // Says when, because a message can leave the queue right after the list was loaded.
@@ -108,6 +118,10 @@ const description = computed(() => {
 })
 
 void load(null)
+onMounted(() => {
+  // The link on the dashboard is gone. One in the menu keeps the focus.
+  if (document.activeElement === document.body) title.value?.focus()
+})
 onUnmounted(() => page.abort())
 </script>
 

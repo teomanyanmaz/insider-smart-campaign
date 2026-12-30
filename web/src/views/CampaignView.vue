@@ -8,6 +8,7 @@ import type { Condition, PreviewResult } from '../api/segment'
 import { sameTexts } from '../campaign/text'
 import { channelNames, turkishTime } from '../campaign/format'
 import { usePageTitle } from '../router/title'
+import { vInView } from '../scroll'
 import { sameRule } from '../segment/draft'
 import AudienceCounts from '../components/AudienceCounts.vue'
 import AudienceEditor from '../components/AudienceEditor.vue'
@@ -341,7 +342,7 @@ onUnmounted(() => {
                   {{ item.ignored ? 'Undo' : 'Continue without this' }}
                 </button>
               </div>
-              <p v-if="problems.has(index) && !approved" class="problem" role="alert">{{ problems.get(index) }}</p>
+              <p v-if="problems.has(index) && !approved" v-in-view class="problem" role="alert">{{ problems.get(index) }}</p>
             </UnsupportedPart>
           </ul>
         </section>

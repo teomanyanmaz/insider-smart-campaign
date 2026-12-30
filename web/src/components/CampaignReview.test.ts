@@ -53,6 +53,13 @@ test.each([
   expect(line.exists() ? line.text() : undefined).toBe(want)
 })
 
+test.each([[1, 'is 1 thing'], [2, 'are 2 things']])('says that there is something to know: %i', async (n, want) => {
+  const infos = Array.from({ length: n }, (_, i) => ({ message: `Info ${i}`, campaign_id: null }))
+  stubServer(() => reply(200, opened({ review: ready({ infos }) })))
+  const page = await visit('/campaigns/7')
+  expect(status(page)).toBe(`Nothing blocks the approval, but there ${want} to know.`)
+})
+
 test('says when nothing blocks, and that a broad audience needs the number typed', async () => {
   stubServer(() => reply(200, opened({ review: ready({ confirm: 400 }) })))
   const page = await visit('/campaigns/7')
