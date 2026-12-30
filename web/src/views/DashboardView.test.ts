@@ -51,6 +51,35 @@ test('shows the rate per channel and all campaigns', async () => {
   ])
 })
 
+test('shows first what is being sent, with the progress of each channel', async () => {
+  server(list([approved(9, progress({ queued: 6, sent: 4 }, { queued: 1 }))]))
+  const page = await visit('/campaigns')
+  await liveStreams[0]!.update(overview({
+    sending: [
+      { campaign_id: 9, progress: progress({ queued: 5, sent: 4, failed: 1 }, { sent: 1 }) },
+      { campaign_id: 2, progress: progress({ queued: 3 }) }, // Too old for the first page of the list.
+    ],
+  }))
+  expect(page.findAll('h2').map((h) => h.text()).slice(0, 3)).toEqual(['Being sent now', 'Send rate', 'Campaigns'])
+  const sending = page.findAll('[data-test=sending]')
+  expect(sending.map(words)).toEqual(['Brief 9 SMS 4 of 10 sent Email 1 of 1 sent', 'Campaign 2 SMS 0 of 3 sent'])
+  expect(sending[0]!.get('a').attributes('href')).toBe('/campaigns/9')
+  const bar = sending[0]!.get('progress')
+  expect([bar.attributes('value'), bar.attributes('max')]).toEqual(['5', '10'])
+
+  ;(sending[0]!.get('a').element as HTMLElement).focus()
+  await liveStreams[0]!.update(overview())
+  expect(page.find('[data-test=sending]').exists()).toBe(false)
+  expect(document.activeElement?.textContent).toBe('Being sent now') // The link that had the focus is gone.
+})
+
+test('has a button for a new campaign above the list', async () => {
+  server(list([draft(1)]))
+  const page = await visit('/campaigns')
+  const links = page.findAll('main a').filter((a) => a.attributes('href') === '/campaigns/new')
+  expect(links.map((a) => a.text())).toEqual(['New campaign'])
+})
+
 test('a click opens the campaign', async () => {
   server(list([draft(8)]))
   const page = await visit('/campaigns')

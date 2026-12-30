@@ -75,6 +75,7 @@ function remove(city: string) {
   border: 0;
   cursor: pointer;
 }
+.chosen button:hover { color: var(--text); }
 
 .list {
   display: grid;

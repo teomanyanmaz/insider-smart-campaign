@@ -13,6 +13,8 @@
   --sms-tint: #f7e9f3;
   --email: #1c5fb0;
   --email-tint: #e6effa;
+  /* For bars. Brighter than the red of texts, which is too close to the colour of SMS. */
+  --failed: #e5532d;
   color: var(--text);
   background: var(--page);
   accent-color: var(--accent);
@@ -61,6 +63,7 @@ label { font-size: 0.875rem; }
 }
 .input[aria-invalid='true'] { border-color: var(--danger); }
 .button {
+  text-decoration: none; /* Some are links. */
   padding: 0.4375rem 0.875rem;
   font: inherit;
   color: inherit;

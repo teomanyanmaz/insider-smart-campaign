@@ -2,6 +2,7 @@
 import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { followOverview, openCampaigns, total, type CampaignSummary } from '../api/dashboard'
 import { channelNames, count, turkishTime } from '../campaign/format'
+import ChannelProgress from '../components/ChannelProgress.vue'
 import ConsentList from '../components/ConsentList.vue'
 import RecentFailures from '../components/RecentFailures.vue'
 import SendingTotals from '../components/SendingTotals.vue'
@@ -10,6 +11,7 @@ import { usePageTitle } from '../router/title'
 
 usePageTitle(() => 'Dashboard')
 const items = useTemplateRef<HTMLLIElement[]>('items')
+const sendingTitle = useTemplateRef<HTMLHeadingElement>('sendingTitle')
 const listTitle = useTemplateRef<HTMLHeadingElement>('listTitle')
 const showMore = useTemplateRef<HTMLButtonElement>('showMore')
 const tryAgain = useTemplateRef<HTMLButtonElement>('tryAgain')
@@ -109,6 +111,20 @@ const rows = computed(() => campaigns.value.map((c) => {
   }
 }))
 
+const sendingNow = computed(() => (overview.value?.sending ?? []).map(({ campaign_id: id, progress }) => ({
+  id,
+  // An older campaign may not be in the list yet.
+  brief: campaigns.value.find((c) => c.id === id)?.brief ?? `Campaign ${id}`,
+  channels: (['sms', 'email'] as const)
+    .map((channel) => ({ channel, counts: progress[channel] }))
+    .filter(({ counts }) => total(counts) > 0),
+})))
+watch(sendingNow, (now) => {
+  const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.sending : undefined
+  // It is finished, so its link disappears.
+  if (focused && !now.some((c) => String(c.id) === focused)) sendingTitle.value?.focus({ preventScroll: true })
+})
+
 const listStatus = computed(() => {
   if (!loaded.value) return problem.value ? '' : 'Loading the campaigns…'
   return campaigns.value.length === 0 ? 'There are no campaigns yet.' : ''
@@ -121,28 +137,29 @@ onUnmounted(() => page.abort())
 <template>
   <h1>Dashboard</h1>
   <div class="sections">
-    <section class="card" aria-labelledby="rate-title">
-      <h2 id="rate-title">Send rate</h2>
-      <p role="status" data-test="rate-status">{{ sendingStatus }}</p>
-      <SendRate v-if="overview" :overview="overview" :class="{ old: lost }" />
-      <p class="note">
-        For all campaigns together. The big number is what was sent. Sending stays a bit below the limit on purpose.
-      </p>
-    </section>
-
-    <template v-if="overview">
-      <section class="card" aria-labelledby="totals-title">
-        <h2 id="totals-title">Totals</h2>
-        <SendingTotals :channels="overview.channels" :class="{ old: lost }" />
+    <div class="sheet">
+      <section class="card" aria-labelledby="sending-title">
+        <h2 id="sending-title" ref="sendingTitle" tabindex="-1">Being sent now</h2>
+        <p role="status" data-test="rate-status">{{ sendingStatus }}</p>
+        <div v-for="c in sendingNow" :key="c.id" :class="['sending', { old: lost }]" data-test="sending">
+          <RouterLink :to="`/campaigns/${c.id}`" class="brief" :data-sending="c.id">{{ c.brief }}</RouterLink>
+          <ChannelProgress v-for="p in c.channels" :key="p.channel" :channel="p.channel" :counts="p.counts" />
+        </div>
       </section>
-      <section class="card" aria-labelledby="failures-title">
-        <h2 id="failures-title">Recent failures</h2>
-        <RecentFailures :failures="overview.failures" :class="{ old: lost }" />
+      <section v-if="overview" class="card" aria-labelledby="rate-title">
+        <h2 id="rate-title">Send rate</h2>
+        <SendRate :overview="overview" :class="{ old: lost }" />
+        <p class="note">
+          For all campaigns together. The big number is what was sent. Sending stays a bit below the limit on purpose.
+        </p>
       </section>
-    </template>
+    </div>
 
     <section class="card" aria-labelledby="list-title" :aria-busy="loading">
-      <h2 id="list-title" ref="listTitle" tabindex="-1">Campaigns</h2>
+      <div class="line head">
+        <h2 id="list-title" ref="listTitle" tabindex="-1">Campaigns</h2>
+        <RouterLink v-if="rows.length > 0" to="/campaigns/new" class="button main">New campaign</RouterLink>
+      </div>
       <p v-if="listStatus" role="status" data-test="list-status">{{ listStatus }}</p>
       <RouterLink v-if="loaded && rows.length === 0" to="/campaigns/new">Create a campaign</RouterLink>
       <ul v-if="rows.length > 0">
@@ -171,11 +188,29 @@ onUnmounted(() => page.abort())
     </section>
 
     <ConsentList :sending="overview && overview.sending.length > 0" />
+
+    <div v-if="overview" class="sheet split">
+      <section class="card" aria-labelledby="totals-title">
+        <h2 id="totals-title">Totals</h2>
+        <SendingTotals :channels="overview.channels" :class="{ old: lost }" />
+      </section>
+      <section class="card" aria-labelledby="failures-title">
+        <h2 id="failures-title">Recent failures</h2>
+        <RecentFailures :failures="overview.failures" :class="{ old: lost }" />
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.sections { display: grid; gap: 1rem; }
+.sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+.sending { margin-top: 1rem; }
+.line.head { align-items: center; margin-bottom: 0.75rem; }
+.head h2 { margin: 0; }
+@media (min-width: 60rem) {
+  .split { display: grid; grid-template-columns: 3fr 2fr; }
+  .split > .card + .card { border-top: 0; border-left: 1px solid var(--line); }
+}
 p { margin: 0 0 0.5rem; }
 p.note { margin: 0.5rem 0 0; }
 .old { opacity: 0.45; }
@@ -185,6 +220,7 @@ li { padding: 0.75rem 0; border-top: 1px solid var(--line); }
 .line.note { flex-wrap: wrap; }
 /* The brief can be long, and its start is enough to recognise it. */
 .brief { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sending .brief { display: -webkit-box; margin-bottom: 0.5rem; font-size: 1.1875rem; font-weight: 600; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .badge { flex: none; }
 .sent { font-variant-numeric: tabular-nums; }
 </style>

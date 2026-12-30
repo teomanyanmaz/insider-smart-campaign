@@ -159,8 +159,15 @@ onUnmounted(() => page.abort())
 
 <style scoped>
 p { margin: 0 0 0.5rem; }
-ul { margin: 0 0 0.75rem; padding: 0; list-style: none; }
-li { display: grid; gap: 0.375rem; padding: 0.75rem 0; border-top: 1px solid var(--line); }
+ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+  gap: 0 3rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+li { display: grid; align-content: start; gap: 0.375rem; padding: 0.75rem 0; border-top: 1px solid var(--line); }
 .name { font-weight: 600; }
 .line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.25rem 0.75rem; }
 li .line { font-size: 0.875rem; }

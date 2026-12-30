@@ -70,8 +70,8 @@ figure { margin: 0.75rem 0 0; font-size: 0.875rem; }
 svg { display: block; width: 100%; height: 6.25rem; border-bottom: 1px solid var(--control); }
 .target { fill: transparent; }
 .pointed .target { fill: var(--line); }
-.accepted { fill: var(--accent); }
-.failed { fill: var(--danger); }
+.accepted { fill: var(--channel); }
+.failed { fill: var(--failed); }
 .limit { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; pointer-events: none; }
 .limit-name { position: absolute; top: 0; right: 0; font-size: 0.75rem; line-height: 1.25rem; color: var(--muted); pointer-events: none; }
 .axis { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); }

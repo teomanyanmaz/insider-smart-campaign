@@ -46,6 +46,19 @@ test('more requests than the limit still fit', () => {
   expect([bar.attributes('y'), bar.attributes('height')]).toEqual(['0', '100'])
 })
 
+test('says that nothing happened instead of showing two empty graphs', () => {
+  const quiet = show()
+  expect(quiet.get('[data-test=quiet]').text()).toBe('There were no requests in the last minute.')
+  expect(quiet.find('svg').exists()).toBe(false)
+  expect(quiet.get('[data-test=rate-sms]').text()).toContain('Limit 100')
+  // With requests on one channel both are shown, so that they can be compared.
+  const busy = show(activity({ seconds: [{ requests: 1, failed: 0 }] }))
+  expect(busy.find('[data-test=quiet]').exists()).toBe(false)
+  expect(busy.findAll('svg')).toHaveLength(2)
+  // The rate can know about the first requests before the graph does.
+  expect(show(activity(), { per_second: { sms: 90, email: 0 } }).find('[data-test=quiet]').exists()).toBe(false)
+})
+
 test('the same numbers are in a table, the newest first', async () => {
   const page = show(activity({ seconds: [{ requests: 90, failed: 4 }, { requests: 7, failed: 0 }] }))
   expect(page.find('table').exists()).toBe(false)
@@ -55,6 +68,10 @@ test('the same numbers are in a table, the newest first', async () => {
   const rows = page.findAll('tbody tr').map(words)
   expect(rows).toHaveLength(60)
   expect(rows.slice(0, 2)).toEqual(['2 7 0 0 0', '3 90 4 0 0'])
+
+  await page.setProps({ overview: overview() as Overview })
+  expect(page.find('svg').exists()).toBe(false)
+  expect((page.get('details').element as HTMLDetailsElement).open).toBe(true) // It doesn't close by itself.
 })
 
 test.each([[1, '1 more second'], [1000, '1 more second'], [1001, '2 more seconds'], [300_000, '300 more seconds']])(

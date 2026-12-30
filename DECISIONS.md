@@ -162,6 +162,7 @@ Decided while building step 8.
 - **The crash test kills a real worker process.** Setting the database to what a crash should leave behind is faster, but only tests our own idea of a crash. The lease is cut to 2 seconds afterwards, because waiting for 30 proves nothing more.
 - **"Recent failures" leaves out 429s.** One pause refuses many requests at once, and they would hide every other failure. They are still in the totals and the graph, and the pause itself is shown.
 - **The graph uses whole seconds of the clock.** Counting back from now would give every bar a new number with each update. The newest whole second is left out, because many of its answers aren't there yet.
+- **Failed requests are part of the bar, not below the line.** The full height of a bar is what counts toward the limit, because failed requests count too. Drawing them downwards would make them easier to see, but then no bar could be compared with the limit.
 - **The dashboard counts all messages again every second.** With thousands of messages this takes milliseconds, and the numbers can't drift. With millions it would need a summary table.
 
 ## Claude and evals

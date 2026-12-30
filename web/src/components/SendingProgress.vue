@@ -2,7 +2,8 @@
 import { computed, watch } from 'vue'
 import type { MessageStatus } from '../api/campaign'
 import { followProgress, total, type Counts } from '../api/dashboard'
-import { channelNames, count, duration, messageStatuses } from '../campaign/format'
+import { count, duration, messageStatuses } from '../campaign/format'
+import ChannelProgress from './ChannelProgress.vue'
 
 const props = defineProps<{ campaignId: number }>()
 const emit = defineEmits<{ finished: [] }>()
@@ -19,11 +20,8 @@ const status = computed(() => {
 const others = Object.keys(messageStatuses).filter((name) => name !== 'sent') as MessageStatus[]
 
 function describe(counts: Counts) {
-  const all = total(counts)
   return {
-    all,
-    done: all - counts.queued,
-    sent: `${count(counts.sent)} of ${count(all)} sent`,
+    counts,
     others: others.filter((name) => counts[name] > 0).map((name) => ({ name: messageStatuses[name].name, count: count(counts[name]) })),
     time: counts.took_ms === null ? '' :
       `Took ${duration(counts.took_ms)}${counts.average === null ? '' : `, on average ${count(counts.average)} per second`}.`,
@@ -35,7 +33,7 @@ const channels = computed(() => {
   if (!value) return []
   return (['sms', 'email'] as const)
     .map((channel) => ({ channel, ...describe(value[channel]) }))
-    .filter(({ all }) => all > 0)
+    .filter(({ counts }) => total(counts) > 0)
 })
 </script>
 
@@ -43,12 +41,8 @@ const channels = computed(() => {
   <section class="card" aria-labelledby="sending-title">
     <h2 id="sending-title">Sending</h2>
     <p role="status" data-test="sending-status">{{ status }}</p>
-    <div v-for="item in channels" :key="item.channel" :class="['channel', `channel-${item.channel}`, { old: lost }]" data-test="sending-channel">
-      <div class="line">
-        <label :for="`sending-${item.channel}`">{{ channelNames[item.channel] }}</label>
-        <span>{{ item.sent }}</span>
-      </div>
-      <progress :id="`sending-${item.channel}`" :value="item.done" :max="item.all" />
+    <div v-for="item in channels" :key="item.channel" :class="['channel', { old: lost }]" data-test="sending-channel">
+      <ChannelProgress :channel="item.channel" :counts="item.counts" />
       <dl v-if="item.others.length > 0">
         <div v-for="other in item.others" :key="other.name"><dt>{{ other.name }}</dt><dd>{{ other.count }}</dd></div>
       </dl>
@@ -61,9 +55,6 @@ const channels = computed(() => {
 p { margin: 0; }
 .channel { margin-top: 1rem; }
 .old { opacity: 0.45; }
-.line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 0.75rem; font-variant-numeric: tabular-nums; }
-.line label { font-size: inherit; font-weight: 600; }
-progress { display: block; width: 100%; height: 0.5rem; margin: 0.25rem 0 0.5rem; accent-color: var(--channel); }
 dl { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin: 0; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 dl > div { display: flex; gap: 0.375rem; }
 dt { color: var(--muted); }
