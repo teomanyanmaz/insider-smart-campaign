@@ -33,6 +33,7 @@ Vue was the expected frontend choice even though the mail gives other options, s
 
 ## AI
 - **LLM output is always untrusted.** It gets the same checks as human edits, and is checked again at approval. Trusting it after one check would leave a gap if stored data changes. Misleading but valid text can still only be caught by the marketer.
+- **The brief is untrusted too (prompt injection).** Claude gets it as marked data, separate from the instructions, and has no tools, user data or way to approve or send. We don't try to detect bad briefs, because a filter for suspicious words is easy to get around. Instead, code checks everything Claude returns: only known fields and values, no consent field, and a link that isn't in the brief blocks approval. The evals include injection briefs.
 - **Rules are small JSON with a fixed shape.** Claude fills in fields we define, and our code turns them into SQL. Nested AND/OR groups would express more, but are harder to validate and to explain to the marketer. Letting Claude write SQL was never an option.
 - **Claude never writes a calendar date.** It answers with `{"days_ago": 30}` or the name of a period such as "last month", and our code works out the dates in Turkish time. Letting it write dates needs less code, but it could get today's date wrong.
 - **Consent is not part of the segment rule.** Code adds it to every audience query and checks it again before each send. If it were a rule field, a wrong or manipulated Claude answer could remove it.

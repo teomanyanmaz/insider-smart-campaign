@@ -692,7 +692,7 @@ Approved on 2026-12-30. This is only the first part, changing the rule of a draf
 
 `make test-browser` clicks through the full flow in a real browser, also in Docker and with no API key: an example brief, an edited text, a typed confirmation, the approval, one consent withdrawn while messages are being sent, and the end result. Provider faults are off, so every message has a known end. It uses its own containers and database.
 
-`make eval` runs about 25 Turkish and English briefs, including injection and unsupported cases. It compares the resulting audience with the expected one and checks content rules. With the mock it only proves the pipeline works; real accuracy needs an API key.
+`make eval` runs 31 Turkish and English briefs, including injection and unsupported cases. It compares the resulting audience with the expected one and checks content rules. With the mock it only proves the pipeline works; real accuracy needs an API key.
 
 The set also includes the briefs that were hard for the mock, because Claude can make the same mistakes: two groups in one brief, "don't send to …" and other exclusions, a description after the message or in its own sentence ("… about our sale who are rich"), a description without "who" or "that" ("Email customers in Izmir we send offers to", which the mock misses), and a count with a time window before it. Except for the one that the mock misses, they are in `internal/llm/mock_test.go`.
 

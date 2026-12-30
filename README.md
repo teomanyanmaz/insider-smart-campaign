@@ -133,6 +133,7 @@ The latest results of Claude are in [evals/report.md](evals/report.md). Claude p
 
 ## Limitations
 
+- Scheduled sending, A/B variants, content in each user's language and a CI pipeline are not built. We focused on the core flow.
 - The mock AI only knows common phrases. It can miss a description of people without telling you, so check the rule and the counts before you approve.
 - The app can't tell whether a text is true or misleading. Read it before you approve.
 - An audience always starts from a brief. You can change it, but not build a campaign without one.
