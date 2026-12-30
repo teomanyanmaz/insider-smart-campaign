@@ -14,6 +14,15 @@ export function emptyDraft(id: number): Draft {
   return { id, field: '', op: '', cities: [], number: '', period: '' }
 }
 
+/** The reverse of toCondition, to edit a rule that already exists. */
+export function fromCondition(id: number, { field, op, value }: Condition): Draft {
+  const draft = { ...emptyDraft(id), field, op }
+  if (value === true) return draft
+  if (typeof value === 'number') return { ...draft, number: value }
+  if (Array.isArray(value)) return { ...draft, cities: value }
+  return 'period' in value ? { ...draft, period: value.period } : { ...draft, number: value.days_ago }
+}
+
 /** Returns undefined while something is still missing. The backend decides if the values are valid. */
 export function toCondition(draft: Draft, fields: Field[]): Condition | undefined {
   const operator = fields.find((f) => f.name === draft.field)?.operators.find((o) => o.name === draft.op)
