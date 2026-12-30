@@ -64,6 +64,12 @@ export interface Campaign {
   channels_source: ChannelsSource
   unsupported: UnsupportedItem[]
   ai_source: Source
+  /** Why the mock AI read the brief instead of Claude. Missing when it didn't take over. */
+  ai_fallback?: string
+  /** Missing when no AI wrote a text. */
+  texts_source?: Source
+  /** Like `ai_fallback`, for the texts. */
+  texts_fallback?: string
   /** Only a draft can be changed. */
   status: Status
   version: number
@@ -121,7 +127,7 @@ export interface ReviewInfo {
 
 export type CreateResult =
   | { status: 'ok'; campaign: Campaign }
-  | { status: 'no_audience'; unsupported: Unsupported[] }
+  | { status: 'no_audience'; unsupported: Unsupported[]; fallback?: string }
   | { status: 'failed'; message: string }
 
 /** `next` says what can help: the same request again, a new campaign, or either. */
@@ -178,13 +184,16 @@ export async function createCampaign(brief: string, signal: AbortSignal): Promis
     case 413:
       return failed('This text is too large. Shorten it, then try again.')
     case 422:
-      if (isObject(body) && isListOf(body.unsupported, isUnsupported)) {
-        return { status: 'no_audience', unsupported: body.unsupported }
+      if (isObject(body) && isListOf(body.unsupported, isUnsupported) && isMissingOr(body.ai_fallback, isString)) {
+        return { status: 'no_audience', unsupported: body.unsupported, fallback: body.ai_fallback }
       }
       return failed('The brief is empty or too long. Change it, then try again.')
     case 429:
       return failed(`Too many briefs are being read right now. Try again ${waitTime(response)}.`)
     case 502:
+      if (isObject(body) && body.code === 'refused') {
+        return failed('The AI refused this brief. Change it, then try again.')
+      }
       return failed('The AI could not read the brief. Try again, or use other words.')
     case 503:
       return failed('The database took too long. Try again in a moment.')
@@ -374,6 +383,9 @@ export const isMessageStatus = isOneOf(messageStatuses)
 const isReason = isOneOf(reasons)
 const isTextField = isOneOf(textFields)
 
+const isMissingOr = <T>(value: unknown, check: (value: unknown) => value is T): value is T | undefined =>
+  value === undefined || check(value)
+
 function isUnsupported(value: unknown): value is Unsupported {
   return isObject(value) && isString(value.text) && isReason(value.reason) && isString(value.explanation)
 }
@@ -419,6 +431,9 @@ function isCampaign(value: unknown): value is Campaign {
     isChannelsSource(value.channels_source) &&
     isListOf(value.unsupported, isUnsupportedItem) &&
     isSource(value.ai_source) &&
+    isMissingOr(value.ai_fallback, isString) &&
+    isMissingOr(value.texts_source, isSource) &&
+    isMissingOr(value.texts_fallback, isString) &&
     isStatus(value.status) &&
     isCount(value.version) &&
     isTime(value.created_at) &&

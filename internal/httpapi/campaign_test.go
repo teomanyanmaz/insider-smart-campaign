@@ -161,6 +161,28 @@ func TestCampaignResponses(t *testing.T) {
 	}
 }
 
+func TestTheResponseSaysWhichAIWasUsed(t *testing.T) {
+	rejected := campaign.FallbackKeyRejected.Explain()
+	for _, tt := range []struct {
+		name     string
+		read, by campaign.Author
+		want     string
+	}{
+		{"Claude", campaign.Author{Source: campaign.SourceClaude}, campaign.Author{Source: campaign.SourceClaude},
+			`"ai_source":"claude","texts_source":"claude","status"`},
+		{"no text yet", campaign.Author{Source: campaign.SourceMock, Fallback: campaign.FallbackKeyRejected}, campaign.Author{},
+			`"ai_source":"mock","ai_fallback":"` + rejected + `","status"`},
+		{"the mock wrote", campaign.Author{Source: campaign.SourceClaude}, campaign.Author{Source: campaign.SourceMock, Fallback: campaign.FallbackKeyRejected},
+			`"ai_source":"claude","texts_source":"mock","texts_fallback":"` + rejected + `","status"`},
+	} {
+		fake := &fakeCampaigns{draft: campaign.Draft{NewDraft: campaign.NewDraft{Source: tt.read.Source, Fallback: tt.read.Fallback}, TextsBy: tt.by}}
+		rec := sendTo(Campaigns{Drafter: fake, Writer: fake, Store: fake}, "GET", "/api/campaigns/7", "")
+		if !strings.Contains(rec.Body.String(), tt.want) {
+			t.Errorf("%s: got %s\nwant %s", tt.name, rec.Body, tt.want)
+		}
+	}
+}
+
 func TestTheReviewOfADraft(t *testing.T) {
 	rule, err := segment.Parse([]byte(`{"conditions": [{"field": "all_users", "op": "is", "value": true}]}`))
 	if err != nil {
@@ -217,6 +239,10 @@ func TestCampaignErrors(t *testing.T) {
 		{"AI down", create, aiFailed(secret), 502, `the AI could not read the brief`, ""},
 		{"AI too slow", create, aiFailed(context.DeadlineExceeded), 502, `the AI could not read the brief`, ""},
 		{"AI invalid", create, aiFailed(campaign.ErrInvalidOutput), 502, `the AI could not read the brief`, ""},
+		{"AI refused", create, aiFailed(campaign.ErrRefused), 502,
+			`{"error":"the AI refused this brief, change it and try again","code":"refused"}`, ""},
+		{"no audience for the mock AI", create, &campaign.NoAudienceError{Fallback: campaign.FallbackBusy}, 422,
+			`"unsupported":[],"ai_fallback":"` + campaign.FallbackBusy.Explain() + `"}`, ""},
 		{"not saved", create, secret, 500, `something went wrong`, ""},
 		{"database too slow", create, context.DeadlineExceeded, 503, `try again`, ""},
 		{"unknown campaign", open, fmt.Errorf("open: %w", campaign.ErrNotFound), 404, `not found`, ""},

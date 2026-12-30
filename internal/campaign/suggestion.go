@@ -82,7 +82,9 @@ type Suggestion struct {
 
 // SegmentAI reads a brief and answers in JSON. The answer is untrusted.
 type SegmentAI interface {
-	// SuggestSegment gets the problems of its previous answer when it is asked again.
+	// SuggestSegment gets the problems of its previous answer when it is asked
+	// again. It returns ErrUnfinished, ErrRefused or a *CallError when it can say
+	// what went wrong.
 	SuggestSegment(ctx context.Context, brief string, problems []string) ([]byte, error)
 }
 
@@ -93,6 +95,10 @@ func Suggest(ctx context.Context, ai SegmentAI, brief string) (Suggestion, error
 	var problems []string
 	for range maxAttempts {
 		output, err := ai.SuggestSegment(ctx, brief, problems)
+		if errors.Is(err, ErrUnfinished) {
+			problems = []string{ErrUnfinished.Error()}
+			continue
+		}
 		if err != nil {
 			return Suggestion{}, fmt.Errorf("ask the AI for a segment: %w", err)
 		}

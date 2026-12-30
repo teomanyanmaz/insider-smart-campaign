@@ -55,8 +55,16 @@ func TestSavedDraftIsReadBackUnchanged(t *testing.T) {
 	both := newDraft(t, rule("order_count", "gte", "2"))
 	both.Channels, both.ChannelsSource = []campaign.Channel{campaign.ChannelSMS, campaign.ChannelEmail}, campaign.ChannelsFromBrief
 	both.Unsupported, both.Source = nil, campaign.SourceClaude
+	drafts := []campaign.NewDraft{newDraft(t, during("purchased", "last_month")), both}
+	// Every reason, because the database has its own list of them.
+	for _, reason := range []campaign.FallbackReason{campaign.FallbackKeyRejected, campaign.FallbackNoCredit, campaign.FallbackBusy,
+		campaign.FallbackUnreachable, campaign.FallbackTooSlow, campaign.FallbackFailed} {
+		fallback := newDraft(t, rule("all_users", "is", "true"))
+		fallback.Fallback = reason
+		drafts = append(drafts, fallback)
+	}
 
-	for _, want := range []campaign.NewDraft{newDraft(t, during("purchased", "last_month")), both} {
+	for _, want := range drafts {
 		saved := save(t, db, want)
 		opened, _, err := db.OpenCampaign(t.Context(), saved.ID)
 		if err != nil {
@@ -227,6 +235,7 @@ func TestSaveDraftRefusesInvalidDrafts(t *testing.T) {
 		"no channel":      func(d *campaign.NewDraft) { d.Channels = []campaign.Channel{} },
 		"unknown channel": func(d *campaign.NewDraft) { d.Channels = []campaign.Channel{"whatsapp"} },
 		"unknown AI":      func(d *campaign.NewDraft) { d.Source = "other" },
+		"unknown reason":  func(d *campaign.NewDraft) { d.Fallback = "other" },
 		"unknown source":  func(d *campaign.NewDraft) { d.ChannelsSource = "" },
 	} {
 		draft := newDraft(t, rule("all_users", "is", "true"))

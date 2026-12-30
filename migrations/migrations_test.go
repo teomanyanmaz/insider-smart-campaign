@@ -73,4 +73,16 @@ func TestOldDraftsGetEmptyTexts(t *testing.T) {
 	if drafts != 2 {
 		t.Errorf("%d of 2 old drafts are still drafts", drafts)
 	}
+
+	// Before Claude, every text that wasn't typed came from the mock AI.
+	run("UPDATE campaigns SET email_body = 'a' WHERE brief = 'default'")
+	migrate("00010_ai_fallback.sql")
+	var named, written string
+	if err := tx.QueryRow(t.Context(), `SELECT max(texts_source) FILTER (WHERE brief = 'named'), max(texts_source) FILTER (WHERE brief = 'default')
+		FROM campaigns`).Scan(&named, &written); err != nil {
+		t.Fatal(err)
+	}
+	if named != "" || written != "mock" {
+		t.Errorf("texts from %q without a text and %q with one", named, written)
+	}
 }

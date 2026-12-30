@@ -173,6 +173,8 @@ test('leaving the page stops the AI, and late pieces change nothing', async () =
 test.each([
   ['an error from the AI', 'The AI could not write the texts, try again.', 0,
     (s: ReturnType<typeof eventStream>) => s.send('error', { error: 'the AI could not write the texts, try again' })],
+  ['a refusal', 'The AI refused, edit the brief.', 0,
+    (s: ReturnType<typeof eventStream>) => s.send('error', { error: 'the AI refused, edit the brief', code: 'refused' })],
   ['a lost connection', 'The connection was lost', 1, (s: ReturnType<typeof eventStream>) => s.breakOff()],
   ['a stream without an end', 'The connection was lost', 1, (s: ReturnType<typeof eventStream>) => s.end()],
   ['a broken result', 'unexpected', 1, (s: ReturnType<typeof eventStream>) => s.send('done', { id: 7 })],

@@ -32,7 +32,7 @@ var everySave = map[string]func(ctx context.Context, db *Store, id int64) (campa
 		return db.SetIgnored(ctx, id, 0, true)
 	},
 	"AI texts": func(ctx context.Context, db *Store, id int64) (campaign.Draft, error) {
-		return db.FillTexts(ctx, id, content.Texts{SMS: "ai", Fallback: "ai"})
+		return db.FillTexts(ctx, id, content.Texts{SMS: "ai", Fallback: "ai"}, campaign.Author{Source: campaign.SourceMock})
 	},
 }
 

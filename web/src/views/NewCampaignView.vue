@@ -66,6 +66,7 @@ onUnmounted(() => page.abort())
   <p v-if="result?.status === 'failed'" class="problem" role="alert">{{ result.message }}</p>
   <section v-else-if="result?.status === 'no_audience'" class="card parts" role="alert">
     <h2>No audience found, so nothing was saved</h2>
+    <p v-if="result.fallback">{{ result.fallback }}</p>
     <p v-if="result.unsupported.length === 0">
       The brief doesn’t say who to reach. Add it above, such as “customers in İzmir” or “all users”, then try again.
     </p>

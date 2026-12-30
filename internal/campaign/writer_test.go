@@ -38,7 +38,7 @@ func (f *fakeTexts) ReadDraft(context.Context, int64) (Draft, error) {
 	return f.draft, f.readErr
 }
 
-func (f *fakeTexts) FillTexts(ctx context.Context, _ int64, texts content.Texts) (Draft, error) {
+func (f *fakeTexts) FillTexts(ctx context.Context, _ int64, texts content.Texts, by Author) (Draft, error) {
 	if err := ctx.Err(); err != nil {
 		return Draft{}, err
 	}
@@ -48,7 +48,7 @@ func (f *fakeTexts) FillTexts(ctx context.Context, _ int64, texts content.Texts)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.saved = append(f.saved, texts)
-	f.draft.Texts = texts
+	f.draft.Texts, f.draft.TextsBy = texts, by
 	return f.draft, nil
 }
 
@@ -114,7 +114,7 @@ func (s *screen) Text(piece content.Piece) error {
 
 func TestWriteShowsAndSavesTheTexts(t *testing.T) {
 	store, ai, page := newFakeTexts(), &scriptedAI{answers: []string{goodTexts}}, &screen{}
-	draft, err := NewWriter(ai, store).Write(t.Context(), 7, both, page)
+	draft, err := NewWriter(ai, SourceMock, store).Write(t.Context(), 7, both, page)
 	if err != nil || draft.Texts != written || !slices.Equal(store.saved, []content.Texts{written}) {
 		t.Fatalf("got %+v, %v, saved %+v", draft.Texts, err, store.saved)
 	}
@@ -135,7 +135,7 @@ func TestOnlyTheAskedChannelIsWritten(t *testing.T) {
 	const onlyEmail = `{"email": {"subject": "Konu", "body": "Metin"}, "first_name_fallback": "dostum"}`
 	store, ai := newFakeTexts(), &scriptedAI{answers: []string{onlyEmail}}
 	store.draft.Texts.SMS = "Elle yazıldı"
-	if _, err := NewWriter(ai, store).Write(t.Context(), 7, []Channel{ChannelEmail}, &screen{}); err != nil {
+	if _, err := NewWriter(ai, SourceMock, store).Write(t.Context(), 7, []Channel{ChannelEmail}, &screen{}); err != nil {
 		t.Fatal(err)
 	}
 	if want := (content.Wanted{Email: true}); ai.requests[0].Wanted != want {
@@ -177,7 +177,7 @@ func TestOneRetry(t *testing.T) {
 		{"the AI is down", []string{goodTexts}, 1, 1, content.Texts{}},
 	} {
 		store, ai, page := newFakeTexts(), &scriptedAI{answers: tt.answers, failAt: tt.failAt}, &screen{}
-		_, err := NewWriter(ai, store).Write(t.Context(), 7, both, page)
+		_, err := NewWriter(ai, SourceMock, store).Write(t.Context(), 7, both, page)
 		if tt.want == (content.Texts{}) {
 			if !errors.Is(err, ErrWriteFailed) || len(store.saved) > 0 {
 				t.Errorf("%s: err = %v and saved %+v, want ErrWriteFailed", tt.name, err, store.saved)
@@ -206,7 +206,7 @@ func TestReadingStopsAtTheLimit(t *testing.T) {
 		}
 		return nil
 	})
-	_, err := NewWriter(ai, newFakeTexts()).Write(t.Context(), 7, both, &screen{})
+	_, err := NewWriter(ai, SourceMock, newFakeTexts()).Write(t.Context(), 7, both, &screen{})
 	if !errors.Is(err, ErrWriteFailed) || calls != 2 {
 		t.Errorf("err = %v after %d calls", err, calls)
 	}
@@ -214,7 +214,7 @@ func TestReadingStopsAtTheLimit(t *testing.T) {
 
 func TestTheRetryKnowsWhatWasWrong(t *testing.T) {
 	ai := &scriptedAI{answers: []string{badLink, goodTexts}}
-	if _, err := NewWriter(ai, newFakeTexts()).Write(t.Context(), 7, both, &screen{}); err != nil {
+	if _, err := NewWriter(ai, SourceMock, newFakeTexts()).Write(t.Context(), 7, both, &screen{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := ai.requests[1].Problems; len(got) != 1 || !strings.Contains(got[0], "evil.com") {
@@ -223,7 +223,7 @@ func TestTheRetryKnowsWhatWasWrong(t *testing.T) {
 
 	// A made-up key ends up in the message, so its length must be limited.
 	ai = &scriptedAI{answers: []string{`{"` + strings.Repeat("k", 10_000) + `": 1}`, goodTexts}}
-	if _, err := NewWriter(ai, newFakeTexts()).Write(t.Context(), 7, both, &screen{}); err != nil {
+	if _, err := NewWriter(ai, SourceMock, newFakeTexts()).Write(t.Context(), 7, both, &screen{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(ai.requests[1].Problems, ""); len(got) > 1000 {
@@ -250,7 +250,7 @@ func TestRefusedBeforeTheAIIsCalled(t *testing.T) {
 	} {
 		store, ai, page := newFakeTexts(), &scriptedAI{answers: []string{goodTexts}}, &screen{}
 		store.draft.Texts, store.readErr = tt.texts, tt.readErr
-		_, err := NewWriter(ai, store).Write(t.Context(), 7, tt.channels, page)
+		_, err := NewWriter(ai, SourceMock, store).Write(t.Context(), 7, tt.channels, page)
 		if !errors.Is(err, tt.want) || len(ai.requests) > 0 || page.starts > 0 || len(store.saved) > 0 {
 			t.Errorf("%s: err = %v after %d calls and %d starts, want %v before both", tt.name, err, len(ai.requests), page.starts, tt.want)
 		}
@@ -260,7 +260,7 @@ func TestRefusedBeforeTheAIIsCalled(t *testing.T) {
 func TestAnApprovedCampaignCostsNoAICall(t *testing.T) {
 	store, ai, page := newFakeTexts(), &scriptedAI{answers: []string{goodTexts}}, &screen{}
 	store.draft.Status = StatusApproved // Without texts, so only the status can refuse it.
-	_, err := NewWriter(ai, store).Write(t.Context(), 7, both, page)
+	_, err := NewWriter(ai, SourceMock, store).Write(t.Context(), 7, both, page)
 	if !errors.Is(err, ErrApproved) || len(ai.requests) > 0 || page.starts > 0 || len(store.saved) > 0 {
 		t.Errorf("err = %v after %d calls and %d starts", err, len(ai.requests), page.starts)
 	}
@@ -269,7 +269,7 @@ func TestAnApprovedCampaignCostsNoAICall(t *testing.T) {
 func TestApprovedWhileTheAIWrites(t *testing.T) {
 	store := newFakeTexts()
 	store.saveErr = ErrApproved
-	_, err := NewWriter(&scriptedAI{answers: []string{goodTexts}}, store).Write(t.Context(), 7, both, &screen{})
+	_, err := NewWriter(&scriptedAI{answers: []string{goodTexts}}, SourceMock, store).Write(t.Context(), 7, both, &screen{})
 	if !errors.Is(err, ErrApproved) || errors.Is(err, ErrWriteFailed) {
 		t.Errorf("err = %v, want ErrApproved", err)
 	}
@@ -278,7 +278,7 @@ func TestApprovedWhileTheAIWrites(t *testing.T) {
 func TestAFailedSaveIsNotBlamedOnTheAI(t *testing.T) {
 	store, down := newFakeTexts(), errors.New("connection refused")
 	store.saveErr = down
-	_, err := NewWriter(&scriptedAI{answers: []string{goodTexts}}, store).Write(t.Context(), 7, both, &screen{})
+	_, err := NewWriter(&scriptedAI{answers: []string{goodTexts}}, SourceMock, store).Write(t.Context(), 7, both, &screen{})
 	if !errors.Is(err, down) || errors.Is(err, ErrWriteFailed) {
 		t.Errorf("err = %v, want the database error", err)
 	}
@@ -310,7 +310,7 @@ func TestClosingThePageStopsTheAI(t *testing.T) {
 			}
 			return nil
 		}
-		_, err := NewWriter(ai, store).Write(ctx, 7, both, page)
+		_, err := NewWriter(ai, SourceMock, store).Write(ctx, 7, both, page)
 		if err == nil || errors.Is(err, ErrWriteFailed) || len(store.saved) > 0 || page.starts != 1 {
 			t.Errorf("%s: err = %v, saved %+v after %d starts", name, err, store.saved, page.starts)
 		}
@@ -334,7 +334,7 @@ func TestWritingTakesAtMostAMinute(t *testing.T) {
 				return ctx.Err()
 			})
 			store, begin := newFakeTexts(), time.Now()
-			_, err := NewWriter(ai, store).Write(t.Context(), 7, both, &screen{})
+			_, err := NewWriter(ai, SourceMock, store).Write(t.Context(), 7, both, &screen{})
 			if took := time.Since(begin); took != time.Minute || calls != 2 {
 				t.Errorf("%s: took %s and %d calls, want 1m and 2", name, took, calls)
 			}
@@ -357,7 +357,7 @@ func TestACampaignIsWrittenOnceAtATime(t *testing.T) {
 			calls++
 			<-finish
 			return send([]byte(goodTexts))
-		}), store)
+		}), SourceMock, store)
 
 		first := make(chan error, 1)
 		go func() {
@@ -383,7 +383,7 @@ func TestACampaignIsWrittenOnceAtATime(t *testing.T) {
 
 func TestAFailureDoesntBlockTheCampaign(t *testing.T) {
 	ai := &scriptedAI{answers: []string{goodTexts, goodTexts}, failAt: 1}
-	w := NewWriter(ai, newFakeTexts())
+	w := NewWriter(ai, SourceMock, newFakeTexts())
 	if _, err := w.Write(t.Context(), 7, both, &screen{}); !errors.Is(err, ErrWriteFailed) {
 		t.Fatal(err)
 	}
@@ -396,7 +396,7 @@ func TestTextsHaveTheirOwnLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		fail := errors.New("overloaded")
 		store := newFakeTexts()
-		w := NewWriter(textAIFunc(func(context.Context, TextRequest, func([]byte) error) error { return fail }), store)
+		w := NewWriter(textAIFunc(func(context.Context, TextRequest, func([]byte) error) error { return fail }), SourceMock, store)
 		for i := range 10 {
 			if _, err := w.Write(t.Context(), int64(i), both, &screen{}); !errors.Is(err, fail) {
 				t.Fatalf("call %d: %v", i+1, err)
@@ -411,7 +411,7 @@ func TestTextsHaveTheirOwnLimit(t *testing.T) {
 		// Two at once, each for its own campaign.
 		time.Sleep(time.Minute)
 		finish := make(chan struct{})
-		w = NewWriter(textAIFunc(func(context.Context, TextRequest, func([]byte) error) error { <-finish; return fail }), store)
+		w = NewWriter(textAIFunc(func(context.Context, TextRequest, func([]byte) error) error { <-finish; return fail }), SourceMock, store)
 		var group sync.WaitGroup
 		for i := range 2 {
 			group.Go(func() { _, _ = w.Write(t.Context(), int64(i), both, &screen{}) })

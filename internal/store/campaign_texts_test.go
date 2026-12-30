@@ -206,6 +206,8 @@ func TestOnlyOneOfManyTabsWins(t *testing.T) {
 	}
 }
 
+var byMock = campaign.Author{Source: campaign.SourceMock}
+
 func TestFillTextsKeepsWhatIsThere(t *testing.T) {
 	db := New(testdb.Pool(t))
 	ai := content.Texts{SMS: "ai sms", Email: content.Email{Subject: "ai subject", Body: "ai body"}, Fallback: "ai name"}
@@ -232,7 +234,7 @@ func TestFillTextsKeepsWhatIsThere(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := db.FillTexts(t.Context(), saved.ID, tt.fill)
+		got, err := db.FillTexts(t.Context(), saved.ID, tt.fill, byMock)
 		if err != nil {
 			t.Fatalf("%s: %v", tt.name, err)
 		}
@@ -248,15 +250,83 @@ func TestFillTextsKeepsWhatIsThere(t *testing.T) {
 func TestFillTextsChecksItsInput(t *testing.T) {
 	db := New(testdb.Pool(t))
 	saved := save(t, db, newDraft(t, rule("all_users", "is", "true")))
-	if _, err := db.FillTexts(t.Context(), saved.ID+1000, written); !errors.Is(err, campaign.ErrNotFound) {
+	if _, err := db.FillTexts(t.Context(), saved.ID+1000, written, byMock); !errors.Is(err, campaign.ErrNotFound) {
 		t.Errorf("unknown campaign: err = %v", err)
 	}
-	if _, err := db.FillTexts(t.Context(), saved.ID, content.Texts{SMS: strings.Repeat("a", content.MaxTextLength+1)}); !errors.Is(err, content.ErrTextTooLong) {
+	if _, err := db.FillTexts(t.Context(), saved.ID, content.Texts{SMS: strings.Repeat("a", content.MaxTextLength+1)}, byMock); !errors.Is(err, content.ErrTextTooLong) {
 		t.Errorf("huge text: err = %v", err)
 	}
-	got, err := db.FillTexts(t.Context(), saved.ID, content.Texts{SMS: "a\u200bb\x00", Fallback: "c\nd"})
+	for _, unknown := range []campaign.Author{{Source: "other"}, {Source: campaign.SourceMock, Fallback: "other"}} {
+		if got, err := db.FillTexts(t.Context(), saved.ID, written, unknown); err == nil {
+			t.Errorf("saved %+v for %+v", got.TextsBy, unknown)
+		}
+	}
+	got, err := db.FillTexts(t.Context(), saved.ID, content.Texts{SMS: "a\u200bb\x00", Fallback: "c\nd"}, byMock)
 	if want := (content.Texts{SMS: "ab", Fallback: "c d"}); err != nil || got.Texts != want {
 		t.Errorf("got %+v, %v, want %+v", got.Texts, err, want)
+	}
+}
+
+func TestTheAuthorOfTheTexts(t *testing.T) {
+	db := New(testdb.Pool(t))
+	claude := campaign.Author{Source: campaign.SourceClaude}
+	slow := campaign.Author{Source: campaign.SourceMock, Fallback: campaign.FallbackTooSlow}
+	busy := campaign.Author{Source: campaign.SourceMock, Fallback: campaign.FallbackBusy}
+	sms := content.Texts{SMS: "ai sms", Fallback: "ai name"}
+	email := content.Texts{Email: content.Email{Subject: "ai", Body: "ai"}, Fallback: "ai name"}
+	for _, tt := range []struct {
+		name                string
+		first, second, want campaign.Author
+		between             func(content.Texts) content.Texts // What the marketer does to the first text.
+	}{
+		{"both from Claude", claude, claude, claude, nil},
+		{"the mock came second", claude, slow, slow, nil},
+		{"the mock came first", slow, claude, slow, nil},
+		{"the mock twice, the newest reason", slow, busy, busy, nil},
+		{"the mock twice, once without a reason", slow, byMock, slow, nil},
+		{"the mock's text was removed", slow, claude, claude, func(content.Texts) content.Texts { return content.Texts{} }},
+		{"the mock's text was edited", slow, claude, slow, func(content.Texts) content.Texts { return content.Texts{SMS: "mine"} }},
+		{"nothing left to write", claude, slow, claude, func(content.Texts) content.Texts { return content.Texts{SMS: "mine", Email: written.Email} }},
+	} {
+		saved := save(t, db, newDraft(t, rule("all_users", "is", "true")))
+		got, err := db.FillTexts(t.Context(), saved.ID, sms, tt.first)
+		if err != nil || got.TextsBy != tt.first {
+			t.Fatalf("%s: after the first text: %+v, %v", tt.name, got.TextsBy, err)
+		}
+		if tt.between != nil {
+			if _, err := db.SaveTexts(t.Context(), saved.ID, int32(got.Version), tt.between(got.Texts)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.FillTexts(t.Context(), saved.ID, email, tt.second); err != nil {
+			t.Fatal(err)
+		}
+		if opened, _ := mustOpen(t, db, saved.ID); opened.TextsBy != tt.want {
+			t.Errorf("%s: by %+v, want %+v", tt.name, opened.TextsBy, tt.want)
+		}
+	}
+}
+
+func TestTypedTextsHaveNoAuthor(t *testing.T) {
+	db := New(testdb.Pool(t))
+	if draft := saveWritten(t, db); draft.TextsBy != (campaign.Author{}) {
+		t.Errorf("typed texts are by %+v", draft.TextsBy)
+	}
+
+	// Also after the texts of an AI were removed.
+	draft := save(t, db, newDraft(t, rule("all_users", "is", "true")))
+	draft, err := db.FillTexts(t.Context(), draft.ID, content.Texts{SMS: "ai"}, campaign.Author{Source: campaign.SourceMock, Fallback: campaign.FallbackBusy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, texts := range []content.Texts{{Fallback: "name"}, {SMS: "mine", Fallback: "name"}} {
+		if draft, err = db.SaveTexts(t.Context(), draft.ID, int32(draft.Version), texts); err != nil || draft.TextsBy != (campaign.Author{}) {
+			t.Errorf("%+v is by %+v, %v", texts, draft.TextsBy, err)
+		}
+	}
+	claude := campaign.Author{Source: campaign.SourceClaude}
+	if draft, err = db.FillTexts(t.Context(), draft.ID, content.Texts{Email: written.Email}, claude); err != nil || draft.TextsBy != claude {
+		t.Errorf("the email is by %+v, %v", draft.TextsBy, err)
 	}
 }
 
@@ -270,7 +340,7 @@ func TestAnEditDuringWritingWins(t *testing.T) {
 		var editErr error
 		group.Go(func() { _, editErr = db.SaveTexts(t.Context(), saved.ID, 1, mine) })
 		group.Go(func() {
-			if _, err := db.FillTexts(t.Context(), saved.ID, written); err != nil {
+			if _, err := db.FillTexts(t.Context(), saved.ID, written, byMock); err != nil {
 				t.Error(err)
 			}
 		})

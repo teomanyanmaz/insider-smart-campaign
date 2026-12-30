@@ -233,9 +233,17 @@ onUnmounted(() => {
           <dt>Read by</dt>
           <dd>
             <span class="badge unknown" data-test="source">{{ sourceNames[campaign.ai_source] }}</span>
+            <p v-if="campaign.ai_fallback" class="note" data-test="fallback">{{ campaign.ai_fallback }}</p>
             <p v-if="campaign.ai_source === 'mock' && !approved" class="note" data-test="mock-note">
               It can miss a description of people. Check the rule and the counts before you approve.
             </p>
+          </dd>
+        </div>
+        <div v-if="campaign.texts_source">
+          <dt>Texts written by</dt>
+          <dd>
+            <span class="badge unknown" data-test="texts-source">{{ sourceNames[campaign.texts_source] }}</span>
+            <p v-if="campaign.texts_fallback" class="note" data-test="texts-fallback">{{ campaign.texts_fallback }}</p>
           </dd>
         </div>
       </dl>

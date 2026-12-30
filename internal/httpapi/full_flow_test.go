@@ -30,7 +30,7 @@ func TestFromBriefToSent(t *testing.T) {
 	defer stop()
 	campaigns := Campaigns{
 		Drafter: campaign.NewDrafter(llm.Mock{}, campaign.SourceMock, db),
-		Writer:  campaign.NewWriter(llm.Mock{}, db),
+		Writer:  campaign.NewWriter(llm.Mock{}, campaign.SourceMock, db),
 		Store:   db,
 		Live:    Live{Store: db, Stopping: limit.Done()},
 	}

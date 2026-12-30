@@ -13,7 +13,7 @@ import (
 	"insider-campaign/internal/segment"
 )
 
-// writeTimeout covers both attempts, like readTimeout. Texts take longer.
+// writeTimeout is like readTimeout. Texts take longer.
 const writeTimeout = 60 * time.Second
 
 var (
@@ -41,16 +41,16 @@ type TextRequest struct {
 // TextAI writes texts in the JSON that content.Parse reads. It is untrusted.
 type TextAI interface {
 	// WriteTexts hands over the answer in pieces, while it is being written. It
-	// must stop when send returns an error. An answer that ended too early is
-	// not an error, because it fails the checks and is asked for again.
+	// must stop when send returns an error. Its errors are those of SegmentAI.
 	WriteTexts(ctx context.Context, request TextRequest, send func(piece []byte) error) error
 }
 
 // TextStore reads campaigns and saves the AI's texts.
 type TextStore interface {
 	ReadDraft(ctx context.Context, id int64) (Draft, error)
-	// FillTexts only writes texts that are still empty.
-	FillTexts(ctx context.Context, id int64, texts content.Texts) (Draft, error)
+	// FillTexts only writes texts that are still empty. When the campaign already
+	// has a text from the mock AI, all of them stay labelled as the mock's.
+	FillTexts(ctx context.Context, id int64, texts content.Texts, by Author) (Draft, error)
 }
 
 // Progress shows the texts while they are written.
@@ -63,7 +63,7 @@ type Progress interface {
 // Writer lets the AI write the texts of campaigns. Its limits only work if the
 // whole app shares one Writer.
 type Writer struct {
-	ai    TextAI
+	ai    chosen[TextAI]
 	store TextStore
 	limit callLimit
 
@@ -72,15 +72,22 @@ type Writer struct {
 }
 
 // NewWriter returns a Writer that writes with ai.
-func NewWriter(ai TextAI, store TextStore) *Writer {
-	return &Writer{ai: ai, store: store, writing: map[int64]bool{}}
+func NewWriter(ai TextAI, source Source, store TextStore) *Writer {
+	return &Writer{ai: chosen[TextAI]{first: ai, source: source}, store: store, writing: map[int64]bool{}}
+}
+
+// WithFallback lets the mock AI take over when a call to the first AI fails.
+func (w *Writer) WithFallback(mock TextAI) *Writer {
+	w.ai.mock = &mock
+	return w
 }
 
 // Write asks the AI for the texts of these channels, shows them while they
 // arrive and saves the checked result. Before the first call to progress it
 // can return ErrInvalidChannels, ErrNotFound, ErrApproved, ErrWriting,
-// ErrWritten or a *LimitError. Later it can return ErrWriteFailed, or
-// ErrApproved when the campaign was approved while the AI was writing.
+// ErrWritten or a *LimitError. Later it can return ErrWriteFailed, which comes
+// with ErrRefused when the AI refused, or ErrApproved when the campaign was
+// approved while the AI was writing.
 func (w *Writer) Write(ctx context.Context, id int64, channels []Channel, progress Progress) (Draft, error) {
 	channels, err := OrderChannels(channels)
 	if err != nil {
@@ -110,11 +117,14 @@ func (w *Writer) Write(ctx context.Context, id int64, channels []Channel, progre
 	}
 	defer finish()
 
-	texts, err := w.ask(ctx, TextRequest{Brief: draft.Brief, Rule: draft.Rule, AsOf: draft.AsOf, Wanted: wanted}, progress)
+	request := TextRequest{Brief: draft.Brief, Rule: draft.Rule, AsOf: draft.AsOf, Wanted: wanted}
+	texts, by, err := ask(ctx, w.ai, writeTimeout, firstWriteTimeout, func(aiCtx context.Context, ai TextAI) (content.Texts, error) {
+		return writeTexts(ctx, aiCtx, ai, request, progress)
+	})
 	if err != nil {
 		return Draft{}, err
 	}
-	return w.store.FillTexts(ctx, id, texts)
+	return w.store.FillTexts(ctx, id, texts, by)
 }
 
 func (w *Writer) take(id int64) bool {
@@ -133,25 +143,29 @@ func (w *Writer) release(id int64) {
 	delete(w.writing, id)
 }
 
-// ask gives the AI one more try when there is a problem. If the marketer can fix
-// what is still wrong, the texts are returned with their problems, because
-// losing them would be worse.
-func (w *Writer) ask(ctx context.Context, request TextRequest, progress Progress) (content.Texts, error) {
-	aiCtx, cancel := context.WithTimeout(ctx, writeTimeout)
-	defer cancel()
-
+// writeTexts gives the AI one more try when there is a problem. If the marketer
+// can fix what is still wrong, the texts are returned with their problems,
+// because losing them would be worse. ctx ends when the browser is gone, and
+// aiCtx also when the AI's time is over.
+func writeTexts(ctx, aiCtx context.Context, ai TextAI, request TextRequest, progress Progress) (content.Texts, error) {
 	var usable content.Texts
 	var failure error
 	for range maxAttempts {
-		answer, shown, err := w.receive(aiCtx, request, progress)
+		answer, shown, err := receive(aiCtx, ai, request, progress)
 		if !shown || ctx.Err() != nil {
-			return content.Texts{}, fmt.Errorf("show the texts: %w", errors.Join(err, ctx.Err()))
+			return content.Texts{}, fmt.Errorf("%w: %w", errNotShown, errors.Join(err, ctx.Err()))
 		}
-		if err != nil {
+		if errors.Is(err, ErrRefused) {
+			return content.Texts{}, fmt.Errorf("%w: %w", ErrWriteFailed, err)
+		}
+		if err != nil && !errors.Is(err, ErrUnfinished) {
 			failure = err
 			break // The client decides which failed calls are worth repeating.
 		}
-		texts, problems := content.Parse(answer, request.Wanted, request.Brief)
+		texts, problems := content.Texts{}, []string{ErrUnfinished.Error()}
+		if err == nil {
+			texts, problems = content.Parse(answer, request.Wanted, request.Brief)
+		}
 		if texts != (content.Texts{}) {
 			usable = texts
 		}
@@ -172,14 +186,14 @@ func (w *Writer) ask(ctx context.Context, request TextRequest, progress Progress
 
 // receive collects one answer while showing it. shown is false when nobody is
 // watching any more.
-func (w *Writer) receive(ctx context.Context, request TextRequest, progress Progress) (answer []byte, shown bool, err error) {
+func receive(ctx context.Context, ai TextAI, request TextRequest, progress Progress) (answer []byte, shown bool, err error) {
 	if err := progress.Start(); err != nil {
 		return nil, false, err
 	}
 	var reader content.StreamReader
 	var stop error // Kept, because the AI could forget to return it.
 	shown = true
-	err = w.ai.WriteTexts(ctx, request, func(piece []byte) error {
+	err = ai.WriteTexts(ctx, request, func(piece []byte) error {
 		if stop != nil {
 			return stop
 		}

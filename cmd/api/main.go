@@ -46,10 +46,16 @@ func run() error {
 	defer pool.Close()
 
 	db := store.New(pool)
-	ai := llm.Mock{Delay: 40 * time.Millisecond}
+	// The key is never logged, not even a part of it.
+	drafter, writer, source := llm.Choose(os.Getenv("ANTHROPIC_API_KEY"), db)
+	if source == campaign.SourceClaude {
+		slog.Info("using Claude, and the mock AI when a call to it fails")
+	} else {
+		slog.Info("using the mock AI, because ANTHROPIC_API_KEY is empty")
+	}
 	campaigns := httpapi.Campaigns{
-		Drafter: campaign.NewDrafter(ai, campaign.SourceMock, db),
-		Writer:  campaign.NewWriter(ai, db),
+		Drafter: drafter,
+		Writer:  writer,
 		Store:   db,
 		Live:    httpapi.Live{Store: db, Stopping: ctx.Done()},
 		People:  db,

@@ -17,7 +17,7 @@ import (
 const (
 	campaignTimeout = 5 * time.Second
 	campaignColumns = `id, brief, as_of, rule, channels, channels_source, unsupported, ai_source, status, version, created_at,
-	sms_text, email_subject, email_body, first_name_fallback`
+	sms_text, email_subject, email_body, first_name_fallback, ai_fallback, texts_source, texts_fallback`
 )
 
 // storedItem is the JSON of an unsupported part of the brief.
@@ -56,10 +56,10 @@ func (s *Store) SaveDraft(ctx context.Context, draft campaign.NewDraft) (campaig
 	ctx, cancel := context.WithTimeout(ctx, campaignTimeout)
 	defer cancel()
 	saved, err := scanCampaign(s.pool.QueryRow(ctx, `
-INSERT INTO campaigns (brief, as_of, rule, channels, channels_source, unsupported, ai_source)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO campaigns (brief, as_of, rule, channels, channels_source, unsupported, ai_source, ai_fallback)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING `+campaignColumns,
-		draft.Brief, draft.AsOf, rule, draft.Channels, draft.ChannelsSource, unsupported, draft.Source))
+		draft.Brief, draft.AsOf, rule, draft.Channels, draft.ChannelsSource, unsupported, draft.Source, draft.Fallback))
 	if err != nil {
 		return campaign.Draft{}, fmt.Errorf("save draft: %w", err)
 	}
@@ -159,15 +159,20 @@ func (s *Store) SetIgnored(ctx context.Context, id int64, index int32, ignored b
 // SaveTexts replaces the texts of a draft. It returns campaign.ErrChanged when
 // the draft is no longer at the version the marketer was editing. A draft that
 // already has these texts is fine, so a request whose answer got lost can be
-// repeated.
+// repeated. Once no text is left, nobody wrote one.
 func (s *Store) SaveTexts(ctx context.Context, id int64, version int32, texts content.Texts) (campaign.Draft, error) {
 	texts, err := texts.Clean()
 	if err != nil {
 		return campaign.Draft{}, fmt.Errorf("save texts: %w", err)
 	}
-	const same = `(sms_text, email_subject, email_body, first_name_fallback) = ($3, $4, $5, $6)`
+	const (
+		same   = `(sms_text, email_subject, email_body, first_name_fallback) = ($3, $4, $5, $6)`
+		noText = `($3 = '' AND $4 = '' AND $5 = '')`
+	)
 	return s.updateDraft(ctx, id, campaign.ErrChanged, `
     sms_text = $3, email_subject = $4, email_body = $5, first_name_fallback = $6,
+    texts_source = CASE WHEN `+noText+` THEN '' ELSE texts_source END,
+    texts_fallback = CASE WHEN `+noText+` THEN '' ELSE texts_fallback END,
     version = version + CASE WHEN `+same+` THEN 0 ELSE 1 END`,
 		`version = $2 OR `+same, version, texts.SMS, texts.Email.Subject, texts.Email.Body, texts.Fallback)
 }
@@ -176,7 +181,9 @@ func (s *Store) SaveTexts(ctx context.Context, id int64, version int32, texts co
 // else saved in the meantime. Half an email counts as one, so that the two
 // halves always belong together. It is a single statement, so nothing can be
 // saved between the check and the write.
-func (s *Store) FillTexts(ctx context.Context, id int64, texts content.Texts) (campaign.Draft, error) {
+//
+// Texts from two AIs are labelled as the mock's, because those need more care.
+func (s *Store) FillTexts(ctx context.Context, id int64, texts content.Texts, by campaign.Author) (campaign.Draft, error) {
 	texts, err := texts.Clean()
 	if err != nil {
 		return campaign.Draft{}, fmt.Errorf("fill texts: %w", err)
@@ -191,8 +198,10 @@ func (s *Store) FillTexts(ctx context.Context, id int64, texts content.Texts) (c
     email_subject = CASE WHEN `+newEmail+` THEN $3 ELSE email_subject END,
     email_body = CASE WHEN `+newEmail+` THEN $4 ELSE email_body END,
     first_name_fallback = CASE WHEN `+newText+` AND first_name_fallback = '' THEN $5 ELSE first_name_fallback END,
+    texts_source = CASE WHEN `+newText+` AND texts_source <> 'mock' THEN $6 ELSE texts_source END,
+    texts_fallback = CASE WHEN `+newText+` AND $7 <> '' THEN $7 ELSE texts_fallback END,
     version = version + CASE WHEN `+newText+` THEN 1 ELSE 0 END`,
-		`true`, texts.SMS, texts.Email.Subject, texts.Email.Body, texts.Fallback)
+		`true`, texts.SMS, texts.Email.Subject, texts.Email.Body, texts.Fallback, by.Source, by.Fallback)
 }
 
 // SetChannels saves which channels the marketer chose, like SaveTexts. Choosing
@@ -248,7 +257,8 @@ func scanCampaign(row pgx.Row) (campaign.Draft, error) {
 	var rule, unsupported []byte
 	err := row.Scan(&d.ID, &d.Brief, &d.AsOf, &rule, &d.Channels, &d.ChannelsSource, &unsupported,
 		&d.Source, &d.Status, &d.Version, &d.CreatedAt,
-		&d.Texts.SMS, &d.Texts.Email.Subject, &d.Texts.Email.Body, &d.Texts.Fallback)
+		&d.Texts.SMS, &d.Texts.Email.Subject, &d.Texts.Email.Body, &d.Texts.Fallback,
+		&d.Fallback, &d.TextsBy.Source, &d.TextsBy.Fallback)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return campaign.Draft{}, campaign.ErrNotFound
 	}

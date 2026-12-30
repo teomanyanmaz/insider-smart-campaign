@@ -95,6 +95,16 @@ test('asks who to reach when the brief doesn’t say it', async () => {
   const page = await visit('/campaigns/new')
   await send(page)
   expect(alertText(page)).toContain('doesn’t say who to reach')
+  expect(alertText(page)).not.toContain('mock')
+})
+
+test('says when only the mock AI looked for an audience', async () => {
+  const ai_fallback = 'Claude is busy, continuing with the mock AI.'
+  stubServer(() => reply(422, { error: '', unsupported: [], ai_fallback }))
+  const page = await visit('/campaigns/new')
+  await send(page)
+  expect(alertText(page)).toContain(ai_fallback)
+  expect(alertText(page)).toContain('doesn’t say who to reach')
 })
 
 test.each([
@@ -103,6 +113,7 @@ test.each([
   ['the cap', async () => reply(429, { error: '' }, { 'Retry-After': '42' }), 'Try again in 42 seconds.'],
   ['the cap without a time', async () => reply(429, { error: '' }), 'Try again in a moment.'],
   ['an AI failure', async () => reply(502, { error: '' }), 'The AI could not read the brief'],
+  ['a refusal', async () => reply(502, { error: '', code: 'refused' }), 'The AI refused this brief. Change it'],
   ['an error page', async () => new Response('<html>', { status: 502 }), 'The AI could not read the brief'],
   ['a slow database', async () => reply(503, { error: '' }), 'took too long'],
   ['a server error', async () => reply(500, { error: '' }), 'could not create the campaign'],

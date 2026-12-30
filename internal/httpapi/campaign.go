@@ -57,11 +57,16 @@ type campaignResponse struct {
 	ChannelsSource campaign.ChannelsSource `json:"channels_source"`
 	Unsupported    []itemResponse          `json:"unsupported"`
 	AISource       campaign.Source         `json:"ai_source"`
-	Status         campaign.Status         `json:"status"`
-	Version        int                     `json:"version"`
-	CreatedAt      time.Time               `json:"created_at"`
-	Texts          textsResponse           `json:"texts"`
-	Problems       []problemResponse       `json:"problems"`
+	// AIFallback and TextsFallback explain why the mock AI took over. They are
+	// missing when it didn't, and TextsSource when no AI wrote a text.
+	AIFallback    string            `json:"ai_fallback,omitempty"`
+	TextsSource   campaign.Source   `json:"texts_source,omitempty"`
+	TextsFallback string            `json:"texts_fallback,omitempty"`
+	Status        campaign.Status   `json:"status"`
+	Version       int               `json:"version"`
+	CreatedAt     time.Time         `json:"created_at"`
+	Texts         textsResponse     `json:"texts"`
+	Problems      []problemResponse `json:"problems"`
 }
 
 type textsResponse struct {
@@ -137,6 +142,7 @@ type campaignAudience struct {
 type noAudience struct {
 	Error       string                `json:"error"`
 	Unsupported []unsupportedResponse `json:"unsupported"`
+	AIFallback  string                `json:"ai_fallback,omitempty"`
 }
 
 func describeUnsupported(u campaign.Unsupported) unsupportedResponse {
@@ -157,6 +163,9 @@ func newCampaignResponse(d campaign.Draft) campaignResponse {
 		ChannelsSource: d.ChannelsSource,
 		Unsupported:    items,
 		AISource:       d.Source,
+		AIFallback:     d.Fallback.Explain(),
+		TextsSource:    d.TextsBy.Source,
+		TextsFallback:  d.TextsBy.Fallback.Explain(),
 		Status:         d.Status,
 		Version:        d.Version,
 		CreatedAt:      d.CreatedAt,
@@ -370,7 +379,7 @@ func writeCampaignError(w http.ResponseWriter, r *http.Request, err error) {
 		for i, u := range none.Unsupported {
 			unsupported[i] = describeUnsupported(u)
 		}
-		writeJSON(w, http.StatusUnprocessableEntity, noAudience{none.Error(), unsupported})
+		writeJSON(w, http.StatusUnprocessableEntity, noAudience{none.Error(), unsupported, none.Fallback.Explain()})
 		return
 	}
 	if blocked, ok := errors.AsType[*campaign.BlockedError](err); ok {
@@ -425,6 +434,10 @@ func explainCampaignError(r *http.Request, err error) (status int, code, message
 	}
 	slog.Error("campaign request", "method", r.Method, "path", r.URL.Path, "error", err)
 	switch {
+	case errors.Is(err, campaign.ErrRefused) && errors.Is(err, campaign.ErrWriteFailed):
+		return http.StatusBadGateway, "refused", "the AI refused to write about this brief, write the texts yourself or edit the brief"
+	case errors.Is(err, campaign.ErrRefused):
+		return http.StatusBadGateway, "refused", "the AI refused this brief, change it and try again"
 	// Checked before the timeouts, because the AI can also run out of time.
 	case errors.Is(err, campaign.ErrAIFailed):
 		return http.StatusBadGateway, "", "the AI could not read the brief, try again"

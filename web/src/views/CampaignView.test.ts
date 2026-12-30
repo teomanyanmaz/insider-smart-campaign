@@ -45,6 +45,31 @@ test.each([
   expect(page.find('[data-test=mock-note]').exists()).toBe(shown)
 })
 
+const rejected = 'Anthropic key rejected, continuing with the mock AI.'
+const texts = { sms: 'Merhaba', email: { subject: '', body: '' }, first_name_fallback: '' }
+test.each([
+  ['Claude did both', { ai_source: 'claude', texts, texts_source: 'claude' }, ['Claude', undefined, 'Claude', undefined]],
+  ['the mock took over for both', { ai_fallback: rejected, texts, texts_source: 'mock', texts_fallback: rejected },
+    ['Mock AI', rejected, 'Mock AI', rejected]],
+  ['the mock only wrote', { ai_source: 'claude', texts, texts_source: 'mock', texts_fallback: rejected },
+    ['Claude', undefined, 'Mock AI', rejected]],
+  ['the mock was chosen', { texts, texts_source: 'mock' }, ['Mock AI', undefined, 'Mock AI', undefined]],
+  ['the marketer wrote', { ai_source: 'claude', texts }, ['Claude', undefined, undefined, undefined]],
+])('says which AI was used and why: %s', async (_, changes, shown) => {
+  stubServer(() => reply(200, opened(changes)))
+  const page = await visit('/campaigns/7')
+  expect(['source', 'fallback', 'texts-source', 'texts-fallback'].map((name) => {
+    const part = page.find(`[data-test=${name}]`)
+    return part.exists() ? part.text() : undefined
+  })).toEqual(shown)
+})
+
+test('refuses an AI it doesn’t know', async () => {
+  stubServer(() => reply(200, opened({ texts_source: 'other' })))
+  const page = await visit('/campaigns/7')
+  expect(page.get('[role=alert]').text()).toContain('could not open the campaign')
+})
+
 test('shows the brief and its unsupported words as plain text', async () => {
   const html = '<img src=x onerror=alert(1)>'
   stubServer(() => reply(200, opened({ brief: html, unsupported: [item(html)] })))

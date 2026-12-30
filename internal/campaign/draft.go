@@ -11,8 +11,8 @@ import (
 	"insider-campaign/internal/segment"
 )
 
-// readTimeout covers both attempts, so that hanging calls can't keep other
-// briefs waiting for long.
+// readTimeout covers both attempts and the fallback, so that hanging calls can't
+// keep other briefs waiting for long.
 const readTimeout = 30 * time.Second
 
 var (
@@ -33,6 +33,9 @@ var (
 // NoAudienceError means the brief gives no usable audience, so nothing was saved.
 type NoAudienceError struct {
 	Unsupported []Unsupported
+	// Fallback is why the mock AI read the brief. It matters here too, because
+	// Claude may have understood it.
+	Fallback FallbackReason
 }
 
 func (e *NoAudienceError) Error() string {
@@ -41,14 +44,6 @@ func (e *NoAudienceError) Error() string {
 	}
 	return "the brief has no audience that can be used"
 }
-
-// Source is the AI that read a brief.
-type Source string
-
-const (
-	SourceMock   Source = "mock"
-	SourceClaude Source = "claude"
-)
 
 // ChannelsSource says who chose the channels of a campaign.
 type ChannelsSource string
@@ -85,7 +80,9 @@ type NewDraft struct {
 	// ChannelsSource says who chose the channels.
 	ChannelsSource ChannelsSource
 	Unsupported    []Item
-	Source         Source
+	// Source is the AI that read the brief, and Fallback why it wasn't Claude.
+	Source   Source
+	Fallback FallbackReason
 }
 
 // Draft is a saved campaign.
@@ -96,6 +93,8 @@ type Draft struct {
 	Version   int // Goes up with every change.
 	CreatedAt time.Time
 	Texts     content.Texts // Empty until they are written.
+	// TextsBy is the AI that wrote the texts. Empty when no AI did.
+	TextsBy Author
 }
 
 // Problems is everything wrong with the texts of the selected channels, except
@@ -144,20 +143,26 @@ type DraftStore interface {
 // Drafter turns briefs into drafts. The brief limit only works if the whole app
 // shares one Drafter.
 type Drafter struct {
-	ai     SegmentAI
-	source Source
-	store  DraftStore
-	limit  callLimit
+	ai    chosen[SegmentAI]
+	store DraftStore
+	limit callLimit
 }
 
 // NewDrafter returns a Drafter that reads briefs with ai.
 func NewDrafter(ai SegmentAI, source Source, store DraftStore) *Drafter {
-	return &Drafter{ai: ai, source: source, store: store}
+	return &Drafter{ai: chosen[SegmentAI]{first: ai, source: source}, store: store}
+}
+
+// WithFallback lets the mock AI take over when a call to the first AI fails.
+func (d *Drafter) WithFallback(mock SegmentAI) *Drafter {
+	d.ai.mock = &mock
+	return d
 }
 
 // Create reads a brief and saves a draft. It returns ErrEmptyBrief,
 // ErrBriefTooLong, a *LimitError, ErrAIFailed or a *NoAudienceError when it
-// can't, and then nothing is saved.
+// can't, and then nothing is saved. ErrAIFailed comes with ErrRefused when the
+// AI refused the brief.
 func (d *Drafter) Create(ctx context.Context, rawBrief string) (Draft, error) {
 	brief, err := CleanBrief(rawBrief)
 	if err != nil {
@@ -175,12 +180,13 @@ func (d *Drafter) Create(ctx context.Context, rawBrief string) (Draft, error) {
 	if err != nil {
 		return Draft{}, err
 	}
-	suggestion, err := d.suggest(ctx, brief)
+	suggestion, by, err := ask(ctx, d.ai, readTimeout, firstReadTimeout,
+		func(ctx context.Context, ai SegmentAI) (Suggestion, error) { return Suggest(ctx, ai, brief) })
 	if err != nil {
 		return Draft{}, fmt.Errorf("%w: %w", ErrAIFailed, err)
 	}
 	if suggestion.Rule == nil {
-		return Draft{}, &NoAudienceError{suggestion.Unsupported}
+		return Draft{}, &NoAudienceError{suggestion.Unsupported, by.Fallback}
 	}
 
 	draft := NewDraft{
@@ -189,7 +195,8 @@ func (d *Drafter) Create(ctx context.Context, rawBrief string) (Draft, error) {
 		Rule:           *suggestion.Rule,
 		Channels:       suggestion.Channels,
 		ChannelsSource: ChannelsFromBrief,
-		Source:         d.source,
+		Source:         by.Source,
+		Fallback:       by.Fallback,
 	}
 	if len(draft.Channels) == 0 {
 		draft.Channels, draft.ChannelsSource = []Channel{ChannelEmail}, ChannelsDefault
@@ -198,10 +205,4 @@ func (d *Drafter) Create(ctx context.Context, rawBrief string) (Draft, error) {
 		draft.Unsupported = append(draft.Unsupported, Item{Unsupported: unsupported})
 	}
 	return d.store.SaveDraft(ctx, draft)
-}
-
-func (d *Drafter) suggest(ctx context.Context, brief string) (Suggestion, error) {
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
-	defer cancel()
-	return Suggest(ctx, d.ai, brief)
 }

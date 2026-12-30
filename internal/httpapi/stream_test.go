@@ -92,6 +92,18 @@ func TestAnErrorAfterTheStartIsAnEvent(t *testing.T) {
 	}
 }
 
+func TestARefusalToWriteIsExplained(t *testing.T) {
+	rec := post(writerFunc(func(_ context.Context, progress campaign.Progress) (campaign.Draft, error) {
+		show(t, progress, restart)
+		return campaign.Draft{}, fmt.Errorf("%w: %w", campaign.ErrWriteFailed, campaign.ErrRefused)
+	}))
+	want := "event: start\ndata: {}\n\nevent: error\n" +
+		`data: {"error":"the AI refused to write about this brief, write the texts yourself or edit the brief","code":"refused"}` + "\n\n"
+	if rec.Body.String() != want {
+		t.Errorf("got %s\nwant %s", rec.Body, want)
+	}
+}
+
 func TestAnApprovalDuringTheWritingHasACode(t *testing.T) {
 	rec := post(writerFunc(func(_ context.Context, progress campaign.Progress) (campaign.Draft, error) {
 		show(t, progress, restart)
@@ -274,7 +286,7 @@ func TestClosingThePageStopsTheWriting(t *testing.T) {
 	ai := endlessAI{make(chan struct{})}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	_, lines, server := startWriting(t, ctx, campaign.NewWriter(ai, db), db, draft.ID)
+	_, lines, server := startWriting(t, ctx, campaign.NewWriter(ai, campaign.SourceMock, db), db, draft.ID)
 	for range 3 {
 		if _, ok := readEvent(t, lines); !ok {
 			t.Fatal(lines.Err())
@@ -306,7 +318,7 @@ func createDraft(t *testing.T, db *store.Store, brief string) campaign.Draft {
 func TestExampleBriefToTexts(t *testing.T) {
 	db := store.New(testdb.Pool(t))
 	draft := createDraft(t, db, "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.")
-	writer := campaign.NewWriter(llm.Mock{Delay: time.Millisecond}, db)
+	writer := campaign.NewWriter(llm.Mock{Delay: time.Millisecond}, campaign.SourceMock, db)
 	resp, lines, server := startWriting(t, t.Context(), writer, db, draft.ID)
 
 	shown, pieces, names := map[content.Field]string{}, 0, []string{}

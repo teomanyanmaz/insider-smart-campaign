@@ -167,3 +167,9 @@ Decided before building step 5.
 - **We use Claude Sonnet 5.6 at low effort.** Speed matters while the marketer waits, and the task is small. Opus 5.6 may be more accurate but costs twice as much. The evals show if we need it.
 - **Claude's answers are tied to a JSON schema.** The SMS then appears in one piece instead of word by word. Without a schema it would stream better, but more answers would be invalid.
 - **Evals compare the people, not the rule.** "At least 3 orders" and "more than 2 orders" are different rules for the same audience.
+
+Decided while building step 5.
+
+- **If both AIs wrote a text of the same campaign, the page says "Mock AI".** Showing it for each text would be exact, but needs more columns for a rare case. This way nobody takes a text of the mock for one of Claude's.
+- **A busy Claude is only asked again if it says to come back within 3 seconds.** The marketer is waiting, and the mock is ready at once. Without a `Retry-After` on a 429 we don't guess.
+- **We use Anthropic's Go SDK, but repeat calls ourselves.** The SDK reads the streamed answer and the errors for us. Its own retries would not know our time limits, or that part of a text is already on the page. The trade-off is one more dependency with several of its own.

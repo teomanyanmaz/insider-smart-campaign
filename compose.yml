@@ -30,6 +30,11 @@ services:
     build:
       context: .
       target: app
+    # For ANTHROPIC_API_KEY. Only this service gets the file, and a key in the
+    # computer's own environment is not used. Needs Docker Compose 2.24 or newer.
+    env_file:
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgres://app:app@db:5432/campaigns?sslmode=disable
     ports:
