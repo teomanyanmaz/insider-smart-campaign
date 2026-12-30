@@ -81,7 +81,7 @@ Seed: 5,000 deterministic fake users with dates relative to seeding time, mixed 
 - Content JSON is parsed as it arrives and text is streamed to the UI. The final JSON is then fully validated and replaces the streamed text.
 - Invalid output gets one retry with the errors included, then a clear error. The marketer can still write manually.
 - No `ANTHROPIC_API_KEY` → mock LLM, with a visible "mock" label. It recognises common Turkish and English phrases and streams with small delays.
-- Check the current Claude API docs for structured output and streaming when building this.
+- A failed call, such as a rejected key or a timeout, continues with the mock and says so. See "Step 5 details".
 
 **Prompt injection**
 
@@ -195,9 +195,10 @@ The order is 1, 2, 3, 4, 6, 7, 8, 5, editing the audience, 9. Step 5 was moved o
 **After step 8:** "Refresh dates" on a draft older than 24 hours.
 
 **5. Claude and evals**. *See: an eval report.*
-- Claude client behind the same interface, tested against a fake API server
-- API key setup: `ANTHROPIC_API_KEY` in `.env.example`, passed to `api` in `compose.yml`. Without a key, the mock AI is used
+- Key protection: Claude Code can't read `.env`, and `ANTHROPIC_API_KEY` is in `.env.example`
+- Claude client behind the same interface, tested against a fake API server. Without a key, or when a call fails, the mock AI is used
 - Eval set and `make eval`
+- A run with the real API, and its report
 
 **After step 5: editing the audience.** *See: a brief without an audience becoming a usable campaign.*
 - The rule of a draft can be edited on its page
@@ -370,12 +371,12 @@ Built in five parts, each reviewed and committed separately, with its tests.
 
 | Request | Result |
 |---|---|
-| `POST /api/campaigns` with `{brief}` | 201 with the draft. 422 for an empty or too long brief, or no usable rule, with the unsupported items. 429 over the cap. 502 if the AI gives two invalid answers, or a call fails or times out. After step 5, no usable rule gives 201 with a draft that has no rule |
+| `POST /api/campaigns` with `{brief}` | 201 with the draft. 422 for an empty or too long brief, or no usable rule, with the unsupported items. 429 over the cap. 502 if the AI refuses or gives two invalid answers. A call that fails or times out continues with the mock from step 5 on. After step 5, no usable rule gives 201 with a draft that has no rule |
 | `GET /api/campaigns/{id}` | The draft, its rule in plain words and its counts at `as_of`, using current consent |
 | `PUT /api/campaigns/{id}/unsupported/{index}` with `{ignored}` | Saves the "Continue without this" choice, or undoes it |
 
 - `POST` and `PUT` return the draft without counts, so a slow count can't make a saved draft look failed. Only `GET` counts.
-- Reading one brief can take 30 seconds in total, including the retry, so hanging calls can't block other briefs for long. A failed or timed-out call is not retried.
+- Reading one brief can take 30 seconds in total, including the retry, so hanging calls can't block other briefs for long. Which failed calls are repeated is under "Step 5 details".
 - Other answers: 400 for a malformed request, 413 over 128 KB, which leaves room to report texts that are too long, 404 for an unknown campaign or item, 503 when counting takes too long.
 - Cap: 10 briefs per minute and 2 at a time for the whole app, kept in memory and checked before the AI is called. Empty or too long briefs don't count. Over the cap, the answer has a `Retry-After`. When two briefs are already running it is always 5 seconds, because we can't know when one finishes. If login is added, a per-account limit goes in front and this one stays as the total cost limit.
 - Tests: channel default, nothing saved after a failure, the cap with parallel requests, saved choices, and a draft reopened later.
@@ -573,6 +574,67 @@ Approved on 2026-12-29. Built in four parts, each reviewed and committed separat
 | `GET /api/people?after=` | 10 of all users, and `next` for the next page. 0 is the start |
 | `PUT /api/people/{id}/consent/{channel}` with `{allowed}` | 200 with the person. 404 for an unknown person or channel |
 
+## Step 5 details
+Approved on 2026-12-30. Built in four parts, each reviewed and committed separately, with its tests.
+
+**Done when:** copying `.env.example` to `.env` and adding a key makes the app use Claude, a failed call to Claude never stops the flow, and `make eval` shows the expected and actual result of every brief. All tests pass without an API key.
+
+**Not in this step:** editing the audience, saving a brief without a usable rule, and trying Claude again in the background.
+
+**5a. Key protection**
+- Built before the real `.env` exists, and tried with a fake key first.
+- `.claude/settings.json` is committed and denies `Read(.env)`, `Read(.env.*)` and `Edit(.env)`. `Read(!.env.example)` keeps the example readable.
+- These rules don't cover scripts, or commands that print the key without naming the file. A hook also blocks Bash and PowerShell commands that mention `.env`, `docker compose config`, `docker inspect`, and printing a container's environment. It also blocks searches through the whole project, such as `grep -r word .`, because they read `.env` without naming it.
+- `.gitignore` also covers `.env.*`, except `.env.example`.
+- Remaining risk: a script can still open the file. So the key should be a separate one with a low spending limit, and session exports are searched for `sk-ant-` before committing.
+
+**5b. Claude client**
+- `.env.example` gets an empty `ANTHROPIC_API_KEY=`. An empty or blank key means the mock.
+- Compose loads the key with `env_file`, which is optional, so the app still starts without `.env`. Only this file counts: a key in the computer's own environment variables is ignored, because it could be billed without anyone noticing. This needs Docker Compose 2.24 or newer.
+- Only `api` and the eval get the key. It is read at startup, so a new key needs `docker compose up` again. The startup log says which AI is used. The key itself is never logged.
+- Model: Claude Sonnet 5.6 at low effort, because speed matters here. The name is in one place.
+- The JSON schema and the prompt are built from the field list in `internal/segment`. A schema can't check number ranges or text lengths, so all our own checks stay.
+- The brief goes into the prompt as an escaped JSON string, so it can't imitate our markers.
+- With a schema, short texts arrive in one piece. The SMS and the subject appear at once, and the email body streams word by word.
+
+| What happens | Result |
+|---|---|
+| Server error (5xx, 529) or dropped connection | One retry after about 1 second, then the mock |
+| 429 | One retry if `Retry-After` is at most 3 seconds, otherwise the mock |
+| Rejected key, no credit, timeout or any other failed call | The mock, without a retry |
+| Token limit reached, or the schema wasn't met | Counts as an invalid answer: one more try with the problems |
+| Invalid twice | An error, as before. The mock is not used |
+| Claude refuses the brief | A clear error. The mock must not take over a brief that Claude refused |
+| The browser disconnects | Everything stops. The mock is not used |
+
+- Claude gets 20 of the 30 seconds for the audience and 45 of the 60 for texts, including retries. The mock uses the rest.
+- If Claude's first text only has a problem the marketer can fix and the second call fails, the first text is saved, not one from the mock.
+- If a call fails while a text streams in, the page clears it and the mock starts again.
+- Every new request tries Claude first, so it is used again as soon as it works.
+- The page says why the mock was used, such as "Anthropic key rejected, continuing with the mock AI". No credit, busy and not reachable have their own messages. Our code writes them. The log gets the status and request ID.
+- The reason is saved with the campaign as one of a fixed list, so it is still there after a reload. If the mock finds no usable rule, nothing is saved and the message is shown with the form.
+- The AI that read the brief and the one that wrote the texts are saved and shown separately, because they can differ. If the SMS and the email come from different AIs, the texts are labelled as mock.
+- A request that falls back counts once toward the cap.
+- Tests use a fake API server: every row of the table, both time limits, a failure in the middle of a stream, an empty key, and that the key is never in a log or an answer.
+
+**5c. Evals**
+- The briefs and their expected results are in `evals/`. The user reviews them before the first paid run.
+- Every brief goes through the same code and checks as in the app, against its own seeded database.
+- Audiences are compared by the people they match, so "at least 3 orders" and "more than 2 orders" are the same. Channels, unsupported parts and the content rules are checked too.
+- An unsupported part passes if it holds the expected words and has an accepted reason, because the same part can be quoted in more than one way.
+- The fallback is off, because an answer from the mock would count as Claude's. A failed call is shown as an error.
+- It passes when every safety brief passes (injection, consent, unclear audience) and at least 90% of the others.
+- The report shows brief, expected, actual and result, and also the model, time, tokens and how often a second try was needed. That includes answers that didn't quote the brief exactly.
+- `make eval RUNS=3` repeats every brief, because Claude's answers can vary.
+- Without a key it uses the mock, and the report is marked "MOCK". `make test` never gets the key.
+
+**5d. Real run**
+- Run `make eval` with a key, improve the prompt where it is wrong, and commit the report as evidence. The expected results are only changed after asking.
+- Measure how long Claude takes, and check that both time limits fit.
+- Propose the updates to README.md and STATUS.md.
+
+**Final check:** the example brief in the browser with Claude, then with a wrong key, then without `.env`.
+
 ## Verification
 `make test` runs everything in Docker with no API key:
 - **Segment:** invalid and malicious rules rejected; compiled queries return the expected users
@@ -590,7 +652,7 @@ Approved on 2026-12-29. Built in four parts, each reviewed and committed separat
 - **Consent and address:** withdrawn or changed after approval → not sent and shown as skipped, or as `unknown` after an uncertain send or a crash
 - **Frontend:** component tests, plus one browser run of the full flow in a container
 
-`make eval` runs about 20 Turkish and English briefs, including injection and unsupported cases. It compares the resulting audience with the expected one and checks content rules. With the mock it only proves the pipeline works; real accuracy needs an API key.
+`make eval` runs about 25 Turkish and English briefs, including injection and unsupported cases. It compares the resulting audience with the expected one and checks content rules. With the mock it only proves the pipeline works; real accuracy needs an API key.
 
 The set also includes the briefs that were hard for the mock, because Claude can make the same mistakes: two groups in one brief, "don't send to …" and other exclusions, a description after the message or in its own sentence ("… about our sale who are rich"), a description without "who" or "that" ("Email customers in Izmir we send offers to", which the mock misses), and a count with a time window before it. Except for the one that the mock misses, they are in `internal/llm/mock_test.go`.
 

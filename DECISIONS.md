@@ -156,3 +156,14 @@ Decided while building step 8.
 - **"Recent failures" leaves out 429s.** One pause refuses many requests at once, and they would hide every other failure. They are still in the totals and the graph, and the pause itself is shown.
 - **The graph uses whole seconds of the clock.** Counting back from now would give every bar a new number with each update. The newest whole second is left out, because many of its answers aren't there yet.
 - **The dashboard counts all messages again every second.** With thousands of messages this takes milliseconds, and the numbers can't drift. With millions it would need a summary table.
+
+## Claude and evals
+Decided before building step 5.
+
+- **If a Claude call fails, the mock AI takes over.** A rejected key or an outage has nothing to do with the brief, so the marketer can go on. The page says why, and shows which AI did what. Asking the marketer each time would stop the flow, and trying again later needs a background queue. The trade-off is that the mock understands less, but its answers pass the same checks and still need approval.
+- **The mock doesn't take over when Claude refuses or answers wrongly twice.** That can be because of the brief itself, and the mock would then go around the refusal.
+- **A failed call is repeated once, and only if that can help.** Dropped connections and overloaded servers often work again a second later. A rejected key doesn't, and a timeout has already used up the time.
+- **Only the key in `.env` counts.** Docker Compose normally prefers a key from the computer's own environment variables. That one could be billed without anyone noticing, or hide a new key in `.env`. The trade-off is that Docker Compose 2.24 or newer is needed.
+- **We use Claude Sonnet 5.6 at low effort.** Speed matters while the marketer waits, and the task is small. Opus 5.6 may be more accurate but costs twice as much. The evals show if we need it.
+- **Claude's answers are tied to a JSON schema.** The SMS then appears in one piece instead of word by word. Without a schema it would stream better, but more answers would be invalid.
+- **Evals compare the people, not the rule.** "At least 3 orders" and "more than 2 orders" are different rules for the same audience.
