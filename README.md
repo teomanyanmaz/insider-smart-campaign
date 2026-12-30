@@ -6,6 +6,14 @@ No real messages are sent. The users and the SMS/email service are fake.
 
 Without an API key, a mock AI reads the brief and writes the texts. The fake SMS/email service fails now and then on purpose, so you can see how failed messages are retried.
 
+**A draft, with an audience and texts from Claude:**
+
+![A campaign draft with the brief, who it reaches, the SMS and email texts, and the approval](docs/images/draft.png)
+
+**The dashboard while a campaign is being sent:**
+
+![The dashboard with the progress and the send rate of SMS and email](docs/images/dashboard.png)
+
 ## Start the project
 
 You don't need an API key, and you don't need to install Go, Node or a database.

@@ -20,7 +20,7 @@ The whole flow works, and the UI was redesigned as Edge campaign. All tests pass
 - Editing the audience: changing the rule of a draft.
 
 ## Next
-- Step 9: Full run with Claude, README screenshots, test of a fresh clone, last `/risk-audit`, session exports.
+- Step 9: Last `/risk-audit`, session exports.
 
 ## Open decisions
 None. Login, building an audience by hand and "Refresh dates" are not part of this version.
