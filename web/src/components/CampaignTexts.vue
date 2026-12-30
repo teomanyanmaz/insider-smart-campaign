@@ -23,6 +23,8 @@ const props = defineProps<{
   measuringFailed: boolean
   /** Write the missing texts right away, because the draft was just created. */
   writeNow: boolean
+  /** The AI has to wait, because it writes for the saved audience. */
+  changingAudience: boolean
 }>()
 const emit = defineEmits<{
   changed: [campaign: Campaign | OpenedCampaign]
@@ -207,7 +209,7 @@ async function write() {
 }
 
 function startWriting() {
-  if (busy.value || unsaved.value) return
+  if (busy.value || unsaved.value || props.changingAudience) return
   title.value?.focus() // The button that had the focus disappears.
   void write()
 }
@@ -287,13 +289,14 @@ onUnmounted(() => {
 
     <div v-if="missing.length > 0 && !writing && !approved" class="actions">
       <button
-        type="button" class="button" :aria-disabled="busy || unsaved" aria-describedby="write-note"
+        type="button" class="button" :aria-disabled="busy || unsaved || changingAudience" aria-describedby="write-note"
         @click="startWriting"
       >
         {{ writeLabel }}
       </button>
       <span id="write-note" class="note">
         <template v-if="unsaved">Save your changes first.</template>
+        <template v-else-if="changingAudience">Save or cancel your audience changes first.</template>
         <template v-else-if="hasOther">The AI only reads the brief, not your other text.</template>
         <template v-else>Or type them yourself.</template>
       </span>

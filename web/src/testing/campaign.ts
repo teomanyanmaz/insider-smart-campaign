@@ -2,6 +2,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { vi } from 'vitest'
 import { createRouter, createWebHistory } from 'vue-router'
+import type { Condition } from '../api/segment'
 import App from '../App.vue'
 import { routes } from '../router'
 
@@ -17,6 +18,12 @@ export const draft = (changes = {}) => ({
   brief: exampleBrief,
   as_of: '2026-12-26T12:00:00Z',
   description: ['Lives in İstanbul', 'Abandoned a cart in the last 30 days'],
+  rule: {
+    conditions: [
+      { field: 'city', op: 'in', value: ['İstanbul'] }, { field: 'abandoned_cart', op: 'since', value: { days_ago: 30 } },
+    ] as Condition[],
+  },
+  rule_edited: false,
   channels: ['email'],
   channels_source: 'default',
   unsupported: [] as ReturnType<typeof item>[],

@@ -663,7 +663,9 @@ Approved on 2026-12-30. This is only the first part, changing the rule of a draf
 **3. Draft page**
 - "Change audience" replaces the counts with the editor, with "Save audience" and "Cancel". The page says who changed the rule.
 - The editor can't be opened while the AI writes, and the AI can't be started while it is open.
-- Unsaved audience changes block approval and warn before leaving. Unsaved texts are kept when the audience is saved, and the other way round.
+- Approval is off as long as the editor is open, also without changes. The open editor hides the saved rule, which another tab may have changed. Leaving the page only warns when something was changed.
+- The editor says that dates count from when the brief was submitted, and shows that date. The note next to "Edit brief" says that audience changes are not copied to the new draft.
+- Unsaved texts are kept when the audience is saved, and the other way round.
 - If only something else changed in another tab, the page saves again by itself. If the rule changed, the edit stays on screen and the marketer can load the newest one.
 - If the campaign was approved meanwhile, the editor closes and the page says that the edit was not saved.
 - After a save, the old counts are never shown as the counts of the new rule.

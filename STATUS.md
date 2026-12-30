@@ -3,9 +3,9 @@
 Last updated: 2026-12-30. Deadline: 2026-12-31.
 
 ## Current state
-Step 5 is done. With an API key, Claude reads the brief and writes the texts. Without one, or when Claude can't be used, the mock AI does. In the last `make eval`, Claude passed all 51 safety checks and 38 of 42 others. The example brief, a wrong key and no key were checked in the browser. All tests pass.
+The audience of a draft can be changed on its page. This was checked in the browser, and all tests pass.
 
-Next: editing the audience.
+Next: step 9.
 
 ## Done
 - Case brief read, open questions answered.
@@ -19,15 +19,14 @@ Next: editing the audience.
 - Step 6: Approval.
 - Step 7: Sending and basic dashboard.
 - Step 8: Reliability.
+- Editing the audience: changing the rule of a draft.
 
 ## Next
-In this order.
-
-- Editing the audience (change the rule, or build it by hand)
 - Step 9: Finish
 
 ## Open decisions
 - Whether to add login or other bonuses, after the core works.
+- Whether to add building an audience by hand and "Refresh dates".
 
 ## Known issues
 - README.md has setup steps. It still needs an architecture summary and limitations before delivery.

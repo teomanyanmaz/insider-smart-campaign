@@ -66,6 +66,8 @@ function retry() {
       <p class="note">Recipients are matched users who gave consent and have a phone number or email address.</p>
       <p class="note">Data as of <time :datetime="audience.as_of">{{ asOf }}</time> (Turkish time)</p>
     </div>
+    <!-- Also there when nothing could be counted. -->
+    <slot name="actions" />
   </section>
 </template>
 

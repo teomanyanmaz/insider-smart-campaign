@@ -1,8 +1,9 @@
-// Types match campaign.go, approval.go and stream.go in internal/httpapi, internal/content/check.go, and draft.go
-// and suggestion.go in internal/campaign.
+// Types match campaign.go, rule.go, approval.go and stream.go in internal/httpapi, internal/content/check.go, and
+// draft.go and suggestion.go in internal/campaign.
 import { isBoolean, isCount, isListOf, isObject, isString, isTime, readBody } from './check'
 import { readEvents } from './events'
 import { failed, request, send } from './request'
+import { isCondition, previewAt, type Condition } from './segment'
 
 const channels = ['sms', 'email'] as const
 const channelsSources = ['brief', 'default', 'marketer'] as const
@@ -60,6 +61,9 @@ export interface Campaign {
   brief: string
   as_of: string
   description: string[]
+  rule: { conditions: Condition[] }
+  /** True once the marketer changed the rule that the AI chose. */
+  rule_edited: boolean
   channels: Channel[]
   channels_source: ChannelsSource
   unsupported: UnsupportedItem[]
@@ -267,6 +271,29 @@ export async function setChannels(
   return failed('This choice could not be saved. Try again.')
 }
 
+/** Never throws, like createCampaign. Saving the same rule twice is safe. After "invalid" nothing was saved. */
+export async function setRule(
+  id: number, version: number, conditions: Condition[], signal: AbortSignal,
+): Promise<ChangeResult | { status: 'invalid' }> {
+  const input = { version, rule: { conditions } }
+  const answer = await request('PUT', `${campaignPath(id)}/rule`, input, signal, SAVE_TIMEOUT_MS)
+  if (!answer) return failed('The server did not answer, so your audience may not be saved. Try again.')
+  const { response, body } = answer
+  if (response.status === 200 && isCampaign(body)) return { status: 'ok', campaign: body }
+  switch (response.status) {
+    case 409:
+      return { status: saysApproved(body) ? 'approved' : 'changed' }
+    case 422:
+      return { status: 'invalid' }
+    default:
+      return failed('Your audience could not be saved. Try again.')
+  }
+}
+
+/** Counts a rule that isn't saved yet, from the date of the brief. Never throws, like createCampaign. */
+export const previewRule = (id: number, conditions: Condition[], signal: AbortSignal) =>
+  previewAt(`${campaignPath(id)}/audience`, conditions, signal)
+
 /**
  * Never throws, like createCampaign. Approving the same version twice is safe. After "failed" the
  * campaign may still be approved, when only the answer got lost, so callers open it again.
@@ -426,6 +453,10 @@ function isCampaign(value: unknown): value is Campaign {
     isString(value.brief) &&
     isTime(value.as_of) &&
     isListOf(value.description, isString) &&
+    isObject(value.rule) &&
+    isListOf(value.rule.conditions, isCondition) &&
+    value.rule.conditions.length > 0 &&
+    isBoolean(value.rule_edited) &&
     isListOf(value.channels, isChannel) &&
     value.channels.length > 0 &&
     isChannelsSource(value.channels_source) &&

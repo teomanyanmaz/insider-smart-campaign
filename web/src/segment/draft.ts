@@ -45,6 +45,9 @@ function toValue(draft: Draft, kind: Operator['kind']): Condition['value'] | und
   }
 }
 
+/** The order counts too. That is safe: at worst, an equal rule is saved once more. */
+export const sameRule = (a: Condition[], b: Condition[]) => JSON.stringify(a) === JSON.stringify(b)
+
 /** Whether the field only works on its own, like "All users". */
 export function isExclusive(field: Field): boolean {
   return field.operators.some((o) => o.kind === 'true')

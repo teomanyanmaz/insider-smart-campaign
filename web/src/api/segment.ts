@@ -70,11 +70,15 @@ export async function fetchSegmentFields(): Promise<SegmentFields> {
 }
 
 /** Never throws. An aborted request also returns "failed", so callers check their signal. */
-export async function previewAudience(conditions: Condition[], signal: AbortSignal): Promise<PreviewResult> {
+export const previewAudience = (conditions: Condition[], signal: AbortSignal) =>
+  previewAt('/api/segment/preview', conditions, signal)
+
+/** Like previewAudience, for any address that counts a rule. */
+export async function previewAt(url: string, conditions: Condition[], signal: AbortSignal): Promise<PreviewResult> {
   let response: Response
   let body: unknown
   try {
-    response = await fetch('/api/segment/preview', {
+    response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ conditions }),
@@ -90,6 +94,8 @@ export async function previewAudience(conditions: Condition[], signal: AbortSign
   switch (response.status) {
     case 400:
       return failed('The server could not read this rule. Try again, or change the last condition you edited.')
+    case 409: // Only for the audience of a campaign.
+      return failed('This campaign is already approved, so its audience can’t be changed any more.')
     case 413:
       return failed('This rule is too large. Remove some conditions or cities.')
     case 503:
@@ -101,6 +107,15 @@ export async function previewAudience(conditions: Condition[], signal: AbortSign
 
 function failed(message: string): PreviewResult {
   return { status: 'failed', message }
+}
+
+export function isCondition(value: unknown): value is Condition {
+  return isObject(value) && isString(value.field) && isString(value.op) && isConditionValue(value.value)
+}
+
+function isConditionValue(value: unknown): value is Condition['value'] {
+  if (value === true || isCount(value) || isListOf(value, isString)) return true
+  return isObject(value) && (isCount(value.days_ago) || isString(value.period))
 }
 
 function isOperator(value: unknown): value is Operator {

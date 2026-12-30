@@ -14,6 +14,8 @@ const props = defineProps<{
   preview: (conditions: Condition[], signal: AbortSignal) => Promise<PreviewResult>
 }>()
 const emit = defineEmits<{
+  /** Undefined while a condition is unfinished, or when there is none. */
+  change: [rule: Condition[] | undefined]
   /** The fields are loaded again. The button that had the focus disappears, so the page has to move it. */
   reload: []
 }>()
@@ -107,6 +109,7 @@ function retry() {
 watch(() => JSON.stringify(rule.value), () => {
   cancel()
   const edited = rule.value
+  emit('change', edited)
   // Old counts stay visible while new ones load. Old problems and errors don't,
   // because they may already be fixed.
   if (!edited || result.value?.status !== 'ok') result.value = undefined
